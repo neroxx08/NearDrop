@@ -82,7 +82,7 @@ Puis dans DMS : **Settings → Plugins → Scan for Plugins**, active **SimpleDr
 - **Code d'appairage** : `simpledropctl code` ou `simpledropctl status`.
 - **Journaux du service** : `journalctl --user -u simpledropd -f`.
 
-Plus de détails PC pour Niri et DMS : [fedora/README.md](fedora/README.md).
+Plus de détails PC dans le fichier `fedora/README.md`, à l'intérieur de l'archive de la release.
 
 ## Appairer et envoyer
 
