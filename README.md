@@ -82,7 +82,7 @@ Then in DMS: **Settings → Plugins → Scan for Plugins**, enable **SimpleDrop*
 - **Pair code**: `simpledropctl code` or `simpledropctl status`.
 - **Service logs**: `journalctl --user -u simpledropd -f`.
 
-More PC details for Niri and DMS: [fedora/README.md](fedora/README.md).
+More PC details are in `fedora/README.md`, inside the release archive.
 
 ## Pair and send
 
