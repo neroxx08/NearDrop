@@ -1,24 +1,26 @@
-# SimpleDrop
+# NearDrop
 
 **English** · [Français](README.fr.md)
 
-[![Latest release](https://img.shields.io/github/v/release/neroxx08/SimpleDrop?style=flat-square&label=release)](https://github.com/neroxx08/SimpleDrop/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-Android%20%7C%20Linux%20%C2%B7%20Fedora%20%C2%B7%20DMS-4f8cff?style=flat-square)](#download)
 [![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#android)
 
-SimpleDrop shares files, photos and clipboard text between your phone and your PC in the style of AirDrop. It works over your local Wi-Fi: no account, no cloud, no cable.
+NearDrop shares files, photos and clipboard text between your phone and your PC in the style of AirDrop. It works over your local Wi-Fi: no account, no cloud, no cable.
+
+NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on the [Releases](https://github.com/neroxx08/NearDrop/releases) page with an `Archive` title prefix.
 
 The project has two parts:
 
-- **SimpleDrop for Android** — a Liquid Glass app with five tabs: Send, Receive, Clipboard, Devices and Settings.
-- **SimpleDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
+- **NearDrop for Android** — a Liquid Glass app with five tabs: Send, Receive, Clipboard, Devices and Settings.
+- **NearDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
 
 <table>
   <tr>
-    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-clipboard.png" width="180" alt="Clipboard screen"><br><sub><b>Clipboard</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-glass.png" width="180" alt="Liquid glass settings"><br><sub><b>Liquid glass settings</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-config.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-clipboard.png" width="180" alt="Clipboard screen"><br><sub><b>Clipboard</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-glass.png" width="180" alt="Liquid glass settings"><br><sub><b>Liquid glass settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-config.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
   </tr>
 </table>
 
@@ -40,28 +42,30 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `SimpleDrop-android-0.3.3-rev5.apk` | Latest Android release |
-| **PC** — Fedora · Niri · DMS | `SimpleDrop-fedora-0.2.3.tar.gz` | Service, command line tool, DMS widget and installer |
+| **Android 9+** | `NearDrop-android-0.4.0.apk` | Latest Android release |
+| **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
-All files and preview images are on the [Releases](https://github.com/neroxx08/SimpleDrop/releases/latest) page.
+All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
 
 ## Android
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download the latest APK from [Releases](https://github.com/neroxx08/SimpleDrop/releases/latest).
+1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
 2. Open it and allow installs from this source when Android asks.
 3. To update later, use **Settings → Check for updates** in the app, or install the new APK over the old one. Your data is kept.
 
-Optional: enable **SimpleDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
+NearDrop has a new package name. SimpleDrop 0.3.3-rev5 and older stay as a separate app: uninstall SimpleDrop after the move, then pair your PC again in NearDrop.
+
+Optional: enable **NearDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
 
 ## PC (Fedora · Niri · DMS)
 
-**Requirements:** Fedora Workstation, Python 3, `curl` and DMS (DankMaterialShell) on Niri or another Wayland compositor. For the shared clipboard, install `wl-clipboard` (`sudo dnf install wl-clipboard`). `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active.
+**Requirements:** Fedora Workstation, Python 3, `curl` and DMS (DankMaterialShell) on Niri or another Wayland compositor. For the shared clipboard, install `wl-clipboard` (`sudo dnf install wl-clipboard`). `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active. Upgrading from SimpleDrop: run `./install.sh install`; it removes the old SimpleDrop service, binaries and DMS plugin. Old config and received files are kept.
 
 ```bash
-tar -xzf SimpleDrop-fedora-0.2.3.tar.gz
-cd SimpleDrop-fedora-0.2.3
+tar -xzf NearDrop-pc-0.4.0.tar.gz
+cd NearDrop-pc-0.4.0
 ./install.sh
 ```
 
@@ -72,31 +76,31 @@ With no argument, `./install.sh` opens a menu: install or update, status, full c
 ./install.sh update       # update and restart the service
 ./install.sh status       # versions: folder, installed files, running service, plugin
 ./install.sh doctor       # full check: versions, service, plugin, firewall
-./install.sh uninstall    # remove SimpleDrop (keeps settings and files)
+./install.sh uninstall    # remove NearDrop (keeps settings and files)
 ```
 
-Then in DMS: **Settings → Plugins → Scan for Plugins**, enable **SimpleDrop**, and add it to your DankBar.
+Then in DMS: **Settings → Plugins → Scan for Plugins**, enable **NearDrop**, and add it to your DankBar.
 
-- **Received files**: in your Pictures folder under `SimpleDrop` (run `simpledropctl status` to see the exact path).
-- **Config and paired phones**: `~/.config/simpledrop/config.json` (mode 600).
-- **Pair code**: `simpledropctl code` or `simpledropctl status`.
-- **Service logs**: `journalctl --user -u simpledropd -f`.
+- **Received files**: in your Pictures folder under `NearDrop` (run `neardropctl status` to see the exact path).
+- **Config and paired phones**: `~/.config/neardrop/config.json` (mode 600).
+- **Pair code**: `neardropctl code` or `neardropctl status`.
+- **Service logs**: `journalctl --user -u neardropd -f`.
 
-More PC details are in `fedora/README.md`, inside the release archive.
+More PC details are in `pc/README.md`, inside the release archive.
 
 ## Pair and send
 
 1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
-2. On the PC, get the 6-digit code: run `simpledropctl code`, or open the Pair tab in the SimpleDrop widget during or right after a transfer.
+2. On the PC, get the 6-digit code: run `neardropctl code`, or open the Pair tab in the NearDrop widget during or right after a transfer.
 3. On the phone: **Devices → Pair a PC**, pick your PC in the list (or type its IP address), and enter the code.
-4. Share files from any app to SimpleDrop and swipe up, or open SimpleDrop → **Send → Choose files**.
+4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send → Choose files**.
 5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
 
-If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `simpledropctl status`).
+If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `neardropctl status`).
 
 ## How it works
 
-- **Discovery**: UDP broadcast on port 8787. The phone sends `SIMPLEDROP_DISCOVER_V1`; the PC answers with its name, id and port. You can also type the PC's IP address.
+- **Discovery**: UDP broadcast on port 8787. The phone sends `NEARDROP_DISCOVER_V1`; the PC answers with its name, id and port. You can also type the PC's IP address.
 - **Pairing**: `POST /v1/pair` with the 6-digit code. The PC returns a secret token for that phone and picks a new code.
 - **Transfers**: HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
 - **Clipboard**: `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC reads and writes the clipboard with `wl-clipboard` (with a fallback to `dms cl copy` for writing). The last 20 clips stay in memory.
@@ -104,7 +108,7 @@ If the PC does not show up on the phone, check that both devices are on the same
 
 ## Privacy
 
-- Everything stays on your local network. SimpleDrop has no account, no telemetry and no cloud.
+- Everything stays on your local network. NearDrop has no account, no telemetry and no cloud.
 - Only paired phones with a valid token can send files or use the clipboard.
 - The PC keeps the shared clipboard in memory only (latest 20 clips); it is cleared when the service restarts.
 - The only online request is the update check from the Android app to GitHub.
@@ -116,6 +120,7 @@ Versions use the form `0.X.Y-revZ`. Small updates bump the revision (`rev1`, `re
 ## Roadmap
 
 - [x] Android app and Fedora companion (Niri + DMS)
+- [x] Rename to NearDrop (0.4.0)
 - [ ] Linux for all distros: portable PC side
 - [ ] Android: deeper optimization and polish
 - [ ] Windows
@@ -127,4 +132,4 @@ Versions use the form `0.X.Y-revZ`. Small updates bump the revision (`rev1`, `re
 
 ---
 
-Made by [neroxx08](https://github.com/neroxx08) · [Releases](https://github.com/neroxx08/SimpleDrop/releases) · [Issues](https://github.com/neroxx08/SimpleDrop/issues)
+Made by [neroxx08](https://github.com/neroxx08) · [Releases](https://github.com/neroxx08/NearDrop/releases) · [Issues](https://github.com/neroxx08/NearDrop/issues)
