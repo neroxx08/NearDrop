@@ -1,3 +1,130 @@
 # SimpleDrop
 
-SimpleDrop is a simple, fast way to share files, clipboard content, messages and notifications between devices, in the style of AirDrop. It starts with Android and Fedora.
+**English** · [Français](README.fr.md)
+
+[![Latest release](https://img.shields.io/github/v/release/neroxx08/SimpleDrop?style=flat-square&label=release)](https://github.com/neroxx08/SimpleDrop/releases/latest)
+[![Platforms](https://img.shields.io/badge/platform-Android%20%7C%20Linux%20%C2%B7%20Fedora%20%C2%B7%20DMS-4f8cff?style=flat-square)](#download)
+[![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#android)
+
+SimpleDrop shares files, photos and clipboard text between your phone and your PC in the style of AirDrop. It works over your local Wi-Fi: no account, no cloud, no cable.
+
+The project has two parts:
+
+- **SimpleDrop for Android** — a Liquid Glass app with five tabs: Send, Receive, Clipboard, Devices and Settings.
+- **SimpleDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
+
+<table>
+  <tr>
+    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-clipboard.png" width="180" alt="Clipboard screen"><br><sub><b>Clipboard</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-glass.png" width="180" alt="Liquid glass settings"><br><sub><b>Liquid glass settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/SimpleDrop/releases/latest/download/preview-config.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
+  </tr>
+</table>
+
+## Features
+
+- **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
+- **Live progress**: percentage, speed, file counter, success screen and send history.
+- **Shared clipboard**: PC to phone and phone to PC, with manual buttons and history. Optional background sync with an accessibility service; text flagged as sensitive by apps is ignored.
+- **Pair once** with a 6-digit code. The PC keeps a secret token for each paired phone.
+- **Liquid Glass UI**: blur, vibrancy and lens refraction, plus a tint menu (Smoke, Accent, Blue, Violet, Rose, Mint, Amber) and a tint strength slider.
+- **Themes**: dark, light or system; accent colors Ocean, Violet, Emerald and Sunset; in dark mode, a Background slider goes from pure AMOLED black to soft dark grey.
+- **Launcher icon follows the accent color**: Ocean, Violet, Emerald or Sunset.
+- **Extra settings**: Liquid glass on/off, 120 Hz and haptics.
+- **Setup screen** on first launch: device name, accent color, mode and options. You can reopen it from Settings.
+- **Built-in updates**: check GitHub releases, download the APK with a progress bar, then read What's new after the update.
+- **DMS widget (PC)**: hidden when idle; it appears during a transfer with a progress ring, percent and speed, and opens a control center with Live, Pair and Files tabs. One notification per batch.
+
+## Download
+
+| What | File | Notes |
+| --- | --- | --- |
+| **Android 9+** | `SimpleDrop-android-0.3.3-rev5.apk` | Latest Android release |
+| **PC** — Fedora · Niri · DMS | `SimpleDrop-fedora-0.2.3.tar.gz` | Service, command line tool, DMS widget and installer |
+
+All files and preview images are on the [Releases](https://github.com/neroxx08/SimpleDrop/releases/latest) page.
+
+## Android
+
+**Requirements:** Android 9 (API 28) or newer.
+
+1. Download the latest APK from [Releases](https://github.com/neroxx08/SimpleDrop/releases/latest).
+2. Open it and allow installs from this source when Android asks.
+3. To update later, use **Settings → Check for updates** in the app, or install the new APK over the old one. Your data is kept.
+
+Optional: enable **SimpleDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
+
+## PC (Fedora · Niri · DMS)
+
+**Requirements:** Fedora Workstation, Python 3, `curl` and DMS (DankMaterialShell) on Niri or another Wayland compositor. For the shared clipboard, install `wl-clipboard` (`sudo dnf install wl-clipboard`). `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active.
+
+```bash
+tar -xzf SimpleDrop-fedora-0.2.3.tar.gz
+cd SimpleDrop-fedora-0.2.3
+./install.sh
+```
+
+With no argument, `./install.sh` opens a menu: install or update, status, full check, restart the service, logs, reinstall the DMS plugin, open the firewall, uninstall. The same actions work as commands:
+
+```bash
+./install.sh install      # install or update everything
+./install.sh update       # update and restart the service
+./install.sh status       # versions: folder, installed files, running service, plugin
+./install.sh doctor       # full check: versions, service, plugin, firewall
+./install.sh uninstall    # remove SimpleDrop (keeps settings and files)
+```
+
+Then in DMS: **Settings → Plugins → Scan for Plugins**, enable **SimpleDrop**, and add it to your DankBar.
+
+- **Received files**: in your Pictures folder under `SimpleDrop` (run `simpledropctl status` to see the exact path).
+- **Config and paired phones**: `~/.config/simpledrop/config.json` (mode 600).
+- **Pair code**: `simpledropctl code` or `simpledropctl status`.
+- **Service logs**: `journalctl --user -u simpledropd -f`.
+
+More PC details for Niri and DMS: [fedora/README.md](fedora/README.md).
+
+## Pair and send
+
+1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
+2. On the PC, get the 6-digit code: run `simpledropctl code`, or open the Pair tab in the SimpleDrop widget during or right after a transfer.
+3. On the phone: **Devices → Pair a PC**, pick your PC in the list (or type its IP address), and enter the code.
+4. Share files from any app to SimpleDrop and swipe up, or open SimpleDrop → **Send → Choose files**.
+5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
+
+If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `simpledropctl status`).
+
+## How it works
+
+- **Discovery**: UDP broadcast on port 8787. The phone sends `SIMPLEDROP_DISCOVER_V1`; the PC answers with its name, id and port. You can also type the PC's IP address.
+- **Pairing**: `POST /v1/pair` with the 6-digit code. The PC returns a secret token for that phone and picks a new code.
+- **Transfers**: HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
+- **Clipboard**: `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC reads and writes the clipboard with `wl-clipboard` (with a fallback to `dms cl copy` for writing). The last 20 clips stay in memory.
+- **Widget**: a local admin API (`/v1/admin/status`, `/v1/admin/pill` and others) drives the DMS capsule and its popout.
+
+## Privacy
+
+- Everything stays on your local network. SimpleDrop has no account, no telemetry and no cloud.
+- Only paired phones with a valid token can send files or use the clipboard.
+- The PC keeps the shared clipboard in memory only (latest 20 clips); it is cleared when the service restarts.
+- The only online request is the update check from the Android app to GitHub.
+
+## Versions
+
+Versions use the form `0.X.Y-revZ`. Small updates bump the revision (`rev1`, `rev2`, ...), and the Android `versionCode` goes up by one at every release. After each update, the app shows **What's new** with the real changes; the same notes are on the release page.
+
+## Roadmap
+
+- [x] Android app and Fedora companion (Niri + DMS)
+- [ ] Linux for all distros: portable PC side
+- [ ] Android: deeper optimization and polish
+- [ ] Windows
+- [ ] Next platforms (iOS and others): to be decided
+
+## Credits
+
+- Liquid Glass components adapted from AndroidLiquidGlass (`com.kyant.backdrop` and shapes).
+
+---
+
+Made by [neroxx08](https://github.com/neroxx08) · [Releases](https://github.com/neroxx08/SimpleDrop/releases) · [Issues](https://github.com/neroxx08/SimpleDrop/issues)
