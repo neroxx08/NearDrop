@@ -12,26 +12,27 @@ NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on
 
 The project has two parts:
 
-- **NearDrop for Android** — a Liquid Glass app with five tabs: Send, Receive, Clipboard, Devices and Settings.
+- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Devices and pairing live in Settings; Clipboard is hidden for now.
 - **NearDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
 
 <table>
   <tr>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-clipboard.png" width="180" alt="Clipboard screen"><br><sub><b>Clipboard</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-glass.png" width="180" alt="Liquid glass settings"><br><sub><b>Liquid glass settings</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-config.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-devices.png" width="180" alt="Devices screen"><br><sub><b>Devices</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-setup.png" width="180" alt="Setup screen"><br><sub><b>Setup</b></sub></td>
   </tr>
 </table>
 
 ## Features
 
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
+- **Swipe to send animation**: a wave of light follows your swipe, bends the screen like a liquid lens, and sweeps down with a bright shockwave when you release (full effect on Android 13+).
 - **Live progress**: percentage, speed, file counter, success screen and send history.
-- **Shared clipboard**: PC to phone and phone to PC, with manual buttons and history. Optional background sync with an accessibility service; text flagged as sensitive by apps is ignored.
+- **Shared clipboard**: the PC side is ready; the Android Clipboard tab is hidden for now and will come back later.
 - **Pair once** with a 6-digit code. The PC keeps a secret token for each paired phone.
 - **Liquid Glass UI**: blur, vibrancy and lens refraction, plus a tint menu (Smoke, Accent, Blue, Violet, Rose, Mint, Amber) and a tint strength slider.
-- **Themes**: dark, light or system; accent colors Ocean, Violet, Emerald and Sunset; in dark mode, a Background slider goes from pure AMOLED black to soft dark grey.
+- **Themes**: dark, light or system, picked with a liquid glass tab selector; accent colors Ocean, Violet, Emerald and Sunset; in dark mode, a Background slider goes from pure AMOLED black to soft dark grey.
 - **Launcher icon follows the accent color**: Ocean, Violet, Emerald or Sunset.
 - **Extra settings**: Liquid glass on/off, 120 Hz and haptics.
 - **Setup screen** on first launch: device name, accent color, mode and options. You can reopen it from Settings.
@@ -42,7 +43,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.4.0.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.4.2.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -56,6 +57,8 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 3. To update later, use **Settings → Check for updates** in the app, or install the new APK over the old one. Your data is kept.
 
 NearDrop has a new package name. SimpleDrop 0.3.3-rev5 and older stay as a separate app: uninstall SimpleDrop after the move, then pair your PC again in NearDrop.
+
+Clipboard is hidden in 0.4.2 and will come back in a later release.
 
 Optional: enable **NearDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
 
@@ -92,7 +95,7 @@ More PC details are in `pc/README.md`, inside the release archive.
 
 1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
 2. On the PC, get the 6-digit code: run `neardropctl code`, or open the Pair tab in the NearDrop widget during or right after a transfer.
-3. On the phone: **Devices → Pair a PC**, pick your PC in the list (or type its IP address), and enter the code.
+3. On the phone: **Settings → Manage devices → Pair a PC**, pick your PC in the list (or type its IP address), and enter the code.
 4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send → Choose files**.
 5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
 

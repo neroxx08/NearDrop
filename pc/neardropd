@@ -1,0 +1,1138 @@
+#!/usr/bin/env python3
+"""NearDrop service for Fedora.
+
+Runs on the PC, on the local Wi-Fi network:
+  * answers discovery requests from the Android app (UDP 8787)
+  * pairs phones with a 6-digit code (HTTP 8787)
+  * receives photos and files into ~/Pictures/NearDrop
+  * sends a desktop notification through DMS (or notify-send)
+
+Only the Python standard library is used. No root needed.
+"""
+
+import base64
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "0.4.0"
+DEFAULT_PORT = 8787
+UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
+UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+RECENT_KEEP = 20
+# After the done animation the bar pill collapses again.
+DONE_PILL_HOLD = 4.5
+
+CONFIG_DIR = os.environ.get("NEARDROP_CONFIG_DIR") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
+)
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+
+LOCK = threading.Lock()
+STATE = {}
+NOTIFIER = ("none", [])
+FAILED_PAIR_ATTEMPTS = []
+
+# Live transfer progress and batches.
+TRANSFERS = {}          # active uploads keyed by a per-request id
+BATCHES = {}            # batch id -> batch record
+LAST_DONE = {}          # summary of the last completed batch
+UI_HOLD = {"until": 0.0}  # keep the bar pill alive while the widget UI is open
+
+# Shared clipboard (in memory only, never written to the config file).
+CLIP = {"seq": 0, "text": "", "from": "", "at": 0.0, "history": []}
+CLIP_MAX_CHARS = 100_000
+CLIP_HISTORY_KEEP = 20
+_CLIP_TOOL = {"wl-copy": None, "wl-paste": None, "dms": None, "env": None}
+_DMS_WIDGET_ID = {"value": None, "at": 0.0}
+BATCH_IDLE_TIMEOUT = float(os.environ.get("NEARDROP_BATCH_TIMEOUT") or "10")
+_SPEED_ALPHA = 0.35
+_ADDR_CACHE = {"at": 0.0, "list": []}
+
+
+def log(message):
+    print(f"[neardropd] {message}", flush=True)
+
+
+def expand_path(path):
+    return os.path.abspath(os.path.expanduser(path))
+
+
+def default_name():
+    name = socket.gethostname().split(".")[0].strip()
+    return name[:48] or "NearDrop PC"
+
+
+def default_receive_dir():
+    pictures = None
+    if shutil.which("xdg-user-dir"):
+        try:
+            out = subprocess.run(
+                ["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=2
+            ).stdout.strip()
+            if out and os.path.abspath(out) != os.path.expanduser("~"):
+                pictures = out
+        except Exception:
+            pass
+    base = pictures or os.path.expanduser("~/Pictures")
+    return os.path.join(base, "NearDrop")
+
+
+def new_code():
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def load_state():
+    state = {}
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
+            state = json.load(handle)
+        if not isinstance(state, dict):
+            state = {}
+    except Exception:
+        state = {}
+    state.setdefault("name", default_name())
+    state.setdefault("id", "sd_" + secrets.token_hex(8))
+    state.setdefault("port", DEFAULT_PORT)
+    state.setdefault("code", new_code())
+    state.setdefault("receive_dir", default_receive_dir())
+    state.setdefault("devices", [])
+    state.setdefault("recent", [])
+    return state
+
+
+def save_state():
+    try:
+        os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
+        tmp = CONFIG_PATH + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(STATE, handle, indent=2)
+        os.replace(tmp, CONFIG_PATH)
+    except Exception as exc:
+        log(f"could not save config: {exc}")
+
+
+def receive_dir():
+    override = os.environ.get("NEARDROP_RECEIVE_DIR")
+    if override:
+        return expand_path(override)
+    with LOCK:
+        return expand_path(STATE.get("receive_dir") or default_receive_dir())
+
+
+def local_ipv4_addresses():
+    found = []
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("8.8.8.8", 80))
+            found.append(probe.getsockname()[0])
+        finally:
+            probe.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(info[4][0])
+    except OSError:
+        pass
+    result = []
+    for address in found:
+        if address and not address.startswith("127.") and address not in result:
+            result.append(address)
+    return result
+
+
+# --------------------------------------------------------------------------
+# Notifications
+# --------------------------------------------------------------------------
+
+def detect_notifier():
+    dms = shutil.which("dms")
+    if not dms:
+        local_dms = os.path.expanduser("~/.local/bin/dms")
+        if os.path.exists(local_dms):
+            dms = local_dms
+    if dms:
+        supports_file = False
+        try:
+            out = subprocess.run(
+                [dms, "notify", "--help"], capture_output=True, text=True, timeout=3
+            ).stdout
+            supports_file = "--file" in out
+        except Exception:
+            pass
+        return ("dms-file" if supports_file else "dms", [dms])
+    notify_send = shutil.which("notify-send") or (
+        "/usr/bin/notify-send" if os.path.exists("/usr/bin/notify-send") else None
+    )
+    if notify_send:
+        return ("notify-send", [notify_send])
+    return ("none", [])
+
+
+def notify(summary, body=None, file_path=None, icon=None):
+    kind, base = NOTIFIER
+    if kind == "none":
+        return
+    try:
+        if kind == "dms-file" and file_path:
+            cmd = base + ["notify", "-a", "NearDrop", "--file", file_path, summary]
+            if body:
+                cmd.append(body)
+        else:
+            cmd = base + ["notify" if kind.startswith("dms") else "", "-a", "NearDrop"]
+            cmd = [part for part in cmd if part]
+            if icon:
+                cmd += ["-i", icon]
+            cmd.append(summary)
+            if body:
+                cmd.append(body)
+        subprocess.run(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False
+        )
+    except Exception as exc:
+        log(f"notification failed: {exc}")
+
+
+# --------------------------------------------------------------------------
+# Filenames
+# --------------------------------------------------------------------------
+
+def decode_header_b64(value):
+    if not value:
+        return ""
+    try:
+        padding = "=" * (-len(value) % 4)
+        return base64.b64decode(value + padding).decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def sanitize_filename(raw):
+    name = (raw or "").replace("\\", "/").split("/")[-1].strip()
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in '<>:"|?*')
+    name = name.strip(". ")
+    if not name:
+        name = "file-" + time.strftime("%Y%m%d-%H%M%S")
+    if len(name) > 120:
+        stem, ext = os.path.splitext(name)
+        ext = ext[:16]
+        name = stem[: 120 - len(ext)] + ext
+    return name
+
+
+def unique_path(directory, filename):
+    base, ext = os.path.splitext(filename)
+    candidate = os.path.join(directory, filename)
+    index = 2
+    while os.path.exists(candidate):
+        candidate = os.path.join(directory, f"{base} ({index}){ext}")
+        index += 1
+    return candidate
+
+
+def cached_ipv4_addresses():
+    now = time.time()
+    with LOCK:
+        if now - _ADDR_CACHE["at"] < 10:
+            return list(_ADDR_CACHE["list"])
+    addresses = local_ipv4_addresses()
+    with LOCK:
+        _ADDR_CACHE["at"] = now
+        _ADDR_CACHE["list"] = addresses
+    return addresses
+
+
+# --------------------------------------------------------------------------
+# Live transfers (progress, speed) and batches
+# --------------------------------------------------------------------------
+
+def _new_batch(batch_id, total, from_name, now):
+    """Register a batch of files (a phone sending several files in a row)."""
+    batch = BATCHES.get(batch_id)
+    if batch is None:
+        batch = {
+            "id": batch_id,
+            "total": max(1, total),
+            "indexes": set(),
+            "files": [],
+            "bytes": 0,
+            "from": from_name,
+            "started": now,
+            "updated": now,
+        }
+        BATCHES[batch_id] = batch
+    elif total > 0:
+        batch["total"] = max(batch["total"], total)
+    if from_name and not batch.get("from"):
+        batch["from"] = from_name
+    batch["updated"] = now
+    return batch
+
+
+def _notify_batch(done):
+    """Send one single notification for a whole batch of received files."""
+    count = done["count"]
+    sender = done["from"]
+    names = done["files"]
+    if count == 1:
+        summary = f"File received from {sender}"
+        body = names[0]
+    else:
+        summary = f"{count} files received from {sender}"
+        body = f"{names[0]} and {count - 1} more"
+    file_path = done.get("first_image")
+    notify(
+        summary,
+        body,
+        file_path=file_path,
+        icon="image-x-generic" if file_path else "folder",
+    )
+
+
+def _finish_batch(batch_id, partial=False):
+    """Close a batch: keep a summary for the widget and notify once."""
+    now = time.time()
+    with LOCK:
+        batch = BATCHES.pop(batch_id, None)
+        if not batch or not batch["files"]:
+            return None
+        files = list(batch["files"])
+        done = {
+            "seq": int(LAST_DONE.get("seq", 0)) + 1,
+            "at": now,
+            "batch": batch_id,
+            "count": len(files),
+            "total": batch["total"],
+            "partial": bool(partial),
+            "from": batch.get("from") or "Phone",
+            "bytes": batch["bytes"],
+            "files": [f["name"] for f in files],
+            "first_image": next((f["path"] for f in files if f.get("is_image")), None),
+            "duration": round(now - batch.get("started", now), 2),
+        }
+        LAST_DONE.clear()
+        LAST_DONE.update(done)
+    log(
+        f"batch done: {done['count']} file(s) from {done['from']} "
+        f"({done['bytes']} bytes in {done['duration']}s)"
+        + (" [partial]" if partial else "")
+    )
+    threading.Thread(target=_notify_batch, args=(done,), daemon=True).start()
+    return done
+
+
+def sweep_batches():
+    """Finish batches that stopped receiving (phone left in the middle)."""
+    now = time.time()
+    stale_done = []
+    stale_empty = []
+    with LOCK:
+        for batch_id, batch in list(BATCHES.items()):
+            if now - batch["updated"] <= BATCH_IDLE_TIMEOUT:
+                continue
+            if batch["files"]:
+                stale_done.append(batch_id)
+            else:
+                stale_empty.append(batch_id)
+        for batch_id in stale_empty:
+            BATCHES.pop(batch_id, None)
+    for batch_id in stale_done:
+        _finish_batch(batch_id, partial=True)
+
+
+def transfer_status():
+    """Snapshot of the live transfer for the DMS widget."""
+    sweep_batches()
+    with LOCK:
+        active = None
+        for item in TRANSFERS.values():
+            if active is None or item["updated"] > active["updated"]:
+                active = item
+        if active is not None:
+            batch = BATCHES.get(active["batch_id"]) or {}
+            received_files = len(batch.get("indexes", ()))
+            done_before = active.get("batch_bytes_before", 0)
+            total_bytes = active.get("batch_total_bytes", -1)
+            batch_bytes = batch.get("bytes", 0) + active.get("received", 0)
+            snapshot = dict(active)
+        else:
+            received_files = 0
+            done_before = 0
+            total_bytes = -1
+            batch_bytes = 0
+            snapshot = None
+    if snapshot is None:
+        return {
+            "active": False,
+            "file": "",
+            "index": 0,
+            "total": 0,
+            "received": 0,
+            "size": 0,
+            "percent": 0.0,
+            "overall_percent": None,
+            "speed": 0,
+            "from": "",
+            "received_files": 0,
+            "batch_bytes": 0,
+        }
+    received = snapshot.get("received", 0)
+    size = snapshot.get("size", -1)
+    percent = None
+    if size and size > 0:
+        percent = round(min(100.0, received * 100.0 / size), 1)
+    overall = None
+    if total_bytes and total_bytes > 0:
+        overall = round(min(100.0, (done_before + received) * 100.0 / total_bytes), 1)
+    elif snapshot.get("total", 1) <= 1 and percent is not None:
+        overall = percent
+    return {
+        "active": True,
+        "file": snapshot.get("file", ""),
+        "index": snapshot.get("index", 1),
+        "total": snapshot.get("total", 1),
+        "received": received,
+        "size": size if size and size > 0 else 0,
+        "percent": percent if percent is not None else 0.0,
+        "overall_percent": overall,
+        "speed": int(round(snapshot.get("speed", 0.0))),
+        "from": snapshot.get("from", "Phone"),
+        "received_files": received_files,
+        "batch_bytes": batch_bytes,
+    }
+
+
+# --------------------------------------------------------------------------
+# HTTP API
+# --------------------------------------------------------------------------
+
+def pill_visible():
+    """True while the bar pill must exist (live, done animation, or UI open)."""
+    sweep_batches()
+    now = time.time()
+    with LOCK:
+        active = bool(TRANSFERS)
+        last_at = float(LAST_DONE.get("at") or 0)
+        ui_until = float(UI_HOLD.get("until") or 0)
+    return active or (now - last_at) < DONE_PILL_HOLD or ui_until > now
+
+
+# --------------------------------------------------------------------------
+# Shared clipboard (PC side: wl-clipboard, fallback dms cl copy for writes)
+# --------------------------------------------------------------------------
+
+def _dms_binary():
+    dms = shutil.which("dms")
+    if dms:
+        return dms
+    local = os.path.expanduser("~/.local/bin/dms")
+    return local if os.path.exists(local) else None
+
+
+def _run_quiet(cmd, env=None, input_text=None, timeout=2):
+    try:
+        res = subprocess.run(
+            cmd,
+            input=(input_text.encode("utf-8") if input_text is not None else None),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            env=env,
+        )
+        return res.returncode, res.stdout.decode("utf-8", "replace")
+    except Exception:
+        return 1, ""
+
+
+def _wayland_env():
+    env = dict(os.environ)
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env.setdefault("XDG_RUNTIME_DIR", runtime)
+    if not env.get("WAYLAND_DISPLAY"):
+        try:
+            names = sorted(
+                n for n in os.listdir(runtime)
+                if n.startswith("wayland-") and not n.endswith(".lock")
+            )
+            if names:
+                env["WAYLAND_DISPLAY"] = "wayland-1" if "wayland-1" in names else names[0]
+        except OSError:
+            pass
+    return env
+
+
+def detect_clipboard_tools():
+    _CLIP_TOOL["wl-copy"] = shutil.which("wl-copy")
+    _CLIP_TOOL["wl-paste"] = shutil.which("wl-paste")
+    _CLIP_TOOL["dms"] = _dms_binary()
+    _CLIP_TOOL["env"] = _wayland_env()
+    if _CLIP_TOOL["wl-copy"] and _CLIP_TOOL["wl-paste"]:
+        kind = "wl-clipboard"
+    elif _CLIP_TOOL["wl-copy"]:
+        kind = "wl-copy only"
+    elif _CLIP_TOOL["dms"]:
+        kind = "dms cl copy only"
+    else:
+        kind = "unavailable"
+    log(f"clipboard: {kind}")
+
+
+def _read_pc_clipboard():
+    wl_paste = _CLIP_TOOL.get("wl-paste")
+    if not wl_paste:
+        return None
+    env = _CLIP_TOOL.get("env")
+    for args in (["--no-newline", "--type", "text/plain;charset=utf-8"], ["--no-newline"]):
+        code, out = _run_quiet([wl_paste] + args, env=env, timeout=1.5)
+        if code == 0:
+            return out
+    return None
+
+
+def _write_pc_clipboard(text):
+    wl_copy = _CLIP_TOOL.get("wl-copy")
+    if wl_copy:
+        try:
+            res = subprocess.run(
+                [wl_copy],
+                input=text.encode("utf-8"),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.5,
+                env=_CLIP_TOOL.get("env"),
+                start_new_session=True,
+            )
+            if res.returncode == 0:
+                return True
+        except Exception:
+            pass
+    dms = _CLIP_TOOL.get("dms")
+    if dms:
+        code, _ = _run_quiet([dms, "cl", "copy", text], timeout=4)
+        if code == 0:
+            return True
+    return False
+
+
+def _store_clipboard(text, origin):
+    now = time.time()
+    with LOCK:
+        seq = int(CLIP.get("seq", 0)) + 1
+        CLIP.update({"seq": seq, "text": text, "from": origin, "at": now})
+        history = CLIP.setdefault("history", [])
+        history.insert(0, {"seq": seq, "text": text, "from": origin, "at": now})
+        del history[CLIP_HISTORY_KEEP:]
+    return {"seq": seq, "text": text, "from": origin, "at": now}
+
+
+def clipboard_snapshot(include_history=False):
+    with LOCK:
+        payload = {
+            "seq": int(CLIP.get("seq", 0)),
+            "text": CLIP.get("text", ""),
+            "from": CLIP.get("from", ""),
+            "at": CLIP.get("at", 0.0),
+        }
+        if include_history:
+            payload["history"] = list(CLIP.get("history", []))
+    return payload
+
+
+def clip_watch_loop(stop_event):
+    """Watch the PC clipboard and keep the latest shared clipboard in memory."""
+    if not _CLIP_TOOL.get("wl-paste"):
+        return
+    last = None
+    warned = 0
+    while not stop_event.is_set():
+        text = _read_pc_clipboard()
+        if text is None:
+            warned += 1
+            if warned in (1, 30):
+                log("clipboard: cannot read the PC clipboard (check Wayland / wl-clipboard)")
+            stop_event.wait(2.0)
+            continue
+        warned = 0
+        if text and text != last:
+            last = text
+            with LOCK:
+                current = CLIP.get("text", "")
+            if text != current:
+                _store_clipboard(text, "PC")
+                log(f"clipboard from PC ({len(text)} chars)")
+        stop_event.wait(0.7)
+
+
+# --------------------------------------------------------------------------
+# Bar pill presence driven by the daemon (DMS IPC reveal/reset)
+# --------------------------------------------------------------------------
+
+def _dms_ipc(args, timeout=2.0):
+    dms = _dms_binary()
+    if not dms:
+        return None
+    code, out = _run_quiet([dms, "ipc", "call"] + args, timeout=timeout)
+    return out.strip() if code == 0 else None
+
+
+def _dms_widget_id():
+    now = time.time()
+    if _DMS_WIDGET_ID.get("value"):
+        return _DMS_WIDGET_ID["value"]
+    if now - _DMS_WIDGET_ID.get("at", 0.0) < 8:
+        return None
+    _DMS_WIDGET_ID["at"] = now
+    out = _dms_ipc(["widget", "list"])
+    if not out:
+        return None
+    tokens = re.findall(r"[A-Za-z0-9_:.-]+", out)
+    cands = [t for t in tokens if "neardrop" in t.lower()]
+    if not cands:
+        return None
+    wid = cands[0]
+    for pref in ("nearDrop", "neardrop", "plugin:nearDrop", "plugin-nearDrop", "plugin_nearDrop"):
+        if pref in cands:
+            wid = pref
+            break
+    _DMS_WIDGET_ID["value"] = wid
+    log(f"widget ipc id: {wid}")
+    return wid
+
+
+def pill_presence_loop(stop_event):
+    """Reveal the DMS pill the instant a transfer starts, reset it when idle."""
+    last_visible = None
+    while not stop_event.is_set():
+        visible = pill_visible()
+        if visible != last_visible:
+            last_visible = visible
+            wid = _dms_widget_id()
+            if wid:
+                if visible:
+                    out = _dms_ipc(["widget", "reveal", wid])
+                    if out and "SUCCESS" in out:
+                        log(f"widget revealed via dms ipc ({wid})")
+                    elif out and "NOT_FOUND" in out:
+                        _DMS_WIDGET_ID["value"] = None
+                        _DMS_WIDGET_ID["at"] = 0.0
+                else:
+                    out = _dms_ipc(["widget", "reset", wid])
+                    if out and "NOT_FOUND" in out:
+                        _DMS_WIDGET_ID["value"] = None
+                        _DMS_WIDGET_ID["at"] = 0.0
+        stop_event.wait(0.3)
+
+
+def admin_status():
+    with LOCK:
+        devices = [
+            {"id": d.get("id"), "name": d.get("name"), "paired_at": d.get("paired_at", 0)}
+            for d in STATE.get("devices", [])
+        ]
+        recent = list(STATE.get("recent", [])[:12])
+        name = STATE.get("name")
+        server_id = STATE.get("id")
+        port = STATE.get("port")
+        code = STATE.get("code")
+    return {
+        "ok": True,
+        "version": VERSION,
+        "name": name,
+        "id": server_id,
+        "port": port,
+        "code": code,
+        "addresses": cached_ipv4_addresses(),
+        "receive_dir": receive_dir(),
+        "devices": devices,
+        "recent": [entry for entry in recent if os.path.exists(entry.get("path", ""))],
+        "transfer": transfer_status(),
+        "last_done": dict(LAST_DONE),
+        "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
+        "clipboard": {
+            "seq": int(CLIP.get("seq", 0)),
+            "at": float(CLIP.get("at") or 0.0),
+            "from": CLIP.get("from", ""),
+            "preview": (CLIP.get("text", "") or "")[:80],
+        },
+        "notifier": NOTIFIER[0],
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "NearDrop/" + VERSION
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _is_loopback(self):
+        host = self.client_address[0]
+        return host == "::1" or host.startswith("127.") or host.startswith("::ffff:127.")
+
+    def _send_json(self, code, payload):
+        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _read_json(self, limit=65536):
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length <= 0 or length > limit:
+            return {}
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return {}
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/info":
+            with LOCK:
+                payload = {
+                    "name": STATE["name"],
+                    "id": STATE["id"],
+                    "port": STATE["port"],
+                    "proto": 1,
+                }
+            return self._send_json(200, payload)
+        if path == "/v1/admin/status":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            return self._send_json(200, admin_status())
+        if path == "/v1/admin/pill":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            if pill_visible():
+                return self._send_json(200, {"ok": True, "show": True})
+            return self._send_json(404, {"ok": False, "show": False})
+        if path == "/v1/clip":
+            if self._auth_device() is None:
+                return self._send_json(401, {"ok": False, "error": "unauthorized"})
+            payload = {"ok": True}
+            payload.update(clipboard_snapshot(include_history=True))
+            return self._send_json(200, payload)
+        return self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/pair":
+            return self._handle_pair()
+        if path == "/v1/transfer":
+            return self._handle_transfer()
+        if path == "/v1/clip":
+            return self._handle_clip()
+        if path.startswith("/v1/admin/"):
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            return self._handle_admin(path)
+        return self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def _handle_pair(self):
+        data = self._read_json()
+        code = str(data.get("code", "")).strip()
+        device_id = str(data.get("device_id", "")).strip()[:64]
+        device_name = str(data.get("device_name", "")).strip()[:64] or "Phone"
+        if not device_id:
+            return self._send_json(400, {"ok": False, "error": "bad_request"})
+        now = time.time()
+        with LOCK:
+            recent_failures = [t for t in FAILED_PAIR_ATTEMPTS if now - t < 60]
+            FAILED_PAIR_ATTEMPTS[:] = recent_failures
+            if len(recent_failures) >= 8:
+                return self._send_json(429, {"ok": False, "error": "too_many_attempts"})
+            expected = STATE.get("code", "")
+            if not code or not expected or not hmac.compare_digest(code, expected):
+                FAILED_PAIR_ATTEMPTS.append(now)
+                return self._send_json(403, {"ok": False, "error": "bad_code"})
+            token = secrets.token_hex(24)
+            devices = STATE.setdefault("devices", [])
+            devices[:] = [d for d in devices if d.get("id") != device_id]
+            devices.append(
+                {"id": device_id, "name": device_name, "token": token, "paired_at": int(now)}
+            )
+            STATE["code"] = new_code()
+            save_state()
+            response = {
+                "ok": True,
+                "token": token,
+                "server_id": STATE["id"],
+                "server_name": STATE["name"],
+                "port": STATE["port"],
+                "proto": 1,
+            }
+        log(f"paired device {device_name!r} ({device_id})")
+        notify("NearDrop", f"{device_name} is paired with this PC.")
+        return self._send_json(200, response)
+
+    def _auth_device(self):
+        device_id = self.headers.get("X-NearDrop-Device", "").strip()
+        token = self.headers.get("X-NearDrop-Token", "").strip()
+        if not device_id or not token:
+            return None
+        with LOCK:
+            for device in STATE.get("devices", []):
+                if device.get("id") == device_id and hmac.compare_digest(
+                    str(device.get("token", "")), token
+                ):
+                    return dict(device)
+        return None
+
+    def _read_body(self, length, chunked):
+        """Yield body chunks (fixed length or chunked), capped at MAX_UPLOAD_BYTES."""
+        if chunked:
+            total = 0
+            while True:
+                line = self.rfile.readline(128)
+                if not line:
+                    raise IOError("upload interrupted")
+                try:
+                    size = int(line.split(b";", 1)[0].strip(), 16)
+                except ValueError:
+                    raise IOError("bad chunk size")
+                if size == 0:
+                    while True:
+                        trailer = self.rfile.readline(8192)
+                        if trailer in (b"\r\n", b"\n", b""):
+                            break
+                    return
+                remaining = size
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        raise IOError("upload interrupted")
+                    remaining -= len(chunk)
+                    total += len(chunk)
+                    if total > MAX_UPLOAD_BYTES:
+                        raise ValueError("too_large")
+                    yield chunk
+                self.rfile.read(2)
+        else:
+            remaining = length
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    raise IOError("upload interrupted")
+                remaining -= len(chunk)
+                yield chunk
+
+    def _handle_transfer(self):
+        device = self._auth_device()
+        if device is None:
+            self.close_connection = True
+            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+        raw_name = decode_header_b64(self.headers.get("X-NearDrop-Name", ""))
+        from_name = (
+            decode_header_b64(self.headers.get("X-NearDrop-From", "")).strip()[:64]
+            or str(device.get("name") or "Phone")
+        )
+        mime = (self.headers.get("X-NearDrop-Mime") or "application/octet-stream").strip()[:120]
+        chunked = "chunked" in (self.headers.get("Transfer-Encoding") or "").lower()
+        length = -1
+        if not chunked:
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                self.close_connection = True
+                return self._send_json(411, {"ok": False, "error": "length_required"})
+            if length < 0 or length > MAX_UPLOAD_BYTES:
+                self.close_connection = True
+                return self._send_json(413, {"ok": False, "error": "too_large"})
+
+        # Batch info (optional headers sent by the Android app).
+        batch_id = (self.headers.get("X-NearDrop-Batch") or "").strip()[:64]
+        try:
+            batch_index = max(1, int(self.headers.get("X-NearDrop-Batch-Index") or "1"))
+        except ValueError:
+            batch_index = 1
+        try:
+            batch_total = max(1, int(self.headers.get("X-NearDrop-Batch-Total") or "1"))
+        except ValueError:
+            batch_total = 1
+        try:
+            batch_total_bytes = int(self.headers.get("X-NearDrop-Batch-Bytes") or "-1")
+        except ValueError:
+            batch_total_bytes = -1
+        if not batch_id or batch_total <= 1:
+            batch_id = "single-" + secrets.token_hex(8)
+            batch_index = 1
+            batch_total = 1
+        sweep_batches()
+
+        target_dir = receive_dir()
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+        except OSError as exc:
+            self.close_connection = True
+            log(f"cannot create receive folder {target_dir}: {exc}")
+            return self._send_json(500, {"ok": False, "error": "receive_dir_failed"})
+
+        now = time.time()
+        with LOCK:
+            batch = _new_batch(batch_id, batch_total, from_name, now)
+            bytes_before = batch["bytes"]
+        final_path = unique_path(target_dir, sanitize_filename(raw_name))
+        temp_path = final_path + ".part"
+        transfer_id = secrets.token_hex(8)
+        with LOCK:
+            TRANSFERS[transfer_id] = {
+                "id": transfer_id,
+                "batch_id": batch_id,
+                "index": batch_index,
+                "total": batch_total,
+                "file": os.path.basename(final_path),
+                "from": from_name,
+                "received": 0,
+                "size": length,
+                "speed": 0.0,
+                "started": now,
+                "updated": now,
+                "batch_bytes_before": bytes_before,
+                "batch_total_bytes": batch_total_bytes,
+                "_last_t": now,
+                "_last_b": 0,
+            }
+        error = None
+        try:
+            with open(temp_path, "wb") as out:
+                for chunk in self._read_body(length, chunked):
+                    out.write(chunk)
+                    now = time.time()
+                    with LOCK:
+                        active = TRANSFERS.get(transfer_id)
+                        if active is not None:
+                            active["received"] += len(chunk)
+                            active["updated"] = now
+                            dt = now - active["_last_t"]
+                            db = active["received"] - active["_last_b"]
+                            if dt >= 0.08 and db > 0:
+                                instant = db / dt
+                                previous = active["speed"]
+                                active["speed"] = (
+                                    instant
+                                    if previous <= 0
+                                    else _SPEED_ALPHA * instant + (1 - _SPEED_ALPHA) * previous
+                                )
+                                active["_last_t"] = now
+                                active["_last_b"] = active["received"]
+            os.replace(temp_path, final_path)
+            os.chmod(final_path, 0o644)
+        except ValueError as exc:
+            error = "too_large" if str(exc) == "too_large" else "write_failed"
+        except Exception as exc:
+            error = "write_failed"
+            log(f"transfer from {from_name} failed: {exc}")
+        finally:
+            with LOCK:
+                TRANSFERS.pop(transfer_id, None)
+        if error is not None:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            self.close_connection = True
+            if error == "too_large":
+                return self._send_json(413, {"ok": False, "error": "too_large"})
+            return self._send_json(500, {"ok": False, "error": "write_failed"})
+
+        entry = {
+            "name": os.path.basename(final_path),
+            "path": final_path,
+            "size": os.path.getsize(final_path),
+            "mime": mime,
+            "from": from_name,
+            "at": int(time.time()),
+            "is_image": mime.startswith("image/"),
+        }
+        complete = False
+        with LOCK:
+            recent = STATE.setdefault("recent", [])
+            recent.insert(0, entry)
+            del recent[RECENT_KEEP:]
+            if from_name and device.get("name") != from_name:
+                for paired in STATE.get("devices", []):
+                    if paired.get("id") == device.get("id"):
+                        paired["name"] = from_name
+            save_state()
+            batch = BATCHES.get(batch_id)
+            if batch is not None:
+                if batch_index not in batch["indexes"]:
+                    batch["indexes"].add(batch_index)
+                    batch["files"].append(entry)
+                    batch["bytes"] += entry["size"]
+                batch["updated"] = time.time()
+                complete = len(batch["indexes"]) >= batch["total"]
+        log(f"received {entry['name']} ({entry['size']} bytes) from {entry['from']}")
+        if complete:
+            _finish_batch(batch_id)
+        return self._send_json(
+            200,
+            {
+                "ok": True,
+                "name": entry["name"],
+                "path": final_path,
+                "size": entry["size"],
+                "server_name": STATE["name"],
+            },
+        )
+
+    def _handle_clip(self):
+        device = self._auth_device()
+        if device is None:
+            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+        data = self._read_json(limit=1_000_000)
+        text = data.get("text")
+        if not isinstance(text, str):
+            return self._send_json(400, {"ok": False, "error": "bad_request"})
+        text = text.replace("\r\n", "\n")[:CLIP_MAX_CHARS]
+        if not text.strip():
+            return self._send_json(400, {"ok": False, "error": "empty"})
+        origin = str(device.get("name") or "Phone")[:64]
+        rec = _store_clipboard(text, origin)
+        copied = _write_pc_clipboard(text)
+        log(f"clipboard from {origin!r} ({len(text)} chars, copied={copied})")
+        return self._send_json(200, {"ok": True, "seq": rec["seq"], "at": rec["at"], "copied": bool(copied)})
+
+    def _handle_admin(self, path):
+        if path == "/v1/admin/code":
+            self._read_json()
+            with LOCK:
+                STATE["code"] = new_code()
+                save_state()
+                code = STATE["code"]
+            log("pairing code regenerated")
+            return self._send_json(200, {"ok": True, "code": code})
+        data = self._read_json()
+        if path == "/v1/admin/hold":
+            try:
+                seconds = float(data.get("seconds") or 0)
+            except (TypeError, ValueError):
+                seconds = 0.0
+            seconds = max(0.0, min(seconds, 3600.0))
+            with LOCK:
+                UI_HOLD["until"] = (time.time() + seconds) if seconds > 0 else 0.0
+            return self._send_json(200, {"ok": True, "seconds": seconds})
+        if path == "/v1/admin/unpair":
+            device_id = str(data.get("id", "")).strip()
+            with LOCK:
+                devices = STATE.get("devices", [])
+                removed = [d for d in devices if d.get("id") == device_id]
+                STATE["devices"] = [d for d in devices if d.get("id") != device_id]
+                save_state()
+            log(f"unpaired device {device_id!r}")
+            return self._send_json(200, {"ok": True, "removed": len(removed)})
+        if path == "/v1/admin/name":
+            name = str(data.get("name", "")).strip()[:48]
+            if not name:
+                return self._send_json(400, {"ok": False, "error": "bad_name"})
+            with LOCK:
+                STATE["name"] = name
+                save_state()
+            log(f"renamed to {name!r}")
+            return self._send_json(200, {"ok": True, "name": name})
+        return self._send_json(404, {"ok": False, "error": "not_found"})
+
+
+# --------------------------------------------------------------------------
+# Discovery (UDP)
+# --------------------------------------------------------------------------
+
+def udp_loop(port, stop_event):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    try:
+        sock.bind(("0.0.0.0", port))
+    except OSError as exc:
+        log(f"cannot listen for discovery on UDP {port}: {exc}")
+        sock.close()
+        return
+    sock.settimeout(0.5)
+    while not stop_event.is_set():
+        try:
+            data, address = sock.recvfrom(1024)
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        if data.strip() == UDP_DISCOVER.encode("utf-8"):
+            with LOCK:
+                payload = {
+                    "name": STATE["name"],
+                    "id": STATE["id"],
+                    "port": STATE["port"],
+                    "proto": 1,
+                }
+            message = UDP_HELLO_PREFIX + json.dumps(payload, separators=(",", ":"))
+            try:
+                sock.sendto(message.encode("utf-8"), address)
+            except OSError:
+                pass
+    sock.close()
+
+
+def main():
+    global STATE, NOTIFIER
+    if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V", "version"):
+        print(f"NearDrop {VERSION}")
+        return 0
+    os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
+    STATE = load_state()
+    save_state()
+    NOTIFIER = detect_notifier()
+    detect_clipboard_tools()
+    port = int(os.environ.get("NEARDROP_PORT") or STATE.get("port") or DEFAULT_PORT)
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    except OSError as exc:
+        log(f"cannot listen on HTTP port {port}: {exc}")
+        return 1
+    httpd.daemon_threads = True
+    stop = threading.Event()
+    threading.Thread(target=udp_loop, args=(port, stop), daemon=True).start()
+    threading.Thread(target=clip_watch_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
+
+    def on_signal(signum, frame):
+        stop.set()
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    log(
+        f"NearDrop {VERSION} running as {STATE['name']!r} on port {port} "
+        f"(notifier: {NOTIFIER[0]}, folder: {receive_dir()})"
+    )
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    finally:
+        stop.set()
+        httpd.server_close()
+    log("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

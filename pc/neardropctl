@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Small command line helper for the NearDrop Fedora service."""
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+VERSION = "0.4.0"
+
+
+def config_port():
+    port = os.environ.get("NEARDROP_PORT")
+    if port:
+        return int(port)
+    config_dir = os.environ.get("NEARDROP_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
+    )
+    try:
+        with open(os.path.join(config_dir, "config.json"), encoding="utf-8") as handle:
+            return int(json.load(handle).get("port", 8787))
+    except Exception:
+        return 8787
+
+
+def request(path, payload=None):
+    base = f"http://127.0.0.1:{config_port()}/v1/admin"
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(base + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=3) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        print(
+            f"NearDrop service is not reachable ({exc.reason}). "
+            "Start it with: systemctl --user start neardropd",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "status"
+    if cmd == "status":
+        status = request("/status")
+        print(f"NearDrop {status.get('version')} - {status.get('name')}  (neardropctl {VERSION})")
+        addresses = ", ".join(status.get("addresses") or []) or "no network"
+        print(f"  address   : {addresses} (port {status.get('port')})")
+        print(f"  pair code : {status.get('code')}")
+        print(f"  folder    : {status.get('receive_dir')}")
+        print(f"  notifier  : {status.get('notifier')}")
+        devices = status.get("devices") or []
+        if not devices:
+            print("  paired    : none")
+        else:
+            print("  paired    :")
+            for device in devices:
+                print(f"    - {device.get('name')} ({device.get('id')})")
+        transfer = status.get("transfer") or {}
+        if transfer.get("active"):
+            percent = transfer.get("overall_percent")
+            pct_text = f"{percent:.0f}%" if isinstance(percent, (int, float)) else "…"
+            print(
+                f"  receiving : {transfer.get('file')} "
+                f"({transfer.get('index')}/{transfer.get('total')}, {pct_text}, "
+                f"{transfer.get('speed', 0) / 1024:.0f} KB/s) from {transfer.get('from')}"
+            )
+        recent = status.get("recent") or []
+        if recent:
+            print("  recent    :")
+            for item in recent[:5]:
+                print(f"    - {item.get('name')} from {item.get('from')}")
+    elif cmd in ("version", "--version", "-V"):
+        print(f"neardropctl {VERSION}")
+        status = request("/status")
+        print(f"service {status.get('version')} ({status.get('name')})")
+        if status.get("version") != VERSION:
+            print(
+                "warning: neardropctl and the service versions differ; run ./install.sh update",
+                file=sys.stderr,
+            )
+    elif cmd == "code":
+        result = request("/code", {})
+        print(result.get("code", ""))
+    elif cmd == "unpair":
+        if len(args) < 2:
+            print("usage: neardropctl unpair <name or id>", file=sys.stderr)
+            sys.exit(2)
+        status = request("/status")
+        target = args[1]
+        match = next(
+            (
+                device
+                for device in (status.get("devices") or [])
+                if device.get("id") == target
+                or (device.get("name") or "").lower() == target.lower()
+            ),
+            None,
+        )
+        if match is None:
+            print(f"no paired device matches {target!r}", file=sys.stderr)
+            sys.exit(1)
+        request("/unpair", {"id": match.get("id")})
+        print(f"unpaired {match.get('name')}")
+    elif cmd == "name":
+        if len(args) < 2:
+            print("usage: neardropctl name <new name>", file=sys.stderr)
+            sys.exit(2)
+        result = request("/name", {"name": " ".join(args[1:])})
+        print(f"renamed to {result.get('name')}")
+    else:
+        print("usage: neardropctl [status|version|code|unpair <name|id>|name <new name>]")
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

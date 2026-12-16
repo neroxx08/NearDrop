@@ -1,0 +1,8 @@
+<resources>
+    <color name="night">#000000</color>
+    <color name="ic_launcher_bg">#062A4A</color>
+    <color name="ic_launcher_bg_ocean">#062A4A</color>
+    <color name="ic_launcher_bg_violet">#2A0E4A</color>
+    <color name="ic_launcher_bg_emerald">#063A2B</color>
+    <color name="ic_launcher_bg_sunset">#4A1E0C</color>
+</resources>

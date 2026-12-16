@@ -1,0 +1,136 @@
+package dev.neroxx08.neardrop.util
+
+import dev.neroxx08.neardrop.BuildConfig
+
+/** Changes of one app version, shown in the "What's new" screen. */
+data class ReleaseNote(
+    val version: String,
+    val summary: String,
+    val changes: List<String>,
+)
+
+/** Bundled list of changes, newest first. */
+object Changelog {
+    val releases: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.4.2",
+            summary = "Swipe-to-send animation, three tabs and a cleaner Settings screen.",
+            changes = listOf(
+                "New swipe-to-send animation: a wave of light grows from the top of the screen as you drag, bends the content like a liquid lens, and sweeps down with a bright shockwave when you release.",
+                "The screen trembles slightly while the swipe is armed, and soft haptic pulses build up with your swipe before one clean bump when the send starts.",
+                "The full light-and-lens ripple needs Android 13 or newer. Older phones get a light-only version of the wave, with the same haptics.",
+                "The bottom bar now has three tabs: Send, Receive and Settings.",
+                "Clipboard is hidden for now. Device management moved into Settings with a Manage devices button: this phone's name, paired PCs, renaming and pairing are all still there.",
+                "Settings is grouped into clear sections: Devices, Experience, Appearance, Updates, Setup and About.",
+                "Dark / Light / System mode is now picked with a liquid glass tab selector instead of a slider, in Settings and in Setup.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.4.0",
+            summary = "SimpleDrop is now NearDrop.",
+            changes = listOf(
+                "The app is renamed NearDrop, with a new package name (dev.neroxx08.neardrop).",
+                "SimpleDrop cannot update in place: uninstall it, install NearDrop, then pair your PC again.",
+                "The PC side is renamed too: neardropd, neardropctl and ~/.config/neardrop. Files now go to ~/Pictures/NearDrop.",
+                "Android and PC must both run 0.4.0 or newer to talk to each other (new discovery message and HTTP headers).",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.3-rev5",
+            summary = "Update download bar and a smoother app.",
+            changes = listOf(
+                "New download bar in Settings: see the update download progress and its percentage while the APK downloads.",
+                "The download now checks the file size and stops with a clear message if the file is incomplete.",
+                "Smoother animations: the halo and the sending dots no longer recompose the screen every frame.",
+                "Lighter Settings screen: the Updates section updates on its own while downloading.",
+                "File sends report progress less often, so big files keep the screen smooth.",
+                "The update download uses a bigger buffer and cleans up a failed download.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.3-rev4",
+            summary = "Emergency fix: the app stays on your home screen after an update.",
+            changes = listOf(
+                "Fixed the app disappearing from the home screen after an update from 0.3.3-rev1 or 0.3.3-rev2.",
+                "The launcher icon now uses new internal names, so Android never keeps an old disabled state after an update.",
+                "The icon switch now always enables the new icon before hiding the old one, and it waits until the app is in the background.",
+                "If the app is missing from your home screen right now, install this version from the GitHub release page. Your data is kept.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.3-rev3",
+            summary = "More physics on the glass, and a tint menu.",
+            changes = listOf(
+                "Sliders now stretch the cursor toward your finger while you drag, then wobble back into place like jelly.",
+                "New Liquid glass settings menu, just below the Liquid glass switch: pick the tint (Smoke, Accent, Blue, Violet, Rose, Mint or Amber).",
+                "You can also set the tint strength, from Clear to Strong. The default depth is in the middle.",
+                "The tint applies everywhere: cards, buttons, fields and sheets.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.3-rev2",
+            summary = "Accent colors cleaned up.",
+            changes = listOf(
+                "Removed AMOLED from Accent color. The accent colors are now Ocean, Violet, Emerald and Sunset.",
+                "AMOLED stays available in the Background slider, in dark mode.",
+                "Ocean is now the default accent color, and its icon is the default launcher icon.",
+                "If you used the old AMOLED accent, the app now uses Ocean.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.3-rev1",
+            summary = "What's new, revisions and update flow.",
+            changes = listOf(
+                "New: after an update, the app shows this What's new screen with the real changes of the new version.",
+                "New: versions now use revisions, like V0.3.3-rev1. Small updates bump the revision (rev1, rev2…).",
+                "New: a What's new button sits next to Check for updates in Settings, so you can read it again anytime.",
+                "Update check now compares revisions too, and shows Update available: V0.X.X-revX.",
+                "The What's new screen ends with a liquid glass OK button.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.2",
+            summary = "New logo and dark background slider.",
+            changes = listOf(
+                "New simple logo: a halo ring with an up arrow, in the real accent color of the theme.",
+                "The launcher icon follows the applied theme: AMOLED, Ocean, Violet, Emerald or Sunset.",
+                "New Background slider, dark mode only: AMOLED pure black on the left, soft dark grey on the right.",
+                "Fix: the app stays open when you apply a new accent color.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.1",
+            summary = "Simpler and cleaner screens.",
+            changes = listOf(
+                "New halo with a suction motion: particles and rings spiral into a bright core.",
+                "Send: no logo, no frames and no preview card. Destination device button at the bottom.",
+                "Receive: simpler halo, no frame and no arrow.",
+                "Clipboard: shows Under construction for now.",
+                "Devices: simple list of paired PCs and one Pair device button at the bottom.",
+                "Settings: all card frames removed.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.3.0",
+            summary = "First-run setup.",
+            changes = listOf(
+                "New Setup screen at first launch: device name, accent color, mode and options.",
+                "Setup can be opened again from Settings at any time.",
+            ),
+        ),
+        ReleaseNote(
+            version = "0.2.9",
+            summary = "Receive tab.",
+            changes = listOf(
+                "New Receive tab with an animated halo and Waiting to receive.",
+                "Five tabs: Send, Receive, Clipboard, Devices and Settings.",
+            ),
+        ),
+    )
+
+    fun forVersion(version: String): ReleaseNote? =
+        releases.firstOrNull { it.version.equals(version.trim(), ignoreCase = true) }
+
+    /** Notes for the installed version, or null when this version has none. */
+    fun current(): ReleaseNote? = forVersion(BuildConfig.VERSION_NAME)
+}
