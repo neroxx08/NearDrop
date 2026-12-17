@@ -51,52 +51,32 @@ class Haptics(private val view: View) {
         runCatching { vibrator.vibrate(effect) }
     }
 
-    /** Very light tick: tab switch, toggle, chip. */
+    /** True when the vibrator can play the given Android 12+ primitives. */
+    private fun supports(vararg primitives: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val vibrator = vibrator ?: return false
+        return runCatching { vibrator.areAllPrimitivesSupported(*primitives) }.getOrDefault(false)
+    }
+
+    /** Very light tick: toggle, chip. */
     fun tick() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f)
-                .compose()
-            effect(composition)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            effect(VibrationEffect.createOneShot(12, 90))
-        } else {
-            perf(HapticFeedbackConstants.CLOCK_TICK)
-        }
+        perf(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     /** Normal click: glass buttons, rows. */
     fun click() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.6f)
-                .compose()
-            effect(composition)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            effect(VibrationEffect.createOneShot(16, 130))
-        } else {
-            perf(HapticFeedbackConstants.CONTEXT_CLICK)
-        }
+        perf(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
     /** Selection confirmed: device picked, tab confirmed, pair code digit. */
     fun select() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f)
-                .compose()
-            effect(composition)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            effect(VibrationEffect.createOneShot(22, 170))
-        } else {
-            perf(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    HapticFeedbackConstants.CONFIRM
-                } else {
-                    HapticFeedbackConstants.VIRTUAL_KEY
-                },
-            )
-        }
+        perf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.VIRTUAL_KEY
+            },
+        )
     }
 
     /** Longer press: drag start, picker opened. */
@@ -119,7 +99,11 @@ class Haptics(private val view: View) {
     /** Soft proximity pulse while swiping toward send; [progress] 0..1. */
     fun approach(progress: Float) {
         val p = progress.coerceIn(0f, 1f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+            )
+        ) {
             val strength = (0.28f + 0.55f * p).coerceIn(0.05f, 1f)
             val composition = VibrationEffect.startComposition()
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, strength)
@@ -137,7 +121,11 @@ class Haptics(private val view: View) {
 
     /** Swipe send triggered: one clean bump, like two phones touching. */
     fun proximityBump() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+                VibrationEffect.Composition.PRIMITIVE_THUD,
+            )
+        ) {
             val composition = VibrationEffect.startComposition()
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.95f)
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.9f, 18)
@@ -152,7 +140,11 @@ class Haptics(private val view: View) {
 
     /** Sending started: two-stage pulse. */
     fun sendStart() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+            )
+        ) {
             val composition = VibrationEffect.startComposition()
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.8f)
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.75f, 45)
@@ -173,7 +165,12 @@ class Haptics(private val view: View) {
 
     /** File or batch sent: warm confirm pattern. */
     fun success() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+            )
+        ) {
             val composition = VibrationEffect.startComposition()
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.7f)
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.9f, 40)
@@ -195,7 +192,11 @@ class Haptics(private val view: View) {
 
     /** Clipboard copied / synced. */
     fun copy() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+            )
+        ) {
             val composition = VibrationEffect.startComposition()
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.9f)
                 .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.5f, 28)

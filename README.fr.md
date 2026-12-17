@@ -26,7 +26,7 @@ Le projet a deux parties :
 
 ## Fonctionnalités
 
-- **Nouvel écran Send** : un seul bouton **Pick one or multiple files**, les fichiers choisis dans une carte en verre, et un bouton **Share** qui apparaît dès qu'un fichier est choisi. Une barre d'onglets liquide en bas bascule entre **Tap-to-share** (approche deux téléphones avec le NFC) et **Local** (envoie vers un PC appairé ou un téléphone Android à proximité sur le même Wi-Fi).
+- **Nouvel écran Send** : un seul bouton **Pick one or multiple files** et les miniatures des fichiers choisis, centrées (jusqu'à 3, avec une tuile `+N` s'il y en a plus). Une barre d'onglets liquide en bas bascule entre **Tap-to-share** (approche deux téléphones avec le NFC, puis tape **Share**) et **Local** (les étoiles montent vers la lumière du haut, et un bouton **Choose device** ouvre un panneau avec tes PC appairés et les téléphones NearDrop du même Wi-Fi).
 - **Choisir où partent les fichiers** : en mode Local, après avoir choisi des fichiers et tapé Share, le flow d'envoi les liste dans une carte bornée qui reste dans l'écran, puis un dock liquide apparaît. Des onglets liquides basculent entre PC et Android, la liste montre les appareils correspondants, et tu choisis l'appareil exact : le bouton d'envoi affiche son nom. Un bouton Cancel liquide est placé juste à côté des onglets. Les téléphones Android du même Wi-Fi apparaissent dans l'onglet Android tant que NearDrop est ouvert sur leur onglet Receive, ou tant que leur mode arrière-plan est activé.
 - **Envoyer des fichiers** depuis l'app ou depuis n'importe quel menu de partage : tous types de fichiers, plusieurs fichiers à la fois, et texte partagé.
 - **Téléphone à téléphone avec un tap NFC** : garde NearDrop ouvert sur l'onglet Receive du téléphone qui reçoit, ouvre Share sur celui qui envoie et approche les deux téléphones. Une onde lumineuse de tap et un éclat de la lumière du haut se jouent, puis les photos sont aspirées seules dans la lumière et arrivent sur l'autre téléphone. Les deux téléphones doivent être sur le même Wi-Fi ; le NFC ne transmet que l'adresse et la clé de session. Le receveur range les photos dans `Pictures/NearDrop`, les vidéos dans `Movies/NearDrop` et les autres fichiers dans `Download/NearDrop`, et montre chaque arrivée avec une carte qui glisse et un aperçu.
@@ -53,7 +53,7 @@ Le projet a deux parties :
 
 | Quoi | Fichier | Remarques |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.5.9.apk` | Dernière version Android |
+| **Android 9+** | `NearDrop-android-0.5.10.apk` | Dernière version Android |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, outil en ligne de commande, widget DMS et installateur |
 
 Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com/neroxx08/NearDrop/releases/latest).

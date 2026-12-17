@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.10",
+            summary = "A cleaner Local send screen with photo previews, a Choose device menu, and smoother send animations.",
+            changes = listOf(
+                "Local mode: stars rise into the top light on the Send tab to show your files are leaving.",
+                "Picked files now show centred thumbnails: up to 3 photos, and a +N tile when there are more (4 files show 3 photos and a +1 tile).",
+                "New Choose device button at the bottom of the Local Send tab: it opens a sheet listing your paired PCs and the NearDrop phones found on this Wi-Fi. Pick a device and the send starts right away.",
+                "Tap-to-share: the animation when you tap Share is smoother, with a soft light pulse, a progress bar and a clean fade for Sharing N files.",
+                "The Tap-to-share tab uses the official NFC Forum N-Mark logo.",
+                "Haptics are back on buttons, tabs and selections through the Android haptic feedback, with a stronger confirm vibration on every tab and mode change.",
+                "The Send and Receive headers are centred, and the Receive tab keeps only the light, stars and Waiting to receive message.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.9",
             summary = "A cleaner, centred Send screen, a real NFC logo and reliable tab vibrations.",
             changes = listOf(

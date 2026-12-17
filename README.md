@@ -26,7 +26,7 @@ The project has two parts:
 
 ## Features
 
-- **New Send screen**: one **Pick one or multiple files** button, the selected files in a glass card, and a **Share** button that appears as soon as files are picked. A liquid tab bar at the bottom switches between **Tap-to-share** (hold two phones together with NFC) and **Local** (send to a paired PC or a nearby Android phone on the same Wi-Fi).
+- **New Send screen**: one **Pick one or multiple files** button and centred thumbnails of the picked files (up to 3, with a `+N` tile when there are more). A liquid tab bar at the bottom switches between **Tap-to-share** (hold two phones together with NFC, then tap **Share**) and **Local** (stars rise into the top light, and a **Choose device** button opens a sheet with your paired PCs and the NearDrop phones on the same Wi-Fi).
 - **Pick where files go**: in Local mode, after you pick files and tap Share, the send flow lists them in a bounded card that stays inside the screen, then a liquid dock. Liquid tabs switch between PC and Android, the list shows the matching devices, and you pick the exact device to send to: the Send button shows its name. A liquid Cancel button sits right beside the tabs. Android phones on the same Wi-Fi show up in the Android tab while NearDrop is open on their Receive tab, or while their Background mode is on.
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
 - **Phone to phone with an NFC tap**: keep NearDrop open on the Receive tab of the receiving phone, open Share on the sending phone and hold the two phones together. A glowing tap burst and a top-light flash play, then the photos are pulled into the light by themselves and land on the other phone. Both phones must be on the same Wi-Fi; NFC only shares the address and session key. The receiver saves photos in `Pictures/NearDrop`, videos in `Movies/NearDrop` and other files in `Download/NearDrop`, and shows each new arrival with a slide-in card and preview.
@@ -53,7 +53,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.5.9.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.5.10.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.

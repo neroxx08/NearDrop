@@ -102,6 +102,7 @@ import dev.neroxx08.neardrop.ui.theme.Success
 import dev.neroxx08.neardrop.util.Haptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +137,8 @@ fun SendFlowScreen(
     store: DeviceStore,
     transfer: TransferService,
     haptics: Haptics,
+    initialAndroid: DiscoveredPc? = null,
+    autoStart: Boolean = false,
     onChoosePc: (Device) -> Unit,
     onClose: () -> Unit,
     onSent: () -> Unit,
@@ -150,13 +153,19 @@ fun SendFlowScreen(
     val progressFlow = remember { MutableStateFlow<SendProgress?>(null) }
     val progress by progressFlow.collectAsState()
 
-    var kind by remember { mutableStateOf(TargetKind.Pc) }
+    var kind by remember {
+        mutableStateOf(if (initialAndroid != null) TargetKind.Android else TargetKind.Pc)
+    }
     val pcDevices = remember { mutableStateListOf<Device>().apply { addAll(devices) } }
     var selectedPcId by remember {
         mutableStateOf(destination?.id ?: devices.firstOrNull()?.id)
     }
-    val androidDevices = remember { mutableStateListOf<DiscoveredPc>() }
-    var selectedAndroidKey by remember { mutableStateOf<String?>(null) }
+    val androidDevices = remember {
+        mutableStateListOf<DiscoveredPc>().apply { initialAndroid?.let { add(it) } }
+    }
+    var selectedAndroidKey by remember {
+        mutableStateOf(initialAndroid?.let { androidKey(it) })
+    }
     var scanningAndroid by remember { mutableStateOf(false) }
     var scanRound by remember { mutableIntStateOf(0) }
     var showPair by remember { mutableStateOf(false) }
@@ -181,7 +190,7 @@ fun SendFlowScreen(
 
     // Android phones on the same Wi-Fi answer discovery while their Receive tab is open.
     LaunchedEffect(kind, scanRound) {
-        if (kind != TargetKind.Android || phase != FlowPhase.Choose) return@LaunchedEffect
+        if (kind != TargetKind.Android || phase != FlowPhase.Choose || autoStart) return@LaunchedEffect
         scanningAndroid = true
         val found = withContext(Dispatchers.IO) { NearDropClient.discover(3500) }
             .filter { it.isAndroid && it.token != null }
@@ -263,6 +272,14 @@ fun SendFlowScreen(
                 phase = FlowPhase.Error
                 haptics.error()
             }
+        }
+    }
+
+    // The device was picked from the Send tab menu: start right away.
+    LaunchedEffect(Unit) {
+        if (autoStart) {
+            delay(140)
+            startSend()
         }
     }
 
