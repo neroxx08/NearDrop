@@ -1483,7 +1483,7 @@ private fun FileListCard(
     }
 }
 
-private fun displayName(context: Context, uri: Uri): String = try {
+internal fun displayName(context: Context, uri: Uri): String = try {
     context.contentResolver
         .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { cursor ->
@@ -1496,7 +1496,7 @@ private fun displayName(context: Context, uri: Uri): String = try {
     "file"
 }
 
-private fun fileSize(context: Context, uri: Uri): Long = try {
+internal fun fileSize(context: Context, uri: Uri): Long = try {
     context.contentResolver
         .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
         ?.use { cursor ->

@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.8",
+            summary = "A simpler Send screen, stars that flow the other way, and files that shoot out when you share.",
+            changes = listOf(
+                "New Send screen: one big “Pick one or multiple files” button, the selected files in a glass card, and a Share button that appears as soon as files are picked.",
+                "New liquid tabs at the bottom of Send to pick how to share: Tap-to-share (hold two phones together with NFC) or Local (send to a paired PC or another NearDrop phone on the same Wi-Fi).",
+                "When you tap Share, the stars burst out of the top light and stream down the screen, as if your files are leaving the phone.",
+                "The Receive screen keeps the same top light and stars, but the stars now leave the light and fall toward the bottom of the screen, as if they are coming into the phone.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.7",
             summary = "Pick your device in the send flow, liquid pairing and settings, an update toast, a permissions page with background mode, and much more motion.",
             changes = listOf(

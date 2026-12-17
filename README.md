@@ -12,7 +12,7 @@ NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on
 
 The project has two parts:
 
-- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Pick files, choose a paired PC or a nearby Android phone in the new liquid send flow, or tap another Android phone with NFC. Devices and pairing live in Settings; Clipboard is hidden for now.
+- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Pick one or multiple files, switch between Tap-to-share (NFC) and Local (Wi-Fi or a paired PC) with the liquid tabs at the bottom, then tap Share. Devices and pairing live in Settings; Clipboard is hidden for now.
 - **NearDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
 
 <table>
@@ -26,11 +26,12 @@ The project has two parts:
 
 ## Features
 
-- **Pick where files go**: after you pick files, the send flow lists them in a bounded card that stays inside the screen, then a liquid dock. Liquid tabs switch between PC and Android, the list shows the matching devices, and you pick the exact device to send to: the Send button shows its name. A liquid Cancel button sits right beside the tabs. Android phones on the same Wi-Fi show up in the Android tab while NearDrop is open on their Receive tab, or while their Background mode is on.
+- **New Send screen**: one **Pick one or multiple files** button, the selected files in a glass card, and a **Share** button that appears as soon as files are picked. A liquid tab bar at the bottom switches between **Tap-to-share** (hold two phones together with NFC) and **Local** (send to a paired PC or a nearby Android phone on the same Wi-Fi).
+- **Pick where files go**: in Local mode, after you pick files and tap Share, the send flow lists them in a bounded card that stays inside the screen, then a liquid dock. Liquid tabs switch between PC and Android, the list shows the matching devices, and you pick the exact device to send to: the Send button shows its name. A liquid Cancel button sits right beside the tabs. Android phones on the same Wi-Fi show up in the Android tab while NearDrop is open on their Receive tab, or while their Background mode is on.
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
 - **Phone to phone with an NFC tap**: keep NearDrop open on the Receive tab of the receiving phone, open Share on the sending phone and hold the two phones together. A glowing tap burst and a top-light flash play, then the photos are pulled into the light by themselves and land on the other phone. Both phones must be on the same Wi-Fi; NFC only shares the address and session key. The receiver saves photos in `Pictures/NearDrop`, videos in `Movies/NearDrop` and other files in `Download/NearDrop`, and shows each new arrival with a slide-in card and preview.
 - **Photo fan**: several photos appear as a fanned stack of up to 6 cards that turns gently. With more than 6, a `+X` badge shows how many are hidden. During a send, the cards are pulled into the light one by one, turning as they go. With many photos, the whole fan shrinks to stay inside the screen edges.
-- **Top light and stars**: a soft light glows from the top edge over the top quarter of the screen, and small stars across the whole width get pulled up into it, on the Receive tab and on the swipe-to-send screen. When you swipe up to send, the photo is pulled up into the light the same way (with soft haptic pulses while you drag). Speed, star count and suction force can be tuned in Settings → Send animation, with a Preview button that opens a sample photo.
+- **Top light and stars**: a soft light glows from the top edge over the top quarter of the screen. On the Receive tab the stars leave the light and fall toward the bottom of the screen, as if they are coming into the phone; on the swipe-to-send screen they get pulled up into the light. When you tap **Share** in the Send tab, the stars burst out of the top light and stream down the screen, as if the files are leaving the phone. When you swipe up to send, the photo is pulled up into the light the same way (with soft haptic pulses while you drag). Speed, star count and suction force can be tuned in Settings → Send animation, with a Preview button that opens a sample photo.
 - **Settings grid**: square tiles for Appearance, Send animation, Devices, Experience, Updates, About and Permissions; the tiles animate in one after another with a soft breathing glow, each option sheet slides in, and a sliding Apply button appears when a new accent color waits to be applied. Tap a tile to open its options.
 - **Liquid pairing and setup**: pairing a PC has a pulsing radar while scanning, glass PC cards, a fold-out manual address field and six code boxes that pop as you type, with a shake on a wrong code. Setup, Devices and Settings share the same glass tiles, with soft colour light drifting behind every screen in light mode, and a flat black background in dark mode.
 - **More motion**: tabs slide and fade, sheets reveal their content, send phases cross-fade, the success badge bursts with rings and tiny stars, and the Send flow slides up when it opens.
@@ -52,7 +53,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.5.7.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.5.8.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -105,12 +106,12 @@ More PC details are in `pc/README.md`, inside the release archive.
 1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
 2. On the PC, get the 6-digit code: run `neardropctl code`, or open the Pair tab in the NearDrop widget during or right after a transfer.
 3. On the phone: **Settings → Devices → Pair a PC**, pick your PC in the list (or open **Enter the PC address manually** and type its IP address), and enter the code.
-4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send → Choose files**. In the send flow, choose PC or Android, pick the exact device and tap **Send to <device>**.
+4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send**, tap **Pick one or multiple files**, keep **Local** selected and tap **Share**. In the send flow, choose PC or Android, pick the exact device and tap **Send to <device>**.
 5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
 
 Phone to phone (both Android 9+ with NFC, same Wi-Fi): keep NearDrop open on the **Receive** tab of the receiving phone, open the share sheet on the sending phone, pick NearDrop, then hold the two phones together. The sending phone shows a glowing tap burst, the photos fly into the top light by themselves, and they appear on the receiving phone a moment later. NFC is only used to pass the address and one-time session key; the files travel over Wi-Fi.
 
-Phone to phone over Wi-Fi without NFC: keep NearDrop open on the **Receive** tab of the receiving phone, then on the sending phone open **Send → Choose files**, pick the files, tap **Android** in the dock and choose the phone in the list. The phone shows up while its Receive tab is open, or all the time while **Background mode** is on (Settings → Permissions on the receiving phone, with the notifications permission and the battery exemption for the best reliability).
+Phone to phone over Wi-Fi without NFC: keep NearDrop open on the **Receive** tab of the receiving phone, then on the sending phone open **Send**, pick the files, keep **Local** selected, tap **Share**, tap **Android** in the dock and choose the phone in the list. The phone shows up while its Receive tab is open, or all the time while **Background mode** is on (Settings → Permissions on the receiving phone, with the notifications permission and the battery exemption for the best reliability).
 
 If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `neardropctl status`).
 

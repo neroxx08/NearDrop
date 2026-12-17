@@ -42,13 +42,15 @@ private class SuctionStar(
  * Full-width light that hangs from the top edge of the screen and fades over
  * the top quarter only. Small stars spread over the whole width drift up and
  * get faster and faster until the light swallows them. [intensity] (0..1.3)
- * brightens the light, the stars and their trails.
+ * brightens the light, the stars and their trails. With [reverse] the same
+ * stars leave the light and stream down the screen with their trails behind.
  */
 @Composable
 fun TopSuctionLight(
     intensity: Float,
     modifier: Modifier = Modifier,
     extraFlash: () -> Float = { 0f },
+    reverse: Boolean = false,
 ) {
     val transition = rememberInfiniteTransition(label = "top-suction")
     // Read the time inside the draw lambda: the light redraws every frame
@@ -138,8 +140,20 @@ fun TopSuctionLight(
         val full = 2f * PI.toFloat()
         for (star in stars) {
             val p = (t * star.cycles * speedFactor + star.phase) % 1f
-            val absorb = p.pow(pullExponent)
-            val y = star.spawnY * h * (1f - absorb)
+            // Normal: pulled into the top light (slow start, fast end).
+            // Reverse: the exact opposite, shot out of the light (fast start, slow end)
+            // and falling toward the bottom of the screen.
+            val absorb = if (reverse) {
+                1f - (1f - p).pow(pullExponent)
+            } else {
+                p.pow(pullExponent)
+            }
+            val depthFrac = 0.52f + 0.44f * ((star.spawnY - 0.035f) / 0.30f).coerceIn(0f, 1f)
+            val y = if (reverse) {
+                h * 0.02f + (h * depthFrac - h * 0.02f) * absorb
+            } else {
+                star.spawnY * h * (1f - absorb)
+            }
             val fadeIn = (p / 0.14f).coerceAtMost(1f)
             val fadeOut = 1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
             val twinkle = 0.75f + 0.25f * sin(t * full * (4f + 3f * star.brightness) + star.swayPhase)
@@ -154,13 +168,13 @@ fun TopSuctionLight(
                 star.colorPick < 0.8f -> accent
                 else -> cool
             }
-            // Short trail behind fast stars shows the pull toward the top.
+            // Short trail behind fast stars shows the direction of the pull.
             if (star.trail) {
                 val trailLen = (2f + 16f * absorb * (0.5f + 0.5f * force)).dp.toPx()
                 drawLine(
                     color = color.copy(alpha = (alpha * 0.35f).coerceIn(0f, 1f)),
-                    start = Offset(x, y + radius),
-                    end = Offset(x, y + radius + trailLen),
+                    start = if (reverse) Offset(x, y - radius) else Offset(x, y + radius),
+                    end = if (reverse) Offset(x, y - radius - trailLen) else Offset(x, y + radius + trailLen),
                     strokeWidth = radius * 0.9f,
                     cap = StrokeCap.Round,
                     blendMode = blend,
@@ -181,3 +195,4 @@ fun TopSuctionLight(
         }
     }
 }
+

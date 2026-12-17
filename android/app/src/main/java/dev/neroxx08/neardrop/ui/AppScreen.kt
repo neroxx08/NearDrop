@@ -56,11 +56,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -113,13 +115,22 @@ import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.UpdateInfo
 import dev.neroxx08.neardrop.util.UpdateState
 import dev.neroxx08.neardrop.util.rememberHaptics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
 private const val TAB_SETTINGS = 2
 private val TAB_LABELS = listOf("Send", "Receive", "Settings")
 private const val TAB_COUNT = 3
+
+/** How the Send tab hands files over: NFC tap between phones, or local Wi-Fi / PC. */
+private enum class SendMode(val label: String) {
+    TapToShare("Tap-to-share"),
+    Local("Local"),
+}
 
 /**
  * Main app: liquid glass shell with three tabs (Send, Receive, Settings),
@@ -139,12 +150,16 @@ fun AppScreen(
         mutableStateOf(store.destinationId ?: store.devices().firstOrNull()?.id)
     }
     val destination = devices.firstOrNull { it.id == destinationId } ?: devices.firstOrNull()
-    var history by remember { mutableStateOf(store.sentHistory()) }
     var deviceName by remember { mutableStateOf(store.thisDeviceName) }
     var showPair by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Device?>(null) }
     var deleteTarget by remember { mutableStateOf<Device?>(null) }
     var sendFiles by remember { mutableStateOf<List<Uri>?>(null) }
+    var pickedFiles by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var sendMode by remember { mutableStateOf(SendMode.Local) }
+    var shareBurst by remember { mutableStateOf(false) }
+    val burstProgress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     var showSetup by remember { mutableStateOf(!AppSettings.setupDone) }
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
     var showGlassSettings by remember { mutableStateOf(false) }
@@ -183,9 +198,13 @@ fun AppScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             haptics.select()
-            sendFiles = uris
+            pickedFiles = uris
         }
     }
+
+    val tapShareLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { pickedFiles = emptyList() }
 
     fun chooseDestination(device: Device) {
         devices.removeAll { it.id == device.id }
@@ -241,11 +260,45 @@ fun AppScreen(
                 when (currentTab) {
                     TAB_SEND -> SendTab(
                         backdrop = backdrop,
-                        destination = destination,
+                        mode = sendMode,
+                        onModeChange = { sendMode = it },
+                        files = pickedFiles,
                         haptics = haptics,
-                        history = history,
                         onPickFiles = { filePicker.launch(arrayOf("*/*")) },
-                        onPair = { showPair = true },
+                        onShare = {
+                            if (pickedFiles.isNotEmpty() && !shareBurst) {
+                                val filesToShare = pickedFiles
+                                val modeToUse = sendMode
+                                haptics.proximityBump()
+                                shareBurst = true
+                                scope.launch {
+                                    haptics.sendStart()
+                                    burstProgress.snapTo(0f)
+                                    burstProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = 900,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    )
+                                    shareBurst = false
+                                    when (modeToUse) {
+                                        SendMode.TapToShare -> {
+                                            val intent = Intent(context, ShareActivity::class.java).apply {
+                                                action = Intent.ACTION_SEND_MULTIPLE
+                                                type = "*/*"
+                                                putParcelableArrayListExtra(
+                                                    Intent.EXTRA_STREAM,
+                                                    ArrayList(filesToShare),
+                                                )
+                                            }
+                                            tapShareLauncher.launch(intent)
+                                        }
+                                        SendMode.Local -> sendFiles = filesToShare
+                                    }
+                                }
+                            }
+                        },
                     )
                     TAB_RECEIVE -> ReceiveTab()
                     else -> SettingsTab(
@@ -449,8 +502,11 @@ fun AppScreen(
                         transfer = transfer,
                         haptics = haptics,
                         onChoosePc = { device -> chooseDestination(device) },
-                        onClose = { sendFiles = null },
-                        onSent = { history = store.sentHistory() },
+                        onClose = {
+                            sendFiles = null
+                            pickedFiles = emptyList()
+                        },
+                        onSent = { },
                     )
                 }
             }
@@ -520,6 +576,15 @@ fun AppScreen(
                         onTimeout = { updateToastDone = true },
                     )
                 }
+            }
+
+            // When Share is pressed, the stars leave the top light and stream down
+            // the screen, as if the files are flying out of the phone.
+            if (shareBurst) {
+                ShareBurstOverlay(
+                    progress = burstProgress.value,
+                    fileCount = pickedFiles.size,
+                )
             }
         }
     }
@@ -647,9 +712,11 @@ private fun ReceiveTab() {
     )
     val newestId = received.firstOrNull()?.id
     Box(modifier = Modifier.fillMaxSize()) {
+        // Stars leave the top light and fall toward the bottom, as if coming into the phone.
         TopSuctionLight(
             intensity = 0.6f + flash,
             modifier = Modifier.fillMaxSize(),
+            reverse = true,
         )
         Column(
             modifier = Modifier
@@ -860,14 +927,25 @@ private fun ReceivedCard(item: ReceivedItem, fresh: Boolean, modifier: Modifier 
 @Composable
 private fun SendTab(
     backdrop: Backdrop,
-    destination: Device?,
+    mode: SendMode,
+    onModeChange: (SendMode) -> Unit,
+    files: List<Uri>,
     haptics: Haptics,
-    history: List<DeviceStore.SentEntry>,
     onPickFiles: () -> Unit,
-    onPair: () -> Unit,
+    onShare: () -> Unit,
 ) {
-    val paired = destination?.isPaired == true
+    val context = LocalContext.current
     val accentTint = AppSettings.theme.buttonTint
+    var metas by remember(files) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+    LaunchedEffect(files) {
+        metas = if (files.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                files.map { uri -> displayName(context, uri) to fileSize(context, uri) }
+            }
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -875,136 +953,282 @@ private fun SendTab(
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .padding(top = 18.dp, bottom = 132.dp),
+                .padding(top = 18.dp, bottom = 200.dp),
         ) {
             Box(modifier = Modifier.rememberEnter()) {
-                GlassHeader(title = "NearDrop", subtitle = "Share in a swipe.")
+                GlassHeader(title = "Send", subtitle = "Pick files, then share.")
             }
-            Spacer(Modifier.height(30.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .rememberEnter(delayMillis = 70),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "SENDING TO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.3.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Starlight.copy(alpha = 0.5f),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (paired) {
-                        PulsingDot(
-                            color = HaloGold,
-                            modifier = Modifier.size(18.dp),
-                            active = true,
-                        )
-                    } else {
-                        StatusDot(Starlight.copy(alpha = 0.4f))
-                    }
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = destination?.name ?: "No PC paired yet",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Starlight,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (destination != null) {
-                        "${destination.host}:${destination.port}"
-                    } else {
-                        "Pair your PC to start sending."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.5f),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(34.dp))
+            Box(modifier = Modifier.rememberEnter(delayMillis = 70)) {
                 LiquidButton(
                     onClick = {
                         haptics.click()
-                        if (paired) onPickFiles() else onPair()
+                        onPickFiles()
                     },
                     backdrop = backdrop,
-                    tint = accentTint,
+                    tint = if (files.isEmpty()) accentTint else Color.Unspecified,
+                    height = 54.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = if (paired) "Choose files" else "Pair a PC",
+                        text = "Pick one or multiple files",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
+                        color = if (files.isEmpty()) Color.White else Starlight,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (paired) {
-                        "Pick photos, videos, PDFs, zips — any file. Then choose your PC or an Android phone on this Wi-Fi and send."
-                    } else {
-                        "Pair your PC once, then pick any files and send them straight from this app."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.5f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = when (mode) {
+                    SendMode.TapToShare -> "Tap two phones together. Keep NearDrop open on the Receive tab of the other phone."
+                    SendMode.Local -> "Send to your PC or another NearDrop phone on this Wi-Fi."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Starlight.copy(alpha = 0.5f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .rememberEnter(delayMillis = 100),
+            )
 
-            if (history.isNotEmpty()) {
-                Spacer(Modifier.height(30.dp))
-                Column(modifier = Modifier.rememberEnter(delayMillis = 130)) {
-                    Text(
-                        text = "RECENT SENDS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.3.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = Starlight.copy(alpha = 0.5f),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    history.take(5).forEachIndexed { index, entry ->
+            if (files.isNotEmpty()) {
+                Spacer(Modifier.height(22.dp))
+                Box(modifier = Modifier.rememberEnter(delayMillis = 40, slide = 14.dp)) {
+                    GlassCard(
+                        backdrop = backdrop,
+                        shape = RoundedCornerShape(26.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .rememberEnter(delayMillis = 160 + index * 45, slide = 12.dp)
-                                .padding(vertical = 7.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("✓", style = MaterialTheme.typography.bodyMedium, color = HaloGold)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SELECTED",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.3.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Starlight.copy(alpha = 0.5f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = buildString {
+                                    append(files.size)
+                                    append(if (files.size == 1) " file" else " files")
+                                    val total = metas.sumOf { it.second.coerceAtLeast(0L) }
+                                    if (total > 0L) append(" · ${formatBytes(total)}")
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = HaloGold,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val shownNames = if (metas.isEmpty()) {
+                            files.take(4).map { it.lastPathSegment?.substringAfterLast('/') ?: "file" }
+                        } else {
+                            metas.take(4).map { it.first }
+                        }
+                        shownNames.forEachIndexed { index, name ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val size = metas.getOrNull(index)?.second ?: -1L
+                                val ext = name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(HaloGold.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = ext,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = HaloGold,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = entry.name,
+                                    text = name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Starlight.copy(alpha = 0.9f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = listOfNotNull(
-                                        entry.to.takeIf { it.isNotBlank() }?.let { "to $it" },
-                                        entry.size.takeIf { it > 0L }?.let { formatBytes(it) },
-                                        formatRelativeTime(entry.at).takeIf { it.isNotBlank() },
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Starlight.copy(alpha = 0.45f),
+                                if (size > 0L) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = formatBytes(size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Starlight.copy(alpha = 0.45f),
+                                    )
+                                }
+                            }
+                        }
+                        if (files.size > 4) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "+ ${files.size - 4} more file${if (files.size - 4 > 1) "s" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HaloGold,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Box(modifier = Modifier.rememberEnter(delayMillis = 90, slide = 14.dp)) {
+                    LiquidButton(
+                        onClick = {
+                            haptics.select()
+                            onShare()
+                        },
+                        backdrop = backdrop,
+                        tint = accentTint,
+                        height = 54.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Share",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Mode switch: Tap-to-share (NFC) or Local (Wi-Fi / PC), above the app tab bar.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 88.dp),
+        ) {
+            LiquidBottomTabs(
+                selectedTabIndex = { mode.ordinal },
+                onTabSelected = { index ->
+                    val next = SendMode.entries.getOrNull(index)
+                    if (next != null && next != mode) {
+                        haptics.select()
+                        onModeChange(next)
+                    }
+                },
+                backdrop = backdrop,
+                tabsCount = SendMode.entries.size,
+            ) {
+                SendMode.entries.forEach { entry ->
+                    LiquidBottomTab(
+                        onClick = {
+                            if (entry != mode) {
+                                haptics.tick()
+                                onModeChange(entry)
+                            }
+                        },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            when (entry) {
+                                SendMode.TapToShare -> NfcGlyph(
+                                    color = Starlight,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                SendMode.Local -> WifiGlyph(
+                                    color = Starlight,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
+                            Text(
+                                text = entry.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Starlight,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Small Wi-Fi arcs for the Local share mode. */
+@Composable
+private fun WifiGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.8.dp.toPx()
+        val c = Offset(w * 0.5f, h * 0.80f)
+        drawCircle(color = color, radius = stroke * 0.8f, center = c)
+        for (i in 0..1) {
+            val r = w * (0.30f + 0.22f * i)
+            drawArc(
+                color = color,
+                startAngle = -130f,
+                sweepAngle = 80f,
+                useCenter = false,
+                topLeft = Offset(c.x - r, c.y - r),
+                size = Size(r * 2f, r * 2f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+/** One-shot outgoing animation when Share is pressed: stars burst out of the top light. */
+@Composable
+private fun ShareBurstOverlay(progress: Float, fileCount: Int) {
+    val p = progress.coerceIn(0f, 1f)
+    val alpha = if (p < 0.12f) p / 0.12f else ((1f - p) / 0.18f).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Night.copy(alpha = 0.96f)),
+        )
+        TopSuctionLight(
+            intensity = 1.05f + 0.35f * (1f - p),
+            extraFlash = { 0.5f * (1f - p) },
+            reverse = true,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = if (fileCount == 1) "Sharing 1 file" else "Sharing $fileCount files",
+                style = MaterialTheme.typography.headlineMedium,
+                color = Starlight,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Sending out…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Starlight.copy(alpha = 0.6f),
+            )
         }
     }
 }
