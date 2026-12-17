@@ -49,6 +49,7 @@ import dev.neroxx08.neardrop.data.ThemeMode
 import dev.neroxx08.neardrop.ui.glass.BrandMark
 import dev.neroxx08.neardrop.ui.glass.GlassCard
 import dev.neroxx08.neardrop.ui.glass.GlassTextField
+import dev.neroxx08.neardrop.ui.glass.rememberEnter
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
@@ -56,7 +57,6 @@ import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Night
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
@@ -101,18 +101,12 @@ fun SetupScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Night)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
             ),
     ) {
-        HaloBackground(
-            intensity = 0.35f,
-            burst = 0f,
-            modifier = Modifier.fillMaxSize(),
-        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -122,7 +116,7 @@ fun SetupScreen(
                 .padding(horizontal = 18.dp)
                 .padding(top = 18.dp, bottom = 24.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.rememberEnter(), verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(Modifier.size(56.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -143,6 +137,7 @@ fun SetupScreen(
 
             GlassCard(
                 backdrop = backdrop,
+                modifier = Modifier.rememberEnter(delayMillis = 60),
                 shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -167,6 +162,7 @@ fun SetupScreen(
 
             GlassCard(
                 backdrop = backdrop,
+                modifier = Modifier.rememberEnter(delayMillis = 110),
                 shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -238,6 +234,7 @@ fun SetupScreen(
 
             GlassCard(
                 backdrop = backdrop,
+                modifier = Modifier.rememberEnter(delayMillis = 160),
                 shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -298,6 +295,7 @@ fun SetupScreen(
                 var bgValue by remember { mutableFloatStateOf(AppSettings.darkBackground) }
                 GlassCard(
                     backdrop = backdrop,
+                    modifier = Modifier.rememberEnter(delayMillis = 200),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 ) {
@@ -316,6 +314,7 @@ fun SetupScreen(
 
             GlassCard(
                 backdrop = backdrop,
+                modifier = Modifier.rememberEnter(delayMillis = 240),
                 shape = RoundedCornerShape(24.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -387,7 +386,9 @@ fun SetupScreen(
                 },
                 backdrop = backdrop,
                 tint = AppSettings.theme.buttonTint,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rememberEnter(delayMillis = 300),
             ) {
                 Text(
                     text = if (canClose) "Save and close" else "Get started",
@@ -403,7 +404,9 @@ fun SetupScreen(
                         close()
                     },
                     backdrop = backdrop,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .rememberEnter(delayMillis = 340),
                 ) {
                     Text(
                         text = "Close without saving",
@@ -417,7 +420,9 @@ fun SetupScreen(
                 text = "You can change all of this later in Settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Starlight.copy(alpha = 0.45f),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rememberEnter(delayMillis = 380, slide = 10.dp),
                 textAlign = TextAlign.Center,
             )
         }

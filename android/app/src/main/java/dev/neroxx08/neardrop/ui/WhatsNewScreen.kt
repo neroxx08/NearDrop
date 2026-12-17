@@ -31,8 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
+import dev.neroxx08.neardrop.ui.glass.rememberEnter
 import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Night
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.ReleaseNote
@@ -52,18 +52,12 @@ fun WhatsNewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Night)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
             ),
     ) {
-        HaloBackground(
-            intensity = 0.25f,
-            burst = 0f,
-            modifier = Modifier.fillMaxSize(),
-        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -72,22 +66,24 @@ fun WhatsNewScreen(
                 .padding(horizontal = 24.dp)
                 .padding(top = 18.dp, bottom = 24.dp),
         ) {
-            Text("What's new", style = MaterialTheme.typography.displaySmall, color = Starlight)
-            Spacer(Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "V${note.version}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = HaloGold,
-                )
-                Text(
-                    text = note.summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Starlight.copy(alpha = 0.6f),
-                )
+            Column(modifier = Modifier.rememberEnter()) {
+                Text("What's new", style = MaterialTheme.typography.displaySmall, color = Starlight)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "V${note.version}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = HaloGold,
+                    )
+                    Text(
+                        text = note.summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Starlight.copy(alpha = 0.6f),
+                    )
+                }
             }
             Spacer(Modifier.height(28.dp))
             Column(
@@ -96,10 +92,11 @@ fun WhatsNewScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
-                note.changes.forEach { change ->
+                note.changes.forEachIndexed { index, change ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .rememberEnter(delayMillis = 80 + index * 55, slide = 14.dp)
                             .padding(vertical = 9.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
@@ -124,7 +121,9 @@ fun WhatsNewScreen(
                 onClick = onOk,
                 backdrop = backdrop,
                 tint = AppSettings.theme.buttonTint,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rememberEnter(delayMillis = 260),
             ) {
                 Text(
                     text = "OK",

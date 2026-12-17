@@ -18,7 +18,23 @@ data class DiscoveredPc(
     val name: String,
     val host: String,
     val port: Int,
-)
+    val kind: String = "pc",
+    val token: String? = null,
+) {
+    val isAndroid: Boolean get() = kind == "android"
+
+    /** Android receivers hand out a session token with their discovery reply. */
+    fun toAndroidDevice(): Device? {
+        val session = token?.takeIf { it.isNotBlank() } ?: return null
+        return Device(
+            id = "android:$host:$port",
+            name = name,
+            host = host,
+            port = port,
+            token = session,
+        )
+    }
+}
 
 class NearDropException(message: String) : IOException(message)
 
@@ -72,6 +88,8 @@ object NearDropClient {
                                 name = name,
                                 host = host,
                                 port = json.optInt("port", DEFAULT_PORT),
+                                kind = json.optString("kind").ifBlank { "pc" },
+                                token = json.optString("token").takeIf { it.isNotBlank() },
                             )
                         }
                     }

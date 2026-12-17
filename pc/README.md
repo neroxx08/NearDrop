@@ -174,10 +174,12 @@ The PC side stays ready.
    then open the **Pair** tab: the 6-digit code is there, with **New code**,
    **Copy code**, **Rename** and **Unpair**. You can also use
    `neardropctl code` or `neardropctl status` in a terminal.
-2. On the phone: open NearDrop → **Settings → Manage devices → Pair a PC**.
-   Pick your PC in the list (or type its IP address) and type the 6-digit code.
+2. On the phone: open NearDrop → **Settings → Devices → Pair a PC**.
+   Pick your PC in the list (or open **Enter the PC address manually** and type
+   its IP address) and type the 6-digit code.
 3. In the gallery or any app: share files (or text) with NearDrop and swipe
-   up. You can also open NearDrop → **Send** → **Choose files**.
+   up. You can also open NearDrop → **Send** → **Choose files**, then pick your
+   PC or an Android phone in the send flow.
 4. The files land in `~/Pictures/NearDrop`. The widget shows the progress
    (count, percentage, speed), plays a small animation at the end, and ONE
    notification pops up for the whole batch.

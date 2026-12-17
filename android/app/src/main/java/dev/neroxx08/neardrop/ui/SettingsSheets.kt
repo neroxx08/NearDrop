@@ -1,5 +1,7 @@
 package dev.neroxx08.neardrop.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -48,7 +50,6 @@ import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.ThemeMode
-import dev.neroxx08.neardrop.ui.glass.GlassButton
 import dev.neroxx08.neardrop.ui.glass.GlassCardTint
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
@@ -73,7 +74,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Menus opened from the Settings grid tiles. */
-enum class SettingsPanel { Appearance, Animation, Experience, Updates, About }
+enum class SettingsPanel { Appearance, Animation, Experience, Updates, About, Permissions }
 
 /** Appearance sheet: accent color, light/dark mode, background and liquid glass. */
 @Composable
@@ -497,15 +498,26 @@ fun UpdatesSettingsSheet(
         is UpdateState.Available, is UpdateState.Downloading -> HaloGold
         else -> Starlight.copy(alpha = 0.62f)
     }
+    val animatedStateColor by animateColorAsState(
+        targetValue = stateColor,
+        animationSpec = tween(durationMillis = 240),
+        label = "update-state-color",
+    )
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
         val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Updates")
         Spacer(Modifier.height(5.dp))
-        Text(
-            text = stateText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = stateColor,
-        )
+        Crossfade(
+            targetState = stateText,
+            animationSpec = tween(durationMillis = 220),
+            label = "update-state-text",
+        ) { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = animatedStateColor,
+            )
+        }
         Spacer(Modifier.height(14.dp))
         when (state) {
             UpdateState.Checking -> Unit
@@ -656,13 +668,13 @@ fun AboutSettingsSheet(
 @Composable
 private fun SheetDoneButton(backdrop: Backdrop, haptics: Haptics, onDismiss: () -> Unit) {
     Spacer(Modifier.height(18.dp))
-    GlassButton(
-        backdrop = backdrop,
+    LiquidButton(
         onClick = {
             haptics.click()
             onDismiss()
         },
-        primary = true,
+        backdrop = backdrop,
+        tint = AppSettings.theme.buttonTint,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)

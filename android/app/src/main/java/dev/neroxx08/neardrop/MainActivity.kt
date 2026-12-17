@@ -6,18 +6,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableIntStateOf
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.AndroidReceiver
+import dev.neroxx08.neardrop.net.BackgroundMode
 import dev.neroxx08.neardrop.ui.AppScreen
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
 
 class MainActivity : ComponentActivity() {
+    // Bumped by notification taps so AppScreen switches to the Receive tab.
+    private val receiveSignal = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.load(applicationContext)
         AndroidReceiver.ensureStarted(applicationContext)
+        BackgroundMode.resumeIfEnabled(applicationContext)
+        handleOpenIntent(intent)
         applyHighRefreshRate(this, AppSettings.highRefreshRate)
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
@@ -25,8 +32,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(transparent, transparent),
         )
         val store = DeviceStore(applicationContext)
-        val airDropDemo = BuildConfig.DEBUG &&
-            intent.getBooleanExtra(EXTRA_AIRDROP_DEMO, false)
         setContent {
             NearDropTheme {
                 AppScreen(
@@ -37,10 +42,16 @@ class MainActivity : ComponentActivity() {
                                 .putExtra(ShareActivity.EXTRA_DEMO, true),
                         )
                     },
-                    airDropDemo = airDropDemo,
+                    openReceiveSignal = receiveSignal.intValue,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenIntent(intent)
     }
 
     override fun onResume() {
@@ -55,8 +66,14 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun handleOpenIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_RECEIVE, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_RECEIVE)
+            receiveSignal.intValue += 1
+        }
+    }
+
     companion object {
-        /** Debug-only: show fake AirDrop devices to check the Nearby AirDrop UI. */
-        const val EXTRA_AIRDROP_DEMO = "dev.neroxx08.neardrop.extra.AIRDROP_DEMO"
+        const val EXTRA_OPEN_RECEIVE = "open_receive"
     }
 }

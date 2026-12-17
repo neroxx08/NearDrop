@@ -12,7 +12,7 @@ NearDrop s'appelait SimpleDrop avant la 0.4.0. Les anciennes releases SimpleDrop
 
 Le projet a deux parties :
 
-- **NearDrop pour Android** — une app en Liquid Glass avec trois onglets : Send, Receive et Settings. Envoie vers un PC appairé, tape un autre téléphone Android en NFC, et vois les appareils AirDrop à proximité sur l'onglet Send (lecture seule pour le moment). Les appareils et l'appairage sont dans Settings ; Clipboard est masqué pour le moment.
+- **NearDrop pour Android** — une app en Liquid Glass avec trois onglets : Send, Receive et Settings. Choisis des fichiers, puis un PC appairé ou un téléphone Android à proximité dans le nouveau flow d'envoi liquide, ou tape un autre téléphone Android en NFC. Les appareils et l'appairage sont dans Settings ; Clipboard est masqué pour le moment.
 - **NearDrop pour PC** — un petit service et un widget de bureau. Pour l'instant, il tourne sur Fedora avec Niri et DMS. Le support de toutes les distributions Linux est la prochaine étape.
 
 <table>
@@ -21,21 +21,25 @@ Le projet a deux parties :
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-receive.png" width="180" alt="Écran Receive"><br><sub><b>Receive</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-settings.png" width="180" alt="Écran Settings"><br><sub><b>Settings</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-animation.png" width="180" alt="Animation d'envoi NFC"><br><sub><b>Tap NFC</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-airdrop.png" width="180" alt="Section Nearby AirDrop"><br><sub><b>Nearby AirDrop</b></sub></td>
   </tr>
 </table>
 
 ## Fonctionnalités
 
-- **Nearby AirDrop (lecture seule)** : l'onglet Send scanne les annonces Bluetooth Low Energy et liste les appareils Apple autour, avec leur état AirDrop (`AirDrop on` ou `AirDrop off`), leur distance approximative et ce qu'ils font. Sur iPhone, règle AirDrop sur Everyone for 10 minutes pour apparaître en `AirDrop on`. NearDrop voit les appareils AirDrop mais ne peut pas encore envoyer de fichiers vers AirDrop.
+- **Choisir où partent les fichiers** : après avoir choisi des fichiers, le flow d'envoi les liste dans une carte bornée qui reste dans l'écran, puis un dock liquide apparaît. Des onglets liquides basculent entre PC et Android, la liste montre les appareils correspondants, et tu choisis l'appareil exact : le bouton d'envoi affiche son nom. Un bouton Cancel liquide est placé juste à côté des onglets. Les téléphones Android du même Wi-Fi apparaissent dans l'onglet Android tant que NearDrop est ouvert sur leur onglet Receive, ou tant que leur mode arrière-plan est activé.
 - **Envoyer des fichiers** depuis l'app ou depuis n'importe quel menu de partage : tous types de fichiers, plusieurs fichiers à la fois, et texte partagé.
 - **Téléphone à téléphone avec un tap NFC** : garde NearDrop ouvert sur l'onglet Receive du téléphone qui reçoit, ouvre Share sur celui qui envoie et approche les deux téléphones. Une onde lumineuse de tap et un éclat de la lumière du haut se jouent, puis les photos sont aspirées seules dans la lumière et arrivent sur l'autre téléphone. Les deux téléphones doivent être sur le même Wi-Fi ; le NFC ne transmet que l'adresse et la clé de session. Le receveur range les photos dans `Pictures/NearDrop`, les vidéos dans `Movies/NearDrop` et les autres fichiers dans `Download/NearDrop`, et montre chaque arrivée avec une carte qui glisse et un aperçu.
-- **Éventail de photos** : plusieurs photos s'affichent en éventail, jusqu'à 6 cartes qui tournent doucement. Au-delà de 6, un badge `+X` indique combien sont cachées. Pendant l'envoi, les cartes sont aspirées une par une dans la lumière en tournant.
+- **Éventail de photos** : plusieurs photos s'affichent en éventail, jusqu'à 6 cartes qui tournent doucement. Au-delà de 6, un badge `+X` indique combien sont cachées. Pendant l'envoi, les cartes sont aspirées une par une dans la lumière en tournant. Avec beaucoup de photos, l'éventail rétrécit pour rester dans les bords de l'écran.
 - **Lumière et étoiles en haut** : une lumière douce brille depuis le bord supérieur sur le quart haut de l'écran, et de petites étoiles réparties sur toute la largeur sont aspirées vers le haut, sur l'onglet Receive et sur l'écran swipe-to-send. Quand tu glisses vers le haut pour envoyer, la photo est aspirée dans la lumière de la même façon (avec des pulsations haptiques douces pendant le glissement). La vitesse, le nombre d'étoiles et la force d'aspiration se règlent dans Settings → Send animation, avec un bouton Preview qui ouvre une photo d'exemple.
-- **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates et About ; les cases apparaissent l'une après l'autre et chaque panneau d'options glisse à l'ouverture. Chaque case ouvre ses options.
+- **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates, About et Permissions ; les cases apparaissent l'une après l'autre avec une lueur douce qui respire, chaque panneau d'options glisse à l'ouverture, et un bouton Apply glisse à l'écran quand une nouvelle couleur d'accent attend d'être appliquée. Chaque case ouvre ses options.
+- **Appairage et setup liquides** : l'appairage d'un PC a un radar qui pulse pendant le scan, des cartes PC en verre, un champ d'adresse manuel qui se déplie et six cases de code qui éclatent à la saisie, avec un tremblement en cas de mauvais code. Setup, Devices et Settings partagent les mêmes cases en verre, avec une lumière colorée douce qui dérive derrière chaque écran en mode clair, et un fond noir uni en mode sombre.
+- **Plus d'animations** : les onglets glissent et s'estompent, les panneaux révèlent leur contenu, les étapes d'envoi se croisent en fondu, le badge de succès éclate en anneaux et petites étoiles, et le flow d'envoi monte à l'ouverture.
+- **Toast de mise à jour** : quand une release plus récente est sur GitHub, un petit toast en verre animé descend en haut quand tu ouvres l'app. Il montre la nouvelle version et une fine ligne qui se vide pendant qu'il attend ; tape dessus pour ouvrir Updates.
+- **Page Permissions** : **Settings → Permissions** montre l'état en direct du mode arrière-plan, des notifications, de l'optimisation batterie, du NFC, de l'installation des mises à jour, de la synchro du presse-papiers, du Wi-Fi et des vibrations, avec un raccourci vers le bon écran Android pour ceux qui se règlent. Les états se mettent à jour quand tu reviens.
+- **Mode arrière-plan** : active-le dans **Settings → Permissions** et NearDrop continue de recevoir pendant que l'app est en arrière-plan. Les téléphones du même Wi-Fi voient toujours ce téléphone et peuvent lui envoyer des fichiers. Une notification persistante indique que NearDrop est prêt, et une autre notification arrive quand un fichier est reçu ; un tap ouvre l'onglet Receive. La page Permissions a aussi des raccourcis pour les notifications et l'optimisation batterie.
 - **Progression en direct** : pourcentage, vitesse, compteur de fichiers, écran de succès et historique des envois.
 - **Presse-papiers partagé** : le côté PC est prêt ; l'onglet Clipboard Android est masqué pour le moment et reviendra plus tard.
-- **Appairage unique** avec un code à 6 chiffres. Le PC garde un jeton secret pour chaque téléphone appairé.
+- **Appairage unique** avec un code à 6 chiffres, maintenant dans un panneau liquide avec un radar qui scanne, des cartes PC en verre et des cases de code qui éclatent à la saisie. Le PC garde un jeton secret pour chaque téléphone appairé.
 - **Interface Liquid Glass** : flou, vibrance et réfraction en lentille, avec un menu de teinte (Smoke, Accent, Blue, Violet, Rose, Mint, Amber) et un curseur d'intensité de la teinte.
 - **Thèmes** : sombre, clair ou système, choisis avec un sélecteur à onglets en verre liquide ; couleurs d'accent Ocean, Violet, Emerald et Sunset ; en mode sombre, un curseur Background va du noir AMOLED pur au gris foncé doux.
 - **L'icône suit la couleur d'accent** : Ocean, Violet, Emerald ou Sunset.
@@ -48,7 +52,7 @@ Le projet a deux parties :
 
 | Quoi | Fichier | Remarques |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.5.1.apk` | Dernière version Android |
+| **Android 9+** | `NearDrop-android-0.5.7.apk` | Dernière version Android |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, outil en ligne de commande, widget DMS et installateur |
 
 Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
@@ -66,6 +70,8 @@ NearDrop a un nouveau nom de paquet. SimpleDrop 0.3.3-rev5 et les versions plus 
 Clipboard est masqué pour le moment et reviendra dans une prochaine version.
 
 En option : active **NearDrop clipboard sync** dans les réglages d'accessibilité d'Android pour synchroniser le presse-papiers en arrière-plan tant que l'écran est allumé.
+
+En option : active le **mode arrière-plan** dans **Settings → Permissions** pour continuer à recevoir des fichiers d'autres téléphones NearDrop quand l'app est en arrière-plan. Autorise les notifications et règle l'optimisation batterie sur Unrestricted dans la même page pour une meilleure fiabilité.
 
 ## PC (Fedora · Niri · DMS)
 
@@ -100,31 +106,32 @@ Plus de détails PC dans le fichier `pc/README.md`, à l'intérieur de l'archive
 
 1. Mets les deux appareils sur le même Wi-Fi. Évite les réseaux invités avec isolation des clients.
 2. Sur le PC, récupère le code à 6 chiffres : lance `neardropctl code`, ou ouvre l'onglet Pair du widget NearDrop pendant ou juste après un transfert.
-3. Sur le téléphone : **Settings → Manage devices → Pair a PC**, choisis ton PC dans la liste (ou tape son adresse IP), puis saisis le code.
-4. Partage des fichiers depuis n'importe quelle app vers NearDrop et glisse vers le haut, ou ouvre NearDrop → **Send → Choose files**.
+3. Sur le téléphone : **Settings → Devices → Pair a PC**, choisis ton PC dans la liste (ou ouvre **Enter the PC address manually** et tape son adresse IP), puis saisis le code.
+4. Partage des fichiers depuis n'importe quelle app vers NearDrop et glisse vers le haut, ou ouvre NearDrop → **Send → Choose files**. Dans le flow d'envoi, choisis PC ou Android, sélectionne l'appareil exact et tape **Send to <device>**.
 5. Les fichiers arrivent sur le PC, la capsule DMS montre la progression, et une seule notification apparaît pour tout le lot.
 
 Téléphone à téléphone (les deux sous Android 9+ avec NFC, même Wi-Fi) : garde NearDrop ouvert sur l'onglet **Receive** du téléphone qui reçoit, ouvre le menu de partage sur celui qui envoie, choisis NearDrop, puis approche les deux téléphones. Le téléphone qui envoie montre une onde lumineuse de tap, les photos volent seules dans la lumière du haut, et elles apparaissent sur l'autre téléphone un instant plus tard. Le NFC sert seulement à transmettre l'adresse et la clé de session à usage unique ; les fichiers passent par le Wi-Fi.
+
+Téléphone à téléphone en Wi-Fi sans NFC : garde NearDrop ouvert sur l'onglet **Receive** du téléphone qui reçoit, puis sur celui qui envoie ouvre **Send → Choose files**, choisis les fichiers, tape **Android** dans le dock et choisis le téléphone dans la liste. Le téléphone apparaît tant que son onglet Receive est ouvert, ou tout le temps tant que le **mode arrière-plan** est activé (Settings → Permissions sur le téléphone qui reçoit, avec la permission notifications et l'exemption batterie pour une meilleure fiabilité).
 
 Si le PC n'apparaît pas sur le téléphone, vérifie que les deux appareils sont sur le même Wi-Fi, puis tape l'adresse IP du PC (affichée par `neardropctl status`).
 
 ## Comment ça marche
 
-- **Découverte** : diffusion UDP sur le port 8787. Le téléphone envoie `NEARDROP_DISCOVER_V1` ; le PC répond avec son nom, son id et son port. Tu peux aussi taper l'adresse IP du PC.
+- **Découverte** : diffusion UDP sur le port 8787. Le téléphone envoie `NEARDROP_DISCOVER_V1` ; le PC répond avec son nom, son id et son port. Un téléphone Android qui a NearDrop ouvert sur l'onglet Receive, ou son mode arrière-plan activé, répond à la même requête avec `kind: "android"` et un jeton de session à usage unique, pour que l'onglet Android de l'expéditeur puisse le lister et lui envoyer des fichiers par Wi-Fi. Tu peux aussi taper l'adresse IP du PC.
 - **Appairage** : `POST /v1/pair` avec le code à 6 chiffres. Le PC renvoie un jeton secret pour ce téléphone et tire un nouveau code.
 - **Transferts** : envois HTTP sur le port 8787, un fichier à la fois (`POST /v1/transfer`), avec des en-têtes de lot en option. Le PC enregistre chaque fichier dans son dossier de réception et envoie une seule notification pour le lot.
-- **Nearby AirDrop** : scan Bluetooth Low Energy des annonces Apple Continuity (company ID `0x004C`) tant que l'onglet Send est ouvert. Nearby Info (`0x10`) est envoyé en permanence par iPhone, iPad et Mac, et son bit de réception AirDrop marque l'appareil comme `AirDrop on` ; les annonces AirDrop (`0x05`) marquent un appareil dont la feuille de partage est ouverte, et Handoff (`0x0C`) ajoute les autres appareils Apple. La détection est en lecture seule : Android standard ne donne pas accès à la liaison AWDL d'Apple, donc les fichiers passent toujours par un PC appairé ou un autre téléphone NearDrop.
-- **Téléphone à téléphone (Android)** : tant que NearDrop est ouvert, le téléphone fait tourner un petit serveur HTTP sur un port aléatoire et répond aux lecteurs NFC via l'émulation de carte hôte (AID personnalisé `NEARDROP-ANDROID`). Le téléphone qui envoie lit le nom, l'adresse Wi-Fi, le port et le jeton de session à usage unique du receveur dans la charge NFC, puis envoie chaque fichier sur `POST /v1/transfer` avec ce jeton.
+- **Téléphone à téléphone (Android)** : tant que NearDrop est ouvert ou que son mode arrière-plan tourne, le téléphone fait tourner un petit serveur HTTP sur un port aléatoire et répond aux lecteurs NFC via l'émulation de carte hôte (AID personnalisé `NEARDROP-ANDROID`). Le téléphone qui envoie lit le nom, l'adresse Wi-Fi, le port et le jeton de session à usage unique du receveur dans la charge NFC, puis envoie chaque fichier sur `POST /v1/transfer` avec ce jeton.
 - **Presse-papiers** : `GET /v1/clip` et `POST /v1/clip`, authentifiés avec le jeton du téléphone. Le PC lit et écrit le presse-papiers avec `wl-clipboard` (repli sur `dms cl copy` pour l'écriture). Les 20 derniers clips restent en mémoire.
 - **Widget** : une API d'admin locale (`/v1/admin/status`, `/v1/admin/pill` et d'autres) pilote la capsule DMS et son popout.
 
 ## Confidentialité
 
 - Tout reste sur ton réseau local. NearDrop n'a ni compte, ni télémétrie, ni cloud.
-- Seuls les téléphones appairés avec un jeton valide peuvent envoyer des fichiers ou utiliser le presse-papiers sur le PC. En téléphone à téléphone, seul un téléphone ayant lu la clé de session à usage unique du receveur par NFC peut envoyer.
+- Seuls les téléphones appairés avec un jeton valide peuvent envoyer des fichiers ou utiliser le presse-papiers sur le PC. En téléphone à téléphone, seul un téléphone ayant lu la clé de session à usage unique du receveur par NFC, ou l'ayant reçue dans la réponse de découverte tant que l'onglet Receive ou le mode arrière-plan du receveur est actif, peut envoyer.
 - Le PC garde le presse-papiers partagé en mémoire seulement (20 derniers clips) ; il est vidé au redémarrage du service.
 - La seule requête réseau externe est la vérification des mises à jour, de l'app Android vers GitHub.
-- Nearby AirDrop lit seulement les annonces Bluetooth autour de toi tant que l'onglet Send est ouvert et au premier plan. Rien n'est envoyé, conservé ni téléversé ; les appareils sont oubliés après 15 secondes sans annonce.
+- NearDrop ne demande ni Bluetooth ni localisation : la découverte passe uniquement par ton réseau Wi-Fi local. Les autres téléphones NearDrop du même Wi-Fi voient ce téléphone seulement tant que tu restes sur l'onglet Receive ou tant que le mode arrière-plan est activé. La page Permissions dans Settings liste chaque capacité et renvoie vers les réglages Android.
 
 ## Versions
 

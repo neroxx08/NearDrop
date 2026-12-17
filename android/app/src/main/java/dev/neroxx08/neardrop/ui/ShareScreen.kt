@@ -995,15 +995,25 @@ private fun PhotoStage(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            val cardWidth = minOf(maxWidth * 0.52f, 250.dp)
+            // Shrink the cards and clamp the fan spread so every card stays
+            // inside the screen, even with the maximum of 6 cards.
+            val fit = when (cardCount) {
+                2 -> 0.98f
+                3 -> 0.93f
+                4 -> 0.88f
+                5 -> 0.83f
+                else -> 0.79f
+            }
+            val cardWidth = minOf(maxWidth * 0.52f, 250.dp) * fit
             val cardHeight = minOf(cardWidth / aspect, maxHeight * 0.62f)
             val center = (cardCount - 1) / 2f
+            val maxSide = center.coerceAtLeast(1f)
             val spread = when (cardCount) {
-                2 -> 6f
-                3 -> 6.5f
-                4 -> 6f
-                5 -> 5.4f
-                else -> 4.8f
+                2 -> 5.2f
+                3 -> 5.8f
+                4 -> 5.3f
+                5 -> 4.8f
+                else -> 4.3f
             }
             val steps = 1f + (cardCount - 1) * FAN_STAGGER
             val delays = remember(cardCount) {
@@ -1017,8 +1027,15 @@ private fun PhotoStage(
                 (0 until cardCount).sortedByDescending { abs(it - center) }
             }
             val density = LocalDensity.current
-            val xStep = with(density) { cardWidth.toPx() } * 0.18f
-            val yStep = with(density) { 7.dp.toPx() }
+            val padPx = with(density) { 12.dp.toPx() }
+            val availHalf = with(density) { maxWidth.toPx() } / 2f - padPx
+            val cwPx = with(density) { cardWidth.toPx() }
+            val chPx = with(density) { cardHeight.toPx() }
+            val maxRad = Math.toRadians((maxSide * spread).toDouble())
+            val tiltedHalfWidth = cwPx / 2f * kotlin.math.cos(maxRad).toFloat() +
+                chPx / 2f * kotlin.math.sin(maxRad).toFloat()
+            val xStep = minOf(cwPx * 0.18f, ((availHalf - tiltedHalfWidth) / maxSide).coerceAtLeast(0f))
+            val yStep = with(density) { 6.dp.toPx() }
             drawOrder.forEach { index ->
                 val side = index - center
                 val angle = side * spread
@@ -1134,7 +1151,7 @@ private fun PhotoStage(
             if (extra > 0) {
                 Box(
                     modifier = Modifier
-                        .offset(x = cardWidth * 0.50f, y = cardHeight * 0.36f)
+                        .offset(x = cardWidth * 0.46f, y = cardHeight * 0.36f)
                         .graphicsLayer {
                             val appear = ((fanIn.value - 0.25f) / 0.5f).coerceIn(0f, 1f)
                             val centerFlight = (flightMaster * steps).coerceIn(0f, 1f)

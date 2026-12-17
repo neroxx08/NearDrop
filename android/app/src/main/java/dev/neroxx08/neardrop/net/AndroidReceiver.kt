@@ -31,8 +31,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -72,6 +75,27 @@ object AndroidReceiver {
     private var sessionToken = ""
     private var appContext: Context? = null
 
+    // Other NearDrop phones see this phone while the Receive tab is open, or
+    // at all times while background mode is on.
+    @Volatile
+    private var tabVisible = false
+    @Volatile
+    private var backgroundActive = false
+
+    /** Shows or hides this phone in the Android devices list of other phones. */
+    fun setDiscoverable(value: Boolean) {
+        tabVisible = value
+    }
+
+    /** Background mode keeps the phone discoverable and reachable when the app is away. */
+    fun setBackgroundActive(active: Boolean) {
+        backgroundActive = active
+    }
+
+    /** Called on the main thread after a file is saved (used for notifications). */
+    @Volatile
+    var onArrival: ((ReceivedItem) -> Unit)? = null
+
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
 
@@ -90,6 +114,7 @@ object AndroidReceiver {
                 } else {
                     Log.i(TAG, "listening on port $port")
                 }
+                scope.launch { runDiscoveryResponder() }
                 while (true) {
                     val socket = try {
                         server.accept()
@@ -108,6 +133,47 @@ object AndroidReceiver {
     }
 
     fun token(): String = sessionToken
+
+    /**
+     * Answers the NearDrop UDP discovery broadcast while the Receive tab is
+     * open, so another phone on the same Wi-Fi can list this phone and send
+     * files to it without an NFC tap. The reply carries the session token.
+     */
+    private fun runDiscoveryResponder() {
+        val socket = try {
+            DatagramSocket(null).apply {
+                reuseAddress = true
+                bind(InetSocketAddress(NearDropClient.DEFAULT_PORT))
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "discovery socket unavailable", t)
+            return
+        }
+        val buffer = ByteArray(1024)
+        while (true) {
+            try {
+                val packet = DatagramPacket(buffer, buffer.size)
+                socket.receive(packet)
+                val text = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
+                if (text != "NEARDROP_DISCOVER_V1") continue
+                if (!tabVisible && !backgroundActive) continue
+                val context = appContext ?: continue
+                val httpPort = port
+                if (httpPort <= 0) continue
+                val store = DeviceStore(context)
+                val json = JSONObject()
+                    .put("id", store.phoneId)
+                    .put("name", store.thisDeviceName)
+                    .put("port", httpPort)
+                    .put("kind", "android")
+                    .put("token", sessionToken)
+                val reply = "NEARDROP_HELLO_V1 $json".toByteArray(Charsets.UTF_8)
+                socket.send(DatagramPacket(reply, reply.size, packet.address, packet.port))
+            } catch (_: Throwable) {
+                // Keep listening for the next discovery broadcast.
+            }
+        }
+    }
 
     /** NFC payload read by the sending phone: our name, address, port and token. */
     fun nfcPayload(context: Context): ByteArray {
@@ -222,7 +288,10 @@ object AndroidReceiver {
                         savedToGallery = destination.fromMediaStore,
                         at = System.currentTimeMillis(),
                     )
-                    mainHandler.post { received.add(0, item) }
+                    mainHandler.post {
+                        received.add(0, item)
+                        onArrival?.invoke(item)
+                    }
                     loadPreview(context, item)
                     respond(
                         output,

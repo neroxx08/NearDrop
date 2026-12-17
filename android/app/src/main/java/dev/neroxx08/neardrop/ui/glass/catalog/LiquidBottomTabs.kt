@@ -97,7 +97,9 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        var currentIndex by remember(selectedTabIndex) {
+        // Keep one state object for the whole lifetime of the bar: the drag effect below
+        // captures it once, so recreating it when the lambda changes froze the highlight.
+        var currentIndex by remember {
             mutableIntStateOf(selectedTabIndex())
         }
         val dampedDragAnimation = remember(animationScope) {
@@ -135,7 +137,7 @@ fun LiquidBottomTabs(
         LaunchedEffect(selectedTabIndex) {
             snapshotFlow { selectedTabIndex() }
                 .collectLatest { index ->
-                    currentIndex = index
+                    if (currentIndex != index) currentIndex = index
                 }
         }
         LaunchedEffect(dampedDragAnimation) {

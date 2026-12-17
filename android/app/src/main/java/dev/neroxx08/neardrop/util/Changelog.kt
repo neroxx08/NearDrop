@@ -13,6 +13,25 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.7",
+            summary = "Pick your device in the send flow, liquid pairing and settings, an update toast, a permissions page with background mode, and much more motion.",
+            changes = listOf(
+                "Nearby AirDrop is removed for now: the Send tab is simpler again and the app no longer asks for Bluetooth or Nearby devices permissions.",
+                "New send flow: after you pick files, a liquid dock lets you choose where they go. Liquid tabs switch between PC and Android, the list below shows the devices, and the Cancel button sits right beside the tabs.",
+                "You can now select the exact device to send to. The Send button shows its name and turns into a real send when you tap it.",
+                "Android phones show up in the Android tab when NearDrop is open on their Receive tab or when their Background mode is on, and both phones are on the same Wi-Fi. The Receive tab now says when your phone is visible to other NearDrop phones.",
+                "Pairing a PC has a new liquid look: a pulsing radar while scanning, glass PC cards, a fold-out manual address field and six code boxes that pop as you type, with a shake on a wrong code.",
+                "Settings, Devices and Setup are rebuilt with liquid glass tiles, soft colour light drifting behind every screen, breathing icons and a sliding Apply button.",
+                "More animation everywhere: tabs slide and fade, sheets reveal their content, send phases cross-fade, the success badge bursts with tiny stars, and the Send flow slides up when it opens.",
+                "Fixed the share preview: with many files selected, the fanned stack now shrinks and stays inside the screen edges.",
+                "New: when you open NearDrop and a newer release is on GitHub, a small glass toast slides in at the top with a bouncy download badge and the new version. Tap it to open Updates; it hides by itself after a few seconds.",
+                "New Permissions tile in Settings: see the live status of background mode, notifications, battery optimization, NFC, install updates, clipboard sync, Wi-Fi and vibration, with one tap to the right Android screen. Statuses refresh when you come back.",
+                "New Background mode: turn it on in Settings → Permissions and NearDrop stays ready while the app is in the background, so nearby phones on the same Wi-Fi still see this phone and can send files to it. A small ongoing notification shows the state, and a second notification tells you when a file arrives; tap it to open the Receive tab.",
+                "The Permissions page has a new Background section: Background mode (on/off), Notifications (asks for the Android 13+ permission) and Battery optimization (one tap to set NearDrop to Unrestricted).",
+                "Dark mode now has a flat black background: the coloured glow behind the screens is gone, so text and glass sit on pure black.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.1",
             summary = "See nearby AirDrop devices from the Send tab.",
             changes = listOf(

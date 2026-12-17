@@ -132,10 +132,14 @@ fun LiquidBackdrop(
         drawContent()
     }
     Box(modifier.fillMaxSize().background(background)) {
+        // Dark mode stays flat black: no coloured aura behind the screens.
         if (AppSettings.liquidGlass) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                 Box(Modifier.fillMaxSize().background(background))
+                if (!AppSettings.isDark) AmbientAura(Modifier.fillMaxSize())
             }
+        } else if (!AppSettings.isDark) {
+            AmbientAura(Modifier.fillMaxSize())
         }
         content(backdrop)
     }

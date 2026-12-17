@@ -14,10 +14,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceAtMost
 import androidx.compose.ui.util.lerp
@@ -42,6 +44,8 @@ fun LiquidButton(
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
     isInteractive: Boolean = true,
+    enabled: Boolean = true,
+    height: Dp = 48.dp,
     tint: Color = Color.Unspecified,
     surfaceColor: Color = Color.Unspecified,
     content: @Composable RowScope.() -> Unit
@@ -63,7 +67,7 @@ fun LiquidButton(
             blur(2f.dp.toPx())
             lens(12f.dp.toPx(), 24f.dp.toPx())
         },
-        layerBlock = if (isInteractive) {
+        layerBlock = if (isInteractive && enabled) {
             {
                 val width = size.width
                 val height = size.height
@@ -128,11 +132,12 @@ fun LiquidButton(
             .clickable(
                 interactionSource = null,
                 indication = if (isInteractive) null else LocalIndication.current,
+                enabled = enabled,
                 role = Role.Button,
                 onClick = onClick
             )
             .then(
-                if (isInteractive && glassEnabled) {
+                if (isInteractive && enabled && glassEnabled) {
                     Modifier
                         .then(interactiveHighlight.modifier)
                         .then(interactiveHighlight.gestureModifier)
@@ -140,7 +145,8 @@ fun LiquidButton(
                     Modifier
                 }
             )
-            .height(48f.dp)
+            .alpha(if (enabled) 1f else 0.42f)
+            .height(height)
             .padding(horizontal = 16f.dp),
         horizontalArrangement = Arrangement.spacedBy(8f.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
