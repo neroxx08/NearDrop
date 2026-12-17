@@ -12,7 +12,7 @@ NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on
 
 The project has two parts:
 
-- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Send to a paired PC or tap another Android phone with NFC. Devices and pairing live in Settings; Clipboard is hidden for now.
+- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Send to a paired PC, tap another Android phone with NFC, and see nearby AirDrop devices on the Send tab (read-only for now). Devices and pairing live in Settings; Clipboard is hidden for now.
 - **NearDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
 
 <table>
@@ -21,11 +21,13 @@ The project has two parts:
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-receive.png" width="180" alt="Receive screen"><br><sub><b>Receive</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-settings.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-animation.png" width="180" alt="NFC send animation"><br><sub><b>NFC tap</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-airdrop.png" width="180" alt="Nearby AirDrop section"><br><sub><b>Nearby AirDrop</b></sub></td>
   </tr>
 </table>
 
 ## Features
 
+- **Nearby AirDrop (read-only)**: the Send tab scans Bluetooth Low Energy advertisements and lists the Apple devices around, with their AirDrop state (`AirDrop on` or `AirDrop off`), roughly how close they are and what they are doing. On iPhone, set AirDrop to Everyone for 10 minutes to show as `AirDrop on`. NearDrop can see AirDrop devices but cannot send files to AirDrop yet.
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
 - **Phone to phone with an NFC tap**: keep NearDrop open on the Receive tab of the receiving phone, open Share on the sending phone and hold the two phones together. A glowing tap burst and a top-light flash play, then the photos are pulled into the light by themselves and land on the other phone. Both phones must be on the same Wi-Fi; NFC only shares the address and session key. The receiver saves photos in `Pictures/NearDrop`, videos in `Movies/NearDrop` and other files in `Download/NearDrop`, and shows each new arrival with a slide-in card and preview.
 - **Photo fan**: several photos appear as a fanned stack of up to 6 cards that turns gently. With more than 6, a `+X` badge shows how many are hidden. During a send, the cards are pulled into the light one by one, turning as they go.
@@ -46,7 +48,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.5.0.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.5.1.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -111,6 +113,7 @@ If the PC does not show up on the phone, check that both devices are on the same
 - **Discovery**: UDP broadcast on port 8787. The phone sends `NEARDROP_DISCOVER_V1`; the PC answers with its name, id and port. You can also type the PC's IP address.
 - **Pairing**: `POST /v1/pair` with the 6-digit code. The PC returns a secret token for that phone and picks a new code.
 - **Transfers**: HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
+- **Nearby AirDrop**: Bluetooth Low Energy scan of Apple Continuity advertisements (company ID `0x004C`) while the Send tab is open. Nearby Info (`0x10`) is sent all the time by iPhone, iPad and Mac, and its AirDrop-receiving bit marks the device as `AirDrop on`; AirDrop adverts (`0x05`) mark a device with the share sheet open and Handoff (`0x0C`) adds other Apple devices. Detection is read-only: stock Android gives apps no access to Apple's AWDL link, so files still go to a paired PC or another NearDrop phone.
 - **Phone to phone (Android)**: while NearDrop is open, the phone runs a small HTTP server on a random port and answers NFC readers through host card emulation (custom AID `NEARDROP-ANDROID`). The sending phone reads the receiver's name, Wi-Fi address, port and one-time session token from the NFC payload, then uploads each file to `POST /v1/transfer` with that token.
 - **Clipboard**: `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC reads and writes the clipboard with `wl-clipboard` (with a fallback to `dms cl copy` for writing). The last 20 clips stay in memory.
 - **Widget**: a local admin API (`/v1/admin/status`, `/v1/admin/pill` and others) drives the DMS capsule and its popout.
@@ -121,6 +124,7 @@ If the PC does not show up on the phone, check that both devices are on the same
 - Only paired phones with a valid token can send files or use the clipboard on the PC. Phone to phone, only a phone that read the receiver's one-time session key over NFC can upload.
 - The PC keeps the shared clipboard in memory only (latest 20 clips); it is cleared when the service restarts.
 - The only online request is the update check from the Android app to GitHub.
+- Nearby AirDrop only reads Bluetooth advertisements around you while the Send tab is open and in the foreground. Nothing is sent, kept or uploaded; devices are forgotten after 15 seconds without an advert.
 
 ## Versions
 

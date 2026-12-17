@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(transparent, transparent),
         )
         val store = DeviceStore(applicationContext)
+        val airDropDemo = BuildConfig.DEBUG &&
+            intent.getBooleanExtra(EXTRA_AIRDROP_DEMO, false)
         setContent {
             NearDropTheme {
                 AppScreen(
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
                                 .putExtra(ShareActivity.EXTRA_DEMO, true),
                         )
                     },
+                    airDropDemo = airDropDemo,
                 )
             }
         }
@@ -50,5 +53,10 @@ class MainActivity : ComponentActivity() {
         // alias, so do it once the app goes to the background.
         AppSettings.syncLauncherIcon(applicationContext)
         super.onStop()
+    }
+
+    companion object {
+        /** Debug-only: show fake AirDrop devices to check the Nearby AirDrop UI. */
+        const val EXTRA_AIRDROP_DEMO = "dev.neroxx08.neardrop.extra.AIRDROP_DEMO"
     }
 }

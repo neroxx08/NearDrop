@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.1",
+            summary = "See nearby AirDrop devices from the Send tab.",
+            changes = listOf(
+                "New Nearby AirDrop section on the Send tab: NearDrop scans Bluetooth Low Energy advertisements and lists the Apple devices around, with their AirDrop state, roughly how close they are and what they are doing.",
+                "An Apple device shows AirDrop on when its Nearby Info advert says it is receiving AirDrop, or when it sends an AirDrop advert (share sheet open). Otherwise it shows AirDrop off.",
+                "On iPhone, set AirDrop to Everyone for 10 minutes to be found, then keep the iPhone close with Bluetooth on.",
+                "AirDrop detection is read-only for now: NearDrop shows nearby AirDrop devices but cannot send files to AirDrop yet. Android-to-Android sending, NFC tap and PC sending are unchanged.",
+                "The scan only runs while the Send tab is open in the foreground and asks for the Nearby devices permission the first time.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.0",
             summary = "Send photos phone to phone with an NFC tap, a fanned photo stack and animated Settings.",
             changes = listOf(

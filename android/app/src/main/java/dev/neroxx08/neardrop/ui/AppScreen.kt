@@ -100,6 +100,7 @@ private const val TAB_COUNT = 3
 fun AppScreen(
     store: DeviceStore,
     onPreview: () -> Unit,
+    airDropDemo: Boolean = false,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -171,6 +172,7 @@ fun AppScreen(
                     onPickFiles = { filePicker.launch(arrayOf("*/*")) },
                     onOpenPicker = { showPicker = true },
                     onPair = { showPair = true },
+                    airDropDemo = airDropDemo,
                 )
                 TAB_RECEIVE -> ReceiveTab()
                 else -> SettingsTab(
@@ -714,6 +716,7 @@ private fun SendTab(
     onPickFiles: () -> Unit,
     onOpenPicker: () -> Unit,
     onPair: () -> Unit,
+    airDropDemo: Boolean = false,
 ) {
     val paired = destination?.isPaired == true
     val accentTint = AppSettings.theme.buttonTint
@@ -796,6 +799,9 @@ private fun SendTab(
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
+
+            Spacer(Modifier.height(28.dp))
+            AirDropNearbySection(demo = airDropDemo)
 
             if (history.isNotEmpty()) {
                 Spacer(Modifier.height(28.dp))
