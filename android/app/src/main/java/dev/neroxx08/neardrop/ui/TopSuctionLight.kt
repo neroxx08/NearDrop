@@ -48,6 +48,7 @@ private class SuctionStar(
 fun TopSuctionLight(
     intensity: Float,
     modifier: Modifier = Modifier,
+    extraFlash: () -> Float = { 0f },
 ) {
     val transition = rememberInfiniteTransition(label = "top-suction")
     // Read the time inside the draw lambda: the light redraws every frame
@@ -83,7 +84,8 @@ fun TopSuctionLight(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        val force = (intensity * (0.75f + 0.5f * AppSettings.animSuction)).coerceIn(0f, 1.3f)
+        val force = ((intensity + extraFlash()) * (0.75f + 0.5f * AppSettings.animSuction))
+            .coerceIn(0f, 1.3f)
         val level = 0.62f + 0.5f * force
         val dark = AppSettings.isDark
         val lightColor = if (dark) Color(0xFFFFF3DF) else HaloGold

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.IntentCompat
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.transfer.SimulatedTransferService
 import dev.neroxx08.neardrop.transfer.TransferService
@@ -20,6 +21,8 @@ import dev.neroxx08.neardrop.ui.ShareScreen
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.ImageLoader
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Full-screen share target. Android opens it when the user picks NearDrop
@@ -44,6 +47,25 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
+        val demoCount = if (isDemo) intent.getIntExtra(EXTRA_DEMO_COUNT, 1).coerceIn(1, 24) else 1
+        // Debug builds only: pretend an NFC tap happened, to test the auto-send on the emulator.
+        val testTarget = if (BuildConfig.DEBUG) {
+            val host = intent.getStringExtra(EXTRA_TEST_HOST)
+            val port = intent.getIntExtra(EXTRA_TEST_PORT, 0)
+            if (!host.isNullOrBlank() && port in 1..65535) {
+                NfcPhone(
+                    name = intent.getStringExtra(EXTRA_TEST_NAME)?.takeIf { it.isNotBlank() }
+                        ?: "Another phone",
+                    host = host,
+                    port = port,
+                    token = intent.getStringExtra(EXTRA_TEST_TOKEN) ?: "test",
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
 
         val store = DeviceStore(applicationContext)
         val transfer: TransferService = if (isDemo) {
@@ -54,18 +76,28 @@ class ShareActivity : ComponentActivity() {
 
         setContent {
             NearDropTheme {
-                val preview by produceState<ImageBitmap?>(initialValue = null, uris) {
+                val previews by produceState<List<ImageBitmap?>>(
+                    initialValue = emptyList(),
+                    uris,
+                    isDemo,
+                ) {
                     value = if (isDemo) {
-                        null
+                        emptyList()
                     } else {
-                        uris.firstOrNull()?.let { ImageLoader.loadPreview(applicationContext, it) }
+                        withContext(Dispatchers.IO) {
+                            uris.take(FAN_PREVIEW_LIMIT).map { uri ->
+                                ImageLoader.loadPreview(applicationContext, uri, 900)
+                            }
+                        }
                     }
                 }
                 ShareScreen(
                     uris = uris,
                     text = text,
-                    preview = preview,
+                    previews = previews,
                     isDemo = isDemo,
+                    demoCount = demoCount,
+                    testTarget = testTarget,
                     store = store,
                     transfer = transfer,
                     onFinished = { finish() },
@@ -81,6 +113,12 @@ class ShareActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_DEMO = "dev.neroxx08.neardrop.extra.DEMO"
+        const val EXTRA_DEMO_COUNT = "dev.neroxx08.neardrop.extra.DEMO_COUNT"
+        private const val EXTRA_TEST_HOST = "dev.neroxx08.neardrop.extra.TEST_HOST"
+        private const val EXTRA_TEST_PORT = "dev.neroxx08.neardrop.extra.TEST_PORT"
+        private const val EXTRA_TEST_TOKEN = "dev.neroxx08.neardrop.extra.TEST_TOKEN"
+        private const val EXTRA_TEST_NAME = "dev.neroxx08.neardrop.extra.TEST_NAME"
+        private const val FAN_PREVIEW_LIMIT = 6
     }
 }
 

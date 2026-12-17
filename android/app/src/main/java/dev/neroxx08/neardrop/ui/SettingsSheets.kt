@@ -92,6 +92,7 @@ fun AppearanceSettingsSheet(
     val currentMode = AppSettings.themeMode
     val hasPendingColor = AppSettings.theme != AppSettings.appliedTheme
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Appearance", "Accent color, light or dark mode and background.")
         Spacer(Modifier.height(16.dp))
 
@@ -278,7 +279,7 @@ fun AppearanceSettingsSheet(
             }
         }
 
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = onDismiss)
+        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
 
@@ -305,13 +306,14 @@ fun AnimationSettingsSheet(
         else -> "Strong"
     }
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Send animation", "Tune the top light, the stars and the pull when you swipe up to send.")
         Spacer(Modifier.height(18.dp))
         SheetAnimationSlider(
             title = "Speed",
             valueText = speedLabel,
             subtitle = "How fast the photo is pulled into the light.",
-            value = speedValue,
+            value = { speedValue },
             onValueChange = { v ->
                 speedValue = v
                 AppSettings.setAnimSpeed(context, v)
@@ -325,7 +327,7 @@ fun AnimationSettingsSheet(
             title = "Stars",
             valueText = "${AppSettings.sendStarCount}",
             subtitle = "How many stars are pulled up across the whole width.",
-            value = starsValue,
+            value = { starsValue },
             onValueChange = { v ->
                 starsValue = v
                 AppSettings.setAnimStars(context, v)
@@ -339,7 +341,7 @@ fun AnimationSettingsSheet(
             title = "Suction force",
             valueText = suctionLabel,
             subtitle = "How hard the light pulls the stars and the photo.",
-            value = suctionValue,
+            value = { suctionValue },
             onValueChange = { v ->
                 suctionValue = v
                 AppSettings.setAnimSuction(context, v)
@@ -370,7 +372,7 @@ fun AnimationSettingsSheet(
             style = MaterialTheme.typography.bodySmall,
             color = Starlight.copy(alpha = 0.55f),
         )
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = onDismiss)
+        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
 
@@ -384,6 +386,7 @@ fun ExperienceSettingsSheet(
     val haptics = rememberHaptics()
     val hapticsSupported = AppSettings.hapticsSupported
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Experience", "Refresh rate and touch feedback.")
         Spacer(Modifier.height(18.dp))
         SheetToggleRow(
@@ -419,7 +422,7 @@ fun ExperienceSettingsSheet(
             backdrop = backdrop,
             enabled = hapticsSupported,
         )
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = onDismiss)
+        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
 
@@ -495,6 +498,7 @@ fun UpdatesSettingsSheet(
         else -> Starlight.copy(alpha = 0.62f)
     }
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Updates")
         Spacer(Modifier.height(5.dp))
         Text(
@@ -602,7 +606,7 @@ fun UpdatesSettingsSheet(
                 }
             }
         }
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = onDismiss)
+        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
 
@@ -615,6 +619,7 @@ fun AboutSettingsSheet(
 ) {
     val haptics = rememberHaptics()
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("About", "NearDrop V${BuildConfig.VERSION_NAME} for Android.")
         Spacer(Modifier.height(14.dp))
         Text(
@@ -644,7 +649,7 @@ fun AboutSettingsSheet(
             style = MaterialTheme.typography.bodySmall,
             color = Starlight.copy(alpha = 0.55f),
         )
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = onDismiss)
+        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
 
@@ -702,7 +707,7 @@ private fun SheetAnimationSlider(
     title: String,
     valueText: String,
     subtitle: String,
-    value: Float,
+    value: () -> Float,
     onValueChange: (Float) -> Unit,
     startLabel: String,
     endLabel: String,
@@ -729,7 +734,7 @@ private fun SheetAnimationSlider(
     )
     Spacer(Modifier.height(10.dp))
     LiquidSlider(
-        value = { value },
+        value = value,
         onValueChange = onValueChange,
         valueRange = 0f..1f,
         visibilityThreshold = 0.01f,
@@ -739,7 +744,7 @@ private fun SheetAnimationSlider(
             .padding(horizontal = 8.dp),
     )
     Spacer(Modifier.height(10.dp))
-    val nearStart = value < 0.5f
+    val nearStart = value() < 0.5f
     Row(
         modifier = Modifier
             .fillMaxWidth()

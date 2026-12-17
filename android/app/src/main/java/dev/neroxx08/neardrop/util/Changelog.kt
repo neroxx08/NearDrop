@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.0",
+            summary = "Send photos phone to phone with an NFC tap, a fanned photo stack and animated Settings.",
+            changes = listOf(
+                "New NFC tap between Android phones: open NearDrop on the receiving phone (Receive tab), open Share on the sending phone and hold the two phones together. The sending phone reads the receiver over NFC, then the photos fly over Wi-Fi by themselves.",
+                "New tap animation on the sending phone: a glowing NFC burst and a top-light flash while the phones touch, then the photos are pulled into the light without swiping.",
+                "The receiving phone saves photos in Pictures/NearDrop, videos in Movies/NearDrop and other files in Download/NearDrop, and shows each arrival with a slide-in card and a preview.",
+                "Several photos now appear as a fanned stack of up to 6 cards that turns gently. When there are more than 6, a +X badge shows how many are hidden.",
+                "During a send, the cards are pulled into the top light one by one, turning as they go.",
+                "Settings tiles animate in one after another, and every option sheet slides and scales in instead of popping up. Back and Done slide it away.",
+                "Fixed the Stars slider in Send animation: the value changed but the thumb stayed in the middle. All three sliders now follow your finger.",
+                "Both phones must be on the same Wi-Fi network for the phone-to-phone transfer; NFC only shares the address and the session key.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.4.5",
             summary = "Top light with stars, a customizable send animation and a grid Settings screen.",
             changes = listOf(

@@ -3,7 +3,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <uses-feature
+        android:name="android.hardware.nfc"
+        android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -110,6 +115,21 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- Android-to-Android NFC tap: acts like an NFC tag while the app is
+             open so another NearDrop phone can read our Wi-Fi address. -->
+        <service
+            android:name=".nfc.NearDropHceService"
+            android:exported="true"
+            android:label="@string/nfc_service_label"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/nfc_hce" />
+        </service>
 
         <!-- Background shared clipboard: watches copies in any app and syncs with the PC. -->
         <service

@@ -1,5 +1,9 @@
 package dev.neroxx08.neardrop.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +43,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +56,7 @@ import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.util.rememberHaptics
+import kotlinx.coroutines.delay
 
 private class SettingsTileData(
     val title: String,
@@ -116,8 +123,9 @@ fun SettingsTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    rowTiles.forEach { tile ->
-                        SettingsTile(
+                    rowTiles.forEachIndexed { columnIndex, tile ->
+                        AnimatedSettingsTile(
+                            index = rowIndex * 2 + columnIndex,
                             tile = tile,
                             backdrop = backdrop,
                             modifier = Modifier.weight(1f),
@@ -156,6 +164,50 @@ fun SettingsTab(
     }
 }
 
+/** Grid tile that fades and pops up in a short stagger when Settings opens. */
+@Composable
+private fun AnimatedSettingsTile(
+    index: Int,
+    tile: SettingsTileData,
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(index * 42L)
+        shown = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "tile-alpha",
+    )
+    val slide by animateFloatAsState(
+        targetValue = if (shown) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 380f),
+        label = "tile-slide",
+    )
+    val pop by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 320f),
+        label = "tile-pop",
+    )
+    SettingsTile(
+        tile = tile,
+        backdrop = backdrop,
+        modifier = modifier
+            .graphicsLayer {
+                translationY = slide * 34.dp.toPx()
+                this.alpha = alpha
+                scaleX = pop
+                scaleY = pop
+            }
+            .aspectRatio(1f),
+        onClick = onClick,
+    )
+}
+
 /** Square glass tile of the Settings grid: glyph on top, title and hint below. */
 @Composable
 private fun SettingsTile(
@@ -166,7 +218,7 @@ private fun SettingsTile(
 ) {
     GlassCard(
         backdrop = backdrop,
-        modifier = modifier.aspectRatio(1f),
+        modifier = modifier,
         shape = RoundedCornerShape(26.dp),
         contentPadding = PaddingValues(16.dp),
         onClick = onClick,

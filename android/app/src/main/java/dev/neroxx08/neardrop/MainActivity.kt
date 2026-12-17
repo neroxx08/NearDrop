@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.ui.AppScreen
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
@@ -16,6 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.load(applicationContext)
+        AndroidReceiver.ensureStarted(applicationContext)
         applyHighRefreshRate(this, AppSettings.highRefreshRate)
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(

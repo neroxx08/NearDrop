@@ -2,10 +2,16 @@ package dev.neroxx08.neardrop.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.nfc.NfcAdapter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +25,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -28,6 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -39,11 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +66,8 @@ import dev.neroxx08.neardrop.ShareActivity
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.net.AndroidReceiver
+import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.glass.GlassHeader
 import dev.neroxx08.neardrop.ui.glass.GlassTextField
@@ -72,6 +84,7 @@ import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.Changelog
 import dev.neroxx08.neardrop.util.rememberHaptics
+import kotlinx.coroutines.delay
 
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
@@ -474,9 +487,38 @@ private fun TabGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ReceiveTab() {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
+    val received = AndroidReceiver.received
+    val listening = AndroidReceiver.listening
+    val nfcAdapter = remember {
+        runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
+    }
+    val hasNfc = nfcAdapter != null
+    val nfcOn = runCatching { nfcAdapter?.isEnabled == true }.getOrDefault(false)
+    var flashOn by remember { mutableStateOf(false) }
+    var lastCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(received.size) {
+        if (received.size > lastCount) {
+            lastCount = received.size
+            haptics.success()
+            flashOn = true
+            delay(420)
+            flashOn = false
+        } else if (received.size < lastCount) {
+            lastCount = received.size
+        }
+    }
+    val flash by animateFloatAsState(
+        targetValue = if (flashOn) 0.55f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "receive-flash",
+    )
+    val newestId = received.firstOrNull()?.id
     Box(modifier = Modifier.fillMaxSize()) {
         TopSuctionLight(
-            intensity = 0.6f,
+            intensity = 0.6f + flash,
             modifier = Modifier.fillMaxSize(),
         )
         Column(
@@ -487,41 +529,177 @@ private fun ReceiveTab() {
                 .padding(horizontal = 24.dp)
                 .padding(top = 18.dp, bottom = 124.dp),
         ) {
-            GlassHeader(title = "Receive", subtitle = "Get files from your PC.")
-            Spacer(Modifier.height(136.dp))
-            Column(
+            GlassHeader(title = "Receive", subtitle = "Get files from your PC or another Android phone.")
+            Spacer(Modifier.height(28.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Waiting to receive",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Starlight,
-                    textAlign = TextAlign.Center,
+                NfcGlyph(
+                    color = if (hasNfc && nfcOn) HaloGold else Starlight.copy(alpha = 0.45f),
+                    modifier = Modifier.size(52.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Files and photos sent from your PC will appear here. Keep your phone on the same Wi-Fi as your PC.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Starlight.copy(alpha = 0.64f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StatusDot(HaloGold)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Listening on Wi-Fi",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 0.4.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
+                        text = when {
+                            !hasNfc -> "Waiting to receive"
+                            !nfcOn -> "Turn on NFC to receive by tap"
+                            else -> "Tap phones to receive"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Starlight,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = when {
+                            !hasNfc -> "Files sent from your PC or another phone appear here."
+                            !nfcOn -> "NearDrop needs NFC on this phone to read the other phone's tag."
+                            else -> "Open Share on the other phone, then hold the two phones together. The photos fly in over Wi-Fi."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
                         color = Starlight.copy(alpha = 0.6f),
                     )
                 }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusDot(if (listening) HaloGold else Starlight.copy(alpha = 0.4f))
+                Text(
+                    text = if (listening) "Listening on Wi-Fi" else "Starting receiver…",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = 0.4.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Starlight.copy(alpha = 0.6f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            if (received.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Waiting to receive",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Starlight,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Files and photos sent from your PC or another Android phone will appear here. Keep both devices on the same Wi-Fi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Starlight.copy(alpha = 0.64f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "RECEIVED",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.3.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Starlight.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.height(10.dp))
+                received.forEach { item ->
+                    key(item.id) {
+                        ReceivedCard(
+                            item = item,
+                            fresh = item.id == newestId,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceivedCard(item: ReceivedItem, fresh: Boolean, modifier: Modifier = Modifier) {
+    val enter = remember { Animatable(if (fresh) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (fresh) enter.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 260f))
+    }
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                val p = enter.value.coerceIn(0f, 1f)
+                translationY = (1f - p) * -46.dp.toPx()
+                alpha = p
+                val s = 0.86f + 0.14f * p
+                scaleX = s
+                scaleY = s
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                if (AppSettings.isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f),
+            )
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (AppSettings.isDark) Color(0xFF101216) else Color(0xFFE7E8EC)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val preview = item.preview
+            if (preview != null) {
+                Image(
+                    bitmap = preview,
+                    contentDescription = item.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(
+                    text = item.name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = HaloGold,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = Starlight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = listOfNotNull(
+                    formatBytes(item.size),
+                    item.from.takeIf { it.isNotBlank() }?.let { "from $it" },
+                    formatRelativeTime(item.at).takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = Starlight.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.savedToGallery) {
+                Text(
+                    text = "Saved to Gallery",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HaloGold.copy(alpha = 0.85f),
+                )
             }
         }
     }

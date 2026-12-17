@@ -12,23 +12,25 @@ NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on
 
 The project has two parts:
 
-- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Devices and pairing live in Settings; Clipboard is hidden for now.
+- **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Send to a paired PC or tap another Android phone with NFC. Devices and pairing live in Settings; Clipboard is hidden for now.
 - **NearDrop for PC** — a small service and a desktop widget. For now it runs on Fedora with Niri and DMS. Support for all Linux distros is the next step.
 
 <table>
   <tr>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-config.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-devices.png" width="180" alt="Devices screen"><br><sub><b>Devices</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-setup.png" width="180" alt="Setup screen"><br><sub><b>Setup</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-receive.png" width="180" alt="Receive screen"><br><sub><b>Receive</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-settings.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-animation.png" width="180" alt="NFC send animation"><br><sub><b>NFC tap</b></sub></td>
   </tr>
 </table>
 
 ## Features
 
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
+- **Phone to phone with an NFC tap**: keep NearDrop open on the Receive tab of the receiving phone, open Share on the sending phone and hold the two phones together. A glowing tap burst and a top-light flash play, then the photos are pulled into the light by themselves and land on the other phone. Both phones must be on the same Wi-Fi; NFC only shares the address and session key. The receiver saves photos in `Pictures/NearDrop`, videos in `Movies/NearDrop` and other files in `Download/NearDrop`, and shows each new arrival with a slide-in card and preview.
+- **Photo fan**: several photos appear as a fanned stack of up to 6 cards that turns gently. With more than 6, a `+X` badge shows how many are hidden. During a send, the cards are pulled into the light one by one, turning as they go.
 - **Top light and stars**: a soft light glows from the top edge over the top quarter of the screen, and small stars across the whole width get pulled up into it, on the Receive tab and on the swipe-to-send screen. When you swipe up to send, the photo is pulled up into the light the same way (with soft haptic pulses while you drag). Speed, star count and suction force can be tuned in Settings → Send animation, with a Preview button that opens a sample photo.
-- **Settings grid**: square tiles for Appearance, Send animation, Devices, Experience, Updates and About; tap a tile to open its options.
+- **Settings grid**: square tiles for Appearance, Send animation, Devices, Experience, Updates and About; the tiles animate in one after another and each option sheet slides in. Tap a tile to open its options.
 - **Live progress**: percentage, speed, file counter, success screen and send history.
 - **Shared clipboard**: the PC side is ready; the Android Clipboard tab is hidden for now and will come back later.
 - **Pair once** with a 6-digit code. The PC keeps a secret token for each paired phone.
@@ -44,7 +46,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.4.5.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.5.0.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -100,6 +102,8 @@ More PC details are in `pc/README.md`, inside the release archive.
 4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send → Choose files**.
 5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
 
+Phone to phone (both Android 9+ with NFC, same Wi-Fi): keep NearDrop open on the **Receive** tab of the receiving phone, open the share sheet on the sending phone, pick NearDrop, then hold the two phones together. The sending phone shows a glowing tap burst, the photos fly into the top light by themselves, and they appear on the receiving phone a moment later. NFC is only used to pass the address and one-time session key; the files travel over Wi-Fi.
+
 If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `neardropctl status`).
 
 ## How it works
@@ -107,13 +111,14 @@ If the PC does not show up on the phone, check that both devices are on the same
 - **Discovery**: UDP broadcast on port 8787. The phone sends `NEARDROP_DISCOVER_V1`; the PC answers with its name, id and port. You can also type the PC's IP address.
 - **Pairing**: `POST /v1/pair` with the 6-digit code. The PC returns a secret token for that phone and picks a new code.
 - **Transfers**: HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
+- **Phone to phone (Android)**: while NearDrop is open, the phone runs a small HTTP server on a random port and answers NFC readers through host card emulation (custom AID `NEARDROP-ANDROID`). The sending phone reads the receiver's name, Wi-Fi address, port and one-time session token from the NFC payload, then uploads each file to `POST /v1/transfer` with that token.
 - **Clipboard**: `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC reads and writes the clipboard with `wl-clipboard` (with a fallback to `dms cl copy` for writing). The last 20 clips stay in memory.
 - **Widget**: a local admin API (`/v1/admin/status`, `/v1/admin/pill` and others) drives the DMS capsule and its popout.
 
 ## Privacy
 
 - Everything stays on your local network. NearDrop has no account, no telemetry and no cloud.
-- Only paired phones with a valid token can send files or use the clipboard.
+- Only paired phones with a valid token can send files or use the clipboard on the PC. Phone to phone, only a phone that read the receiver's one-time session key over NFC can upload.
 - The PC keeps the shared clipboard in memory only (latest 20 clips); it is cleared when the service restarts.
 - The only online request is the update check from the Android app to GitHub.
 

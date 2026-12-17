@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">NearDrop</string>
+    <string name="nfc_service_label">NearDrop tap to share</string>
+    <string name="nfc_service_description">Lets another NearDrop phone send you files with a tap</string>
+    <string name="nfc_service_group">NearDrop phone transfer</string>
     <string name="accessibility_label">NearDrop clipboard sync</string>
     <string name="accessibility_description">Keeps the clipboard shared with your paired NearDrop PC. NearDrop reads and writes text in the clipboard and briefly focuses an invisible window to read it on recent Android versions. It never reads passwords flagged as sensitive by apps.</string>
 </resources>

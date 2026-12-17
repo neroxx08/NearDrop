@@ -1,5 +1,10 @@
 package dev.neroxx08.neardrop.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,11 +42,15 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +85,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Lets any button inside a [GlassSheet] close it with the slide-down animation. */
+val LocalSheetDismiss = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** Bottom sheet made of dark liquid glass over the app backdrop. */
 @Composable
 fun GlassSheet(
@@ -82,15 +95,44 @@ fun GlassSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    // Slide and fade in on open; the scrim fades with the sheet.
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.86f,
+                stiffness = 420f,
+                visibilityThreshold = 0.001f,
+            ),
+        )
+    }
+    val dismissAnimated: () -> Unit = {
+        if (!closing) {
+            closing = true
+            scope.launch {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                )
+                latestOnDismiss()
+            }
+        }
+    }
+    BackHandler(onBack = dismissAnimated)
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = if (AppSettings.isDark) 0.52f else 0.28f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = dismissAnimated,
                 ),
         )
         val shape = RoundedCornerShape(34.dp)
@@ -117,6 +159,15 @@ fun GlassSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    translationY = (1f - p) * 140.dp.toPx()
+                    alpha = p
+                    val scale = 0.94f + 0.06f * p
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                }
                 .then(surfaceModifier)
                 .clip(shape)
                 .clickable(
@@ -139,7 +190,9 @@ fun GlassSheet(
                     .background(Starlight.copy(alpha = 0.28f)),
             )
             Spacer(Modifier.height(16.dp))
-            content()
+            CompositionLocalProvider(LocalSheetDismiss provides dismissAnimated) {
+                content()
+            }
         }
     }
 }
@@ -601,6 +654,7 @@ fun LiquidGlassSheet(
     val tint = AppSettings.glassTint
     var strength by remember { mutableFloatStateOf(AppSettings.glassTintStrength) }
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+        val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Liquid glass settings", "Pick the tint of the glass and how strong it is.")
         Spacer(Modifier.height(16.dp))
         Text("Tint", style = MaterialTheme.typography.titleMedium, color = Starlight)
@@ -704,7 +758,7 @@ fun LiquidGlassSheet(
             backdrop = backdrop,
             onClick = {
                 haptics.click()
-                onDismiss()
+                dismissSheet()
             },
             primary = true,
             modifier = Modifier.fillMaxWidth(),

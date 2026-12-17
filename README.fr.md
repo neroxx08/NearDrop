@@ -12,23 +12,25 @@ NearDrop s'appelait SimpleDrop avant la 0.4.0. Les anciennes releases SimpleDrop
 
 Le projet a deux parties :
 
-- **NearDrop pour Android** — une app en Liquid Glass avec trois onglets : Send, Receive et Settings. Les appareils et l'appairage sont dans Settings ; Clipboard est masqué pour le moment.
+- **NearDrop pour Android** — une app en Liquid Glass avec trois onglets : Send, Receive et Settings. Envoie vers un PC appairé ou tape un autre téléphone Android en NFC. Les appareils et l'appairage sont dans Settings ; Clipboard est masqué pour le moment.
 - **NearDrop pour PC** — un petit service et un widget de bureau. Pour l'instant, il tourne sur Fedora avec Niri et DMS. Le support de toutes les distributions Linux est la prochaine étape.
 
 <table>
   <tr>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-share.png" width="180" alt="Écran Send"><br><sub><b>Send</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-config.png" width="180" alt="Écran Settings"><br><sub><b>Settings</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-devices.png" width="180" alt="Écran Appareils"><br><sub><b>Appareils</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-setup.png" width="180" alt="Écran Setup"><br><sub><b>Setup</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-receive.png" width="180" alt="Écran Receive"><br><sub><b>Receive</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-settings.png" width="180" alt="Écran Settings"><br><sub><b>Settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-animation.png" width="180" alt="Animation d'envoi NFC"><br><sub><b>Tap NFC</b></sub></td>
   </tr>
 </table>
 
 ## Fonctionnalités
 
 - **Envoyer des fichiers** depuis l'app ou depuis n'importe quel menu de partage : tous types de fichiers, plusieurs fichiers à la fois, et texte partagé.
+- **Téléphone à téléphone avec un tap NFC** : garde NearDrop ouvert sur l'onglet Receive du téléphone qui reçoit, ouvre Share sur celui qui envoie et approche les deux téléphones. Une onde lumineuse de tap et un éclat de la lumière du haut se jouent, puis les photos sont aspirées seules dans la lumière et arrivent sur l'autre téléphone. Les deux téléphones doivent être sur le même Wi-Fi ; le NFC ne transmet que l'adresse et la clé de session. Le receveur range les photos dans `Pictures/NearDrop`, les vidéos dans `Movies/NearDrop` et les autres fichiers dans `Download/NearDrop`, et montre chaque arrivée avec une carte qui glisse et un aperçu.
+- **Éventail de photos** : plusieurs photos s'affichent en éventail, jusqu'à 6 cartes qui tournent doucement. Au-delà de 6, un badge `+X` indique combien sont cachées. Pendant l'envoi, les cartes sont aspirées une par une dans la lumière en tournant.
 - **Lumière et étoiles en haut** : une lumière douce brille depuis le bord supérieur sur le quart haut de l'écran, et de petites étoiles réparties sur toute la largeur sont aspirées vers le haut, sur l'onglet Receive et sur l'écran swipe-to-send. Quand tu glisses vers le haut pour envoyer, la photo est aspirée dans la lumière de la même façon (avec des pulsations haptiques douces pendant le glissement). La vitesse, le nombre d'étoiles et la force d'aspiration se règlent dans Settings → Send animation, avec un bouton Preview qui ouvre une photo d'exemple.
-- **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates et About ; chaque case ouvre ses options.
+- **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates et About ; les cases apparaissent l'une après l'autre et chaque panneau d'options glisse à l'ouverture. Chaque case ouvre ses options.
 - **Progression en direct** : pourcentage, vitesse, compteur de fichiers, écran de succès et historique des envois.
 - **Presse-papiers partagé** : le côté PC est prêt ; l'onglet Clipboard Android est masqué pour le moment et reviendra plus tard.
 - **Appairage unique** avec un code à 6 chiffres. Le PC garde un jeton secret pour chaque téléphone appairé.
@@ -44,7 +46,7 @@ Le projet a deux parties :
 
 | Quoi | Fichier | Remarques |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.4.5.apk` | Dernière version Android |
+| **Android 9+** | `NearDrop-android-0.5.0.apk` | Dernière version Android |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, outil en ligne de commande, widget DMS et installateur |
 
 Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
@@ -100,6 +102,8 @@ Plus de détails PC dans le fichier `pc/README.md`, à l'intérieur de l'archive
 4. Partage des fichiers depuis n'importe quelle app vers NearDrop et glisse vers le haut, ou ouvre NearDrop → **Send → Choose files**.
 5. Les fichiers arrivent sur le PC, la capsule DMS montre la progression, et une seule notification apparaît pour tout le lot.
 
+Téléphone à téléphone (les deux sous Android 9+ avec NFC, même Wi-Fi) : garde NearDrop ouvert sur l'onglet **Receive** du téléphone qui reçoit, ouvre le menu de partage sur celui qui envoie, choisis NearDrop, puis approche les deux téléphones. Le téléphone qui envoie montre une onde lumineuse de tap, les photos volent seules dans la lumière du haut, et elles apparaissent sur l'autre téléphone un instant plus tard. Le NFC sert seulement à transmettre l'adresse et la clé de session à usage unique ; les fichiers passent par le Wi-Fi.
+
 Si le PC n'apparaît pas sur le téléphone, vérifie que les deux appareils sont sur le même Wi-Fi, puis tape l'adresse IP du PC (affichée par `neardropctl status`).
 
 ## Comment ça marche
@@ -107,13 +111,14 @@ Si le PC n'apparaît pas sur le téléphone, vérifie que les deux appareils son
 - **Découverte** : diffusion UDP sur le port 8787. Le téléphone envoie `NEARDROP_DISCOVER_V1` ; le PC répond avec son nom, son id et son port. Tu peux aussi taper l'adresse IP du PC.
 - **Appairage** : `POST /v1/pair` avec le code à 6 chiffres. Le PC renvoie un jeton secret pour ce téléphone et tire un nouveau code.
 - **Transferts** : envois HTTP sur le port 8787, un fichier à la fois (`POST /v1/transfer`), avec des en-têtes de lot en option. Le PC enregistre chaque fichier dans son dossier de réception et envoie une seule notification pour le lot.
+- **Téléphone à téléphone (Android)** : tant que NearDrop est ouvert, le téléphone fait tourner un petit serveur HTTP sur un port aléatoire et répond aux lecteurs NFC via l'émulation de carte hôte (AID personnalisé `NEARDROP-ANDROID`). Le téléphone qui envoie lit le nom, l'adresse Wi-Fi, le port et le jeton de session à usage unique du receveur dans la charge NFC, puis envoie chaque fichier sur `POST /v1/transfer` avec ce jeton.
 - **Presse-papiers** : `GET /v1/clip` et `POST /v1/clip`, authentifiés avec le jeton du téléphone. Le PC lit et écrit le presse-papiers avec `wl-clipboard` (repli sur `dms cl copy` pour l'écriture). Les 20 derniers clips restent en mémoire.
 - **Widget** : une API d'admin locale (`/v1/admin/status`, `/v1/admin/pill` et d'autres) pilote la capsule DMS et son popout.
 
 ## Confidentialité
 
 - Tout reste sur ton réseau local. NearDrop n'a ni compte, ni télémétrie, ni cloud.
-- Seuls les téléphones appairés avec un jeton valide peuvent envoyer des fichiers ou utiliser le presse-papiers.
+- Seuls les téléphones appairés avec un jeton valide peuvent envoyer des fichiers ou utiliser le presse-papiers sur le PC. En téléphone à téléphone, seul un téléphone ayant lu la clé de session à usage unique du receveur par NFC peut envoyer.
 - Le PC garde le presse-papiers partagé en mémoire seulement (20 derniers clips) ; il est vidé au redémarrage du service.
 - La seule requête réseau externe est la vérification des mises à jour, de l'app Android vers GitHub.
 

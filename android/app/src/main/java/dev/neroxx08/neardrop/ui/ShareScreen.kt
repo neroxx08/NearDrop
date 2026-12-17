@@ -1,6 +1,8 @@
 package dev.neroxx08.neardrop.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -43,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -52,7 +55,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -77,6 +79,8 @@ import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.NearDropClient
+import dev.neroxx08.neardrop.nfc.NfcPhone
+import dev.neroxx08.neardrop.nfc.NfcPhoneReader
 import dev.neroxx08.neardrop.transfer.TransferService
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.formatBytes
@@ -93,25 +97,35 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class SendPhase { Idle, Flying, Sending, Sent }
 
 private data class SharedFileMeta(val name: String, val size: Long, val mime: String)
 
+/** How many photos of a batch are shown as a fanned stack; the rest fold into a +X badge. */
+private const val FAN_MAX = 6
+private const val FAN_STAGGER = 0.24f
+
 /**
  * Full-screen share UI (opened from every share menu):
- * - files: photo preview or file card, swipe up to send to the PC;
+ * - files: photo preview or file card, swipe up to send to the PC, or tap an
+ *   Android phone with NFC and the photos fly over by themselves;
+ * - several photos: a fanned stack that turns gently, +X badge when there are
+ *   more than six, and each card is pulled into the light one by one;
  * - text: preview card, swipe up to copy the text to the PC clipboard.
- * Uses the original halo design (big prompt, photo card, outlined button) with rich haptics.
  */
 @Composable
 fun ShareScreen(
     uris: List<Uri>,
     text: String?,
-    preview: ImageBitmap?,
+    previews: List<ImageBitmap?>,
     isDemo: Boolean,
+    demoCount: Int = 1,
+    testTarget: NfcPhone? = null,
     store: DeviceStore,
     transfer: TransferService,
     onFinished: () -> Unit,
@@ -122,8 +136,13 @@ fun ShareScreen(
     val density = LocalDensity.current
 
     val textMode = !isDemo && uris.isEmpty() && !text.isNullOrBlank()
+    val photoCount = if (isDemo) demoCount.coerceAtLeast(1) else maxOf(uris.size, 1)
     val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
     var destination by remember { mutableStateOf(store.destination()) }
+    var nfcPhone by remember { mutableStateOf<NfcPhone?>(null) }
+    var pendingNfc by remember { mutableStateOf<NfcPhone?>(null) }
+    var pendingStart by remember { mutableStateOf<NfcPhone?>(null) }
+    var nfcMessage by remember { mutableStateOf<String?>(null) }
     var showPicker by remember { mutableStateOf(false) }
     var showPair by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(SendPhase.Idle) }
@@ -131,6 +150,11 @@ fun ShareScreen(
     var metas by remember { mutableStateOf<List<SharedFileMeta>>(emptyList()) }
 
     val stageOffset = remember { Animatable(0f) }
+    var flightOrigin by remember { mutableStateOf(0f) }
+    val flightMaster = remember { Animatable(0f) }
+    val nfcBurst = remember { Animatable(0f) }
+    val nfcFlash = remember { Animatable(0f) }
+
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
     val appear by animateFloatAsState(
@@ -144,6 +168,73 @@ fun ShareScreen(
             metas = withContext(Dispatchers.IO) {
                 uris.map { uri -> readMeta(context, uri) }
             }
+        }
+    }
+
+    // NFC reader (sender side): a tap on another NearDrop phone starts the send by itself.
+    val activity = context as? Activity
+    val hasNfcHardware = remember {
+        runCatching { context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC) }
+            .getOrDefault(false)
+    }
+    val nfcReader = remember(activity, hasNfcHardware) {
+        if (activity != null && hasNfcHardware) {
+            NfcPhoneReader(
+                activity = activity,
+                onPhone = { phone ->
+                    pendingNfc = phone
+                    nfcMessage = null
+                },
+                onFail = {
+                    nfcMessage = "Not a NearDrop phone. Try again."
+                },
+            )
+        } else {
+            null
+        }
+    }
+    val readerAvailable = nfcReader?.available == true
+    DisposableEffect(nfcReader, phase, textMode, isDemo) {
+        val active = nfcReader != null && phase == SendPhase.Idle && !textMode && !isDemo
+        if (active) nfcReader?.enable()
+        onDispose {
+            if (active) nfcReader?.disable()
+        }
+    }
+    LaunchedEffect(nfcMessage) {
+        val message = nfcMessage ?: return@LaunchedEffect
+        delay(2600)
+        if (nfcMessage == message) nfcMessage = null
+    }
+    LaunchedEffect(pendingNfc) {
+        val phone = pendingNfc ?: return@LaunchedEffect
+        if (phase != SendPhase.Idle) {
+            pendingNfc = null
+            return@LaunchedEffect
+        }
+        nfcPhone = phone
+        nfcMessage = null
+        haptics.success()
+        haptics.proximityBump()
+        scope.launch {
+            nfcBurst.snapTo(0f)
+            nfcBurst.animateTo(1f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+        }
+        scope.launch {
+            nfcFlash.snapTo(1f)
+            nfcFlash.animateTo(0f, tween(durationMillis = 950, easing = LinearEasing))
+        }
+        // Let the tap ripple show for a moment, then the photos fly by themselves.
+        // Keep pendingNfc until the end: clearing it earlier would cancel this effect.
+        delay(300)
+        pendingNfc = null
+        pendingStart = phone
+    }
+    if (testTarget != null) {
+        // Debug builds only: simulate an NFC tap to test the auto-send on the emulator.
+        LaunchedEffect(Unit) {
+            delay(800)
+            pendingNfc = testTarget
         }
     }
 
@@ -172,24 +263,32 @@ fun ShareScreen(
         showPair = false
     }
 
-    fun startSend(flightDistance: Float) {
-        val target = destination
-        if (target == null || !target.isPaired) {
+    fun startSend(flightDistance: Float, phone: NfcPhone? = null) {
+        val target = phone?.toDevice() ?: destination
+        if (phone == null && (target == null || !target.isPaired)) {
             haptics.click()
             showPicker = true
             return
         }
+        if (target == null) return
         if (phase != SendPhase.Idle) return
+        // Where the card sits when the flight starts: the drag offset for a
+        // swipe, 0 for an automatic NFC send, so the cards never jump.
+        flightOrigin = stageOffset.value
         phase = SendPhase.Flying
         errorMessage = null
         haptics.proximityBump()
+        val shownCards = if (textMode) 1 else minOf(photoCount, FAN_MAX)
+        val steps = 1f + (shownCards - 1) * FAN_STAGGER
         scope.launch {
             // Sucked up into the top light: starts slow, then accelerates like the stars.
             val exponent = AppSettings.sendSuctionExponent
-            stageOffset.animateTo(
-                targetValue = -flightDistance,
+            stageOffset.snapTo(0f)
+            flightMaster.snapTo(0f)
+            flightMaster.animateTo(
+                targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = AppSettings.sendFlightMillis,
+                    durationMillis = (AppSettings.sendFlightMillis * steps).roundToInt(),
                     easing = Easing { t -> t.pow(exponent) },
                 ),
             )
@@ -211,6 +310,9 @@ fun ShareScreen(
                 throw cancellation
             } catch (t: Throwable) {
                 stageOffset.snapTo(0f)
+                flightMaster.snapTo(0f)
+                flightOrigin = 0f
+                nfcPhone = null
                 errorMessage = t.message?.takeIf { it.isNotBlank() } ?: if (textMode) {
                     "Could not send the text. Swipe up to try again."
                 } else {
@@ -249,7 +351,6 @@ fun ShareScreen(
             animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
             label = "suction-force",
         )
-        val photoCount = if (isDemo) 1 else maxOf(uris.size, 1)
         val topGap = (screenHeight * 0.055f).coerceIn(12.dp, 44.dp)
         val promptGap = (screenHeight * 0.02f).coerceIn(6.dp, 20.dp)
         val bottomGap = (screenHeight * 0.028f).coerceIn(10.dp, 26.dp)
@@ -258,6 +359,21 @@ fun ShareScreen(
             animationSpec = tween(durationMillis = if (phase == SendPhase.Idle) 220 else 120),
             label = "button-alpha",
         )
+        val activeDestination = remember(nfcPhone, destination) {
+            nfcPhone?.toDevice() ?: destination
+        }
+        val nfcGlow by animateFloatAsState(
+            targetValue = nfcPhone?.takeIf { phase == SendPhase.Idle }?.let { 0.55f } ?: 0f,
+            animationSpec = tween(durationMillis = 220),
+            label = "nfc-glow",
+        )
+        val showNfcHint = readerAvailable && !textMode && !isDemo && phase == SendPhase.Idle
+
+        LaunchedEffect(pendingStart) {
+            val phone = pendingStart ?: return@LaunchedEffect
+            startSend(flightPx, phone)
+            pendingStart = null
+        }
 
         Box(
             modifier = Modifier
@@ -278,7 +394,8 @@ fun ShareScreen(
                         ),
                 )
                 TopSuctionLight(
-                    intensity = suctionForce,
+                    intensity = (suctionForce + nfcGlow).coerceAtMost(1.3f),
+                    extraFlash = { nfcFlash.value },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -287,7 +404,7 @@ fun ShareScreen(
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
-                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id) {
+                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id, nfcPhone?.name) {
                             if (phase != SendPhase.Idle) return@pointerInput
                             var armed = false
                             var pulseIndex = 0
@@ -346,7 +463,7 @@ fun ShareScreen(
                 ) {
                     PromptText(
                         phase = phase,
-                        destination = destination,
+                        destination = activeDestination,
                         errorMessage = errorMessage,
                         screenWidth = screenWidth,
                         textMode = textMode,
@@ -362,16 +479,17 @@ fun ShareScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         PhotoStage(
-                            preview = preview,
+                            previews = previews,
                             isDemo = isDemo,
-                            photoCount = photoCount,
-                            meta = metas.firstOrNull(),
                             metas = metas,
                             text = text,
                             textMode = textMode,
-                            offsetY = stageOffset.value,
+                            photoCount = photoCount,
+                            dragOffsetY = stageOffset.value,
+                            flightOrigin = flightOrigin,
                             thresholdPx = thresholdPx,
                             flightPx = flightPx,
+                            flightMaster = flightMaster.value,
                             phase = phase,
                         )
                     }
@@ -381,25 +499,40 @@ fun ShareScreen(
             }
             // The glass button samples the layer behind it, so it must stay
             // outside that layer to avoid a render loop.
-            Box(
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = bottomGap)
-                    .height(54.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 18.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (buttonAlpha > 0.01f) {
-                    ChangeDeviceButton(
-                        onClick = {
-                            if (phase == SendPhase.Idle) {
-                                haptics.click()
-                                showPicker = true
-                            }
-                        },
+                if (showNfcHint) {
+                    NfcTapHint(
+                        burst = { nfcBurst.value },
+                        enabled = nfcReader?.isEnabled == true,
+                        message = nfcMessage,
                         backdrop = backdrop,
-                        modifier = Modifier.graphicsLayer { alpha = buttonAlpha },
+                        modifier = Modifier.padding(bottom = 10.dp),
                     )
+                }
+                Box(
+                    modifier = Modifier.height(54.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (buttonAlpha > 0.01f) {
+                        ChangeDeviceButton(
+                            onClick = {
+                                if (phase == SendPhase.Idle) {
+                                    haptics.click()
+                                    showPicker = true
+                                }
+                            },
+                            backdrop = backdrop,
+                            modifier = Modifier.graphicsLayer { alpha = buttonAlpha },
+                        )
+                    }
                 }
             }
         }
@@ -567,63 +700,69 @@ private fun ChangeDeviceButton(
     }
 }
 
+/**
+ * Centre of the share screen: one big card for a single file or text, or a
+ * fanned stack of up to six photos that turns gently and gets pulled into the
+ * light one card at a time.
+ */
 @Composable
 private fun PhotoStage(
-    preview: ImageBitmap?,
+    previews: List<ImageBitmap?>,
     isDemo: Boolean,
-    photoCount: Int,
-    meta: SharedFileMeta?,
     metas: List<SharedFileMeta>,
     text: String?,
     textMode: Boolean,
-    offsetY: Float,
+    photoCount: Int,
+    dragOffsetY: Float,
+    flightOrigin: Float,
     thresholdPx: Float,
     flightPx: Float,
+    flightMaster: Float,
     phase: SendPhase,
 ) {
-    val up = -offsetY
-    val dragFraction = (up / thresholdPx).coerceIn(0f, 1.3f)
-    val flight = ((up - thresholdPx) / (flightPx - thresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
-    // The card shrinks and fades as it gets closer to the light, like the stars.
-    val sucked = flight.pow(1.25f)
-    val photoScale = when (phase) {
-        SendPhase.Idle -> 1f - dragFraction.coerceAtMost(1f) * 0.06f
-        SendPhase.Flying -> (1f - dragFraction.coerceAtMost(1f) * 0.06f) * (1f - 0.93f * sucked)
-        else -> 0.05f
-    }
-    val photoAlpha = when (phase) {
-        SendPhase.Idle -> 1f
-        SendPhase.Flying -> 1f - smoothRamp(flight, 0.45f, 0.96f)
-        else -> 0f
-    }
-    val photoRotation = if (phase == SendPhase.Idle) {
-        -1.8f * dragFraction
-    } else {
-        -1.8f * (1f - flight).coerceIn(0f, 1f)
-    }
     val dark = AppSettings.isDark
     val cardColor = if (dark) Color(0xFF050505) else Color.White
-    val backCardFar = if (dark) Color(0xFF0C0C0C) else Color(0xFFE2E2E8)
-    val backCardNear = if (dark) Color(0xFF161616) else Color(0xFFEDEDF2)
+    val shape = RoundedCornerShape(26.dp)
+    val dragFraction = (-dragOffsetY / thresholdPx).coerceIn(0f, 1.3f)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                translationY = offsetY
-                scaleX = photoScale
-                scaleY = photoScale
-                alpha = photoAlpha
-                rotationZ = photoRotation
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+    if (textMode) {
+        val flight = when (phase) {
+            SendPhase.Idle -> 0f
+            SendPhase.Flying -> flightMaster
+            else -> 1f
+        }
+        val sucked = flight.pow(1.25f)
+        val cardScale = when (phase) {
+            SendPhase.Idle -> 1f - dragFraction.coerceAtMost(1f) * 0.06f
+            SendPhase.Flying -> (1f - dragFraction.coerceAtMost(1f) * 0.06f) * (1f - 0.93f * sucked)
+            else -> 0.05f
+        }
+        val cardAlpha = when (phase) {
+            SendPhase.Idle -> 1f
+            SendPhase.Flying -> 1f - smoothRamp(flight, 0.45f, 0.96f)
+            else -> 0f
+        }
+        val translation = when (phase) {
+            SendPhase.Idle -> dragOffsetY
+            SendPhase.Flying -> flightOrigin + (-flightPx - flightOrigin) * flight
+            else -> -flightPx
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = translation
+                    scaleX = cardScale
+                    scaleY = cardScale
+                    alpha = cardAlpha
+                    rotationZ = if (phase == SendPhase.Idle) -1.8f * dragFraction else 0f
+                },
             contentAlignment = Alignment.Center,
         ) {
-            val shape = RoundedCornerShape(26.dp)
-            if (textMode) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
                 val cardWidth = minOf(maxWidth * 0.82f, 340.dp)
                 Column(
                     modifier = Modifier
@@ -670,82 +809,310 @@ private fun PhotoStage(
                         )
                     }
                 }
-                return@BoxWithConstraints
             }
+        }
+        return
+    }
 
-            val isImage = isDemo || preview != null
-            val aspect = if (!isDemo && preview != null && preview.height > 0) {
-                (preview.width.toFloat() / preview.height.toFloat()).coerceIn(0.66f, 1.35f)
-            } else {
-                0.8f
-            }
-            val cardWidth = minOf(maxWidth * 0.66f, 330.dp)
-            val cardHeight = if (isImage) {
-                minOf(cardWidth / aspect, maxHeight * 0.8f)
-            } else {
-                minOf(cardWidth * 1.12f, maxHeight * 0.8f)
-            }
-
-            if (photoCount > 1) {
-                Box(
-                    modifier = Modifier
-                        .size(cardWidth, cardHeight)
-                        .graphicsLayer {
-                            translationY = 16.dp.toPx()
-                            scaleX = 0.93f
-                            scaleY = 0.93f
-                        }
-                        .alpha(0.75f)
-                        .clip(shape)
-                        .background(backCardFar),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(cardWidth, cardHeight)
-                        .graphicsLayer {
-                            translationY = 8.dp.toPx()
-                            scaleX = 0.965f
-                            scaleY = 0.965f
-                        }
-                        .alpha(0.9f)
-                        .clip(shape)
-                        .background(backCardNear),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(cardWidth, cardHeight)
-                    .shadow(
-                        elevation = 28.dp,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = HaloGold.copy(alpha = 0.3f),
-                        spotColor = Color.Black,
-                    )
-                    .clip(shape)
-                    .background(cardColor),
+    if (photoCount <= 1) {
+        val preview = previews.firstOrNull()
+        val meta = metas.firstOrNull()
+        val enter = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 280f))
+        }
+        val flight = when (phase) {
+            SendPhase.Idle -> 0f
+            SendPhase.Flying -> flightMaster
+            else -> 1f
+        }
+        val sucked = flight.pow(1.25f)
+        val baseScale = when (phase) {
+            SendPhase.Idle -> 1f - dragFraction.coerceAtMost(1f) * 0.06f
+            SendPhase.Flying -> (1f - dragFraction.coerceAtMost(1f) * 0.06f) * (1f - 0.93f * sucked)
+            else -> 0.05f
+        }
+        val photoScale = baseScale * (0.86f + 0.14f * enter.value.coerceIn(0f, 1f))
+        val photoAlpha = when (phase) {
+            SendPhase.Idle -> enter.value.coerceIn(0f, 1f)
+            SendPhase.Flying -> 1f - smoothRamp(flight, 0.45f, 0.96f)
+            else -> 0f
+        }
+        val translation = when (phase) {
+            SendPhase.Idle -> dragOffsetY
+            SendPhase.Flying -> flightOrigin + (-flightPx - flightOrigin) * flight
+            else -> -flightPx
+        }
+        val rotation = if (phase == SendPhase.Idle) {
+            -1.8f * dragFraction
+        } else {
+            -1.8f * (1f - flight).coerceIn(0f, 1f)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = translation
+                    scaleX = photoScale
+                    scaleY = photoScale
+                    alpha = photoAlpha
+                    rotationZ = rotation
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
             ) {
-                if (isImage) {
-                    if (isDemo) {
-                        SamplePhoto(modifier = Modifier.fillMaxSize())
-                    } else if (preview != null) {
-                        Image(
-                            bitmap = preview,
-                            contentDescription = "Photo to send",
+                val isImage = isDemo || preview != null
+                val aspect = if (!isDemo && preview != null && preview.height > 0) {
+                    (preview.width.toFloat() / preview.height.toFloat()).coerceIn(0.66f, 1.35f)
+                } else {
+                    0.8f
+                }
+                val cardWidth = minOf(maxWidth * 0.66f, 330.dp)
+                val cardHeight = if (isImage) {
+                    minOf(cardWidth / aspect, maxHeight * 0.8f)
+                } else {
+                    minOf(cardWidth * 1.12f, maxHeight * 0.8f)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(cardWidth, cardHeight)
+                        .shadow(
+                            elevation = 28.dp,
+                            shape = shape,
+                            clip = false,
+                            ambientColor = HaloGold.copy(alpha = 0.3f),
+                            spotColor = Color.Black,
+                        )
+                        .clip(shape)
+                        .background(cardColor),
+                ) {
+                    if (isImage) {
+                        if (isDemo) {
+                            SamplePhoto(modifier = Modifier.fillMaxSize())
+                        } else if (preview != null) {
+                            Image(
+                                bitmap = preview,
+                                contentDescription = "Photo to send",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "No preview available",
+                                    color = Starlight.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.06f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.18f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    } else {
+                        val ext = meta?.name?.substringAfterLast('.', "")?.uppercase()?.take(4)
+                            .orEmpty().ifBlank { "FILE" }
+                        val totalSize = metas.sumOf { it.size.coerceAtLeast(0L) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            FileBadge(text = ext, size = 96.dp, fontSize = 24.sp)
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                text = meta?.name ?: "File",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (dark) Starlight else WarmWhite,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (totalSize > 0L) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatBytes(totalSize),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Starlight.copy(alpha = 0.52f),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // Several photos or files: fanned stack of up to FAN_MAX cards.
+    val cardCount = minOf(photoCount, FAN_MAX)
+    val firstPreview = previews.firstOrNull()
+    val aspect = if (!isDemo && firstPreview != null && firstPreview.height > 0) {
+        (firstPreview.width.toFloat() / firstPreview.height.toFloat()).coerceIn(0.66f, 1.35f)
+    } else {
+        0.8f
+    }
+    val fanIn = remember { Animatable(0f) }
+    LaunchedEffect(cardCount) {
+        fanIn.snapTo(0f)
+        delay(40)
+        fanIn.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 270f))
+    }
+    val swayTransition = rememberInfiniteTransition(label = "fan-sway")
+    val swayTime = swayTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "fan-sway-time",
+    )
+    val fanShape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val cardWidth = minOf(maxWidth * 0.52f, 250.dp)
+            val cardHeight = minOf(cardWidth / aspect, maxHeight * 0.62f)
+            val center = (cardCount - 1) / 2f
+            val spread = when (cardCount) {
+                2 -> 6f
+                3 -> 6.5f
+                4 -> 6f
+                5 -> 5.4f
+                else -> 4.8f
+            }
+            val steps = 1f + (cardCount - 1) * FAN_STAGGER
+            val delays = remember(cardCount) {
+                val ranks = IntArray(cardCount)
+                (0 until cardCount)
+                    .sortedWith(compareBy({ abs(it - center) }, { it }))
+                    .forEachIndexed { rank, index -> ranks[index] = rank }
+                ranks
+            }
+            val drawOrder = remember(cardCount) {
+                (0 until cardCount).sortedByDescending { abs(it - center) }
+            }
+            val density = LocalDensity.current
+            val xStep = with(density) { cardWidth.toPx() } * 0.18f
+            val yStep = with(density) { 7.dp.toPx() }
+            drawOrder.forEach { index ->
+                val side = index - center
+                val angle = side * spread
+                val xBase = xStep * side
+                val yBase = yStep * abs(side)
+                val localFlight = ((flightMaster * steps) - delays[index] * FAN_STAGGER)
+                    .coerceIn(0f, 1f)
+                val spinDir = if (side < 0f) -1f else if (side > 0f) 1f else 0.35f
+                val scaleBase = 0.94f + 0.06f * (1f - abs(side) * 0.04f)
+                val bitmap = previews.getOrNull(index)
+                val meta = metas.getOrNull(index)
+                Box(
+                    modifier = Modifier
+                        .size(cardWidth, cardHeight)
+                        .graphicsLayer {
+                            val appear = ((fanIn.value - index * 0.045f) / 0.76f).coerceIn(0f, 1.15f)
+                            val appearAlpha = appear.coerceIn(0f, 1f)
+                            val sway = swayTime.value
+                            val swayAngle = sin((sway + index * 0.07f) * 2f * PI.toFloat()) * 0.9f
+                            val swayY = sin((sway * 1.4f + index * 0.11f) * 2f * PI.toFloat()) * 2.4.dp.toPx()
+                            val stalled = phase == SendPhase.Sending || phase == SendPhase.Sent
+                            if (stalled) {
+                                alpha = 0f
+                                scaleX = 0.3f
+                                scaleY = 0.3f
+                                translationY = -flightPx
+                                return@graphicsLayer
+                            }
+                            if (phase == SendPhase.Idle) {
+                                val flight = 0f
+                                val fade = appearAlpha
+                                translationX = xBase * appear
+                                translationY = dragOffsetY + yBase * appear + swayY * appearAlpha
+                                rotationZ = angle * appear + (swayAngle - 2.2f * dragFraction) * appearAlpha
+                                val s = scaleBase * (0.84f + 0.16f * appearAlpha) *
+                                    (1f - 0.05f * dragFraction.coerceAtMost(1f))
+                                scaleX = s
+                                scaleY = s
+                                alpha = fade
+                            } else {
+                                val sucked = localFlight.pow(1.25f)
+                                translationX = xBase * (1f - localFlight)
+                                translationY = yBase * (1f - localFlight) +
+                                    flightOrigin + (-flightPx - flightOrigin) * localFlight +
+                                    swayY * (1f - localFlight)
+                                rotationZ = (angle - 2.2f * dragFraction) * (1f - localFlight) +
+                                    spinDir * 85f * localFlight
+                                val s = scaleBase * (1f - 0.93f * sucked)
+                                scaleX = s
+                                scaleY = s
+                                alpha = appearAlpha * (1f - smoothRamp(localFlight, 0.45f, 0.96f))
+                            }
+                        }
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = fanShape,
+                            clip = false,
+                            ambientColor = HaloGold.copy(alpha = 0.24f),
+                            spotColor = Color.Black,
+                        )
+                        .clip(fanShape)
+                        .background(cardColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), fanShape),
+                ) {
+                    when {
+                        isDemo -> SamplePhoto(variant = index, modifier = Modifier.fillMaxSize())
+                        bitmap != null -> Image(
+                            bitmap = bitmap,
+                            contentDescription = "Photo ${index + 1}",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "No preview available",
-                                color = Starlight.copy(alpha = 0.6f),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                        else -> {
+                            val ext = meta?.name?.substringAfterLast('.', "")?.uppercase()?.take(4)
+                                .orEmpty().ifBlank { "FILE" }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                FileBadge(text = ext, size = 58.dp, fontSize = 15.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = meta?.name ?: "File ${index + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (dark) Starlight else WarmWhite,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                     Box(
@@ -754,83 +1121,74 @@ private fun PhotoStage(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.Black.copy(alpha = 0.06f),
+                                        Color.Black.copy(alpha = 0.05f),
                                         Color.Transparent,
-                                        Color.Black.copy(alpha = 0.18f),
+                                        Color.Black.copy(alpha = 0.16f),
                                     ),
                                 ),
                             ),
                     )
-                } else {
-                    val first = meta
-                    val ext = first?.name?.substringAfterLast('.', "")?.uppercase()?.take(4).orEmpty().ifBlank { "FILE" }
-                    val totalSize = metas.sumOf { it.size.coerceAtLeast(0L) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(96.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(HaloBlue.copy(alpha = 0.24f), HaloGold.copy(alpha = 0.12f)),
-                                    ),
-                                )
-                                .border(1.dp, Starlight.copy(alpha = 0.18f), RoundedCornerShape(24.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (metas.size > 1) "${metas.size}×" else ext,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (ext.length > 3) 20.sp else 24.sp,
-                                ),
-                                color = WarmWhite,
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            text = if (metas.size > 1) "${metas.size} files" else (first?.name ?: "File"),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Starlight,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (totalSize > 0L) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = formatBytes(totalSize),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.52f),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
                 }
-                if (photoCount > 1) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = "+${photoCount - 1} more",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+            }
+            val extra = photoCount - FAN_MAX
+            if (extra > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = cardWidth * 0.50f, y = cardHeight * 0.36f)
+                        .graphicsLayer {
+                            val appear = ((fanIn.value - 0.25f) / 0.5f).coerceIn(0f, 1f)
+                            val centerFlight = (flightMaster * steps).coerceIn(0f, 1f)
+                            val flying = phase != SendPhase.Idle
+                            val fade = if (!flying) 1f else 1f - smoothRamp(flightMaster, 0f, 0.4f)
+                            alpha = appear * fade
+                            translationY = if (flying) {
+                                flightOrigin + (-flightPx - flightOrigin) * centerFlight
+                            } else {
+                                0f
+                            }
+                            val s = (0.7f + 0.3f * appear) * (1f - 0.45f * centerFlight)
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = "+$extra",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FileBadge(text: String, size: Dp, fontSize: androidx.compose.ui.unit.TextUnit) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.25f))
+            .background(
+                Brush.linearGradient(
+                    listOf(HaloBlue.copy(alpha = 0.24f), HaloGold.copy(alpha = 0.12f)),
+                ),
+            )
+            .border(1.dp, Starlight.copy(alpha = 0.18f), RoundedCornerShape(size * 0.25f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+            ),
+            color = WarmWhite,
+        )
     }
 }
 
