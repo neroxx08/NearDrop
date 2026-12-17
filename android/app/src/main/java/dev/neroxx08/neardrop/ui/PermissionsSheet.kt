@@ -150,6 +150,9 @@ fun PermissionsSettingsSheet(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
     }
+    val overlayAllowed = remember(refreshKey) {
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+    }
     val batteryUnrestricted = remember(refreshKey) {
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         power?.isIgnoringBatteryOptimizations(context.packageName) == true
@@ -203,6 +206,28 @@ fun PermissionsSettingsSheet(
                         ),
                     )
                 }
+            },
+        ),
+        PermissionItem(
+            key = "overlay",
+            title = "Receive animation",
+            detail = "Show the star animation over other apps when a file arrives in the background.",
+            status = if (overlayAllowed) "Allowed" else "Not allowed",
+            tone = if (overlayAllowed) PermissionTone.Ok else PermissionTone.Neutral,
+            glyph = 3,
+            actionLabel = if (overlayAllowed) "Open" else "Allow",
+            onAction = {
+                openSystemSettings(
+                    context,
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                )
             },
         ),
         PermissionItem(

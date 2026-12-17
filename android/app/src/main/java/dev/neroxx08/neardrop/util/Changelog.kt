@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.3",
+            summary = "A brand-new black liquid glass Settings page, a star animation when a file arrives, and a fixed receive vibration.",
+            changes = listOf(
+                "Settings is rebuilt from scratch: pure black background with a soft accent light, liquid glass cards, and every option on one page.",
+                "Accent color and Dark / Light / System mode are previews: a glass Apply changes button appears at the bottom and saves both. Leaving Settings without Apply cancels the preview.",
+                "The background AMOLED / grey slider is removed from Settings and from the setup screen.",
+                "New receive animation: when a file arrives, it is ejected from the top light and its stars, both inside the app and over other apps while NearDrop is in the background.",
+                "New Receive animation permission in Settings > Permissions: allow Display over other apps to see the animation in the background.",
+                "Fixed: the receive vibration played again each time you came back to the Receive tab. It now plays once per new file.",
+                "Tap-to-share from another app: the device name text is hidden during the send, so only the photo flying into the stars shows.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.1",
             summary = "A redesigned share screen and settings page, with a liquid search bar, more personalization options and a haptic strength setting.",
             changes = listOf(

@@ -193,6 +193,49 @@ fun AppScreen(
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateToastDone by remember { mutableStateOf(false) }
 
+    // Arrival feedback lives here, not in the Receive tab: switching tabs must
+    // never replay the vibration or the animation for an old file.
+    val appLifecycleOwner = LocalLifecycleOwner.current
+    var appResumed by remember {
+        mutableStateOf(appLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(appLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> appResumed = true
+                Lifecycle.Event.ON_PAUSE -> appResumed = false
+                else -> Unit
+            }
+        }
+        appLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val receivedList = AndroidReceiver.received
+    var lastReceivedCount by remember { mutableIntStateOf(receivedList.size) }
+    var freshReceivedId by remember { mutableStateOf<String?>(null) }
+    var arrivalId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(receivedList.size) {
+        val size = receivedList.size
+        if (size > lastReceivedCount) {
+            lastReceivedCount = size
+            if (appResumed) {
+                val newest = receivedList.firstOrNull()
+                if (newest != null) {
+                    freshReceivedId = newest.id
+                    arrivalId = newest.id
+                    haptics.success()
+                }
+            }
+        } else if (size < lastReceivedCount) {
+            lastReceivedCount = size
+        }
+    }
+    LaunchedEffect(freshReceivedId) {
+        val id = freshReceivedId ?: return@LaunchedEffect
+        delay(1500)
+        if (freshReceivedId == id) freshReceivedId = null
+    }
+
     // A tap on a file-received or background notification opens the Receive tab.
     LaunchedEffect(openReceiveSignal) {
         if (openReceiveSignal > 0) {
@@ -340,13 +383,19 @@ fun AppScreen(
                             }
                         },
                     )
-                    TAB_RECEIVE -> ReceiveTab()
+                    TAB_RECEIVE -> ReceiveTab(freshId = freshReceivedId)
                     else -> SettingsTab(
                         backdrop = backdrop,
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
                         onOpenGlassSettings = { showGlassSettings = true },
+                        onPreviewAnimation = {
+                            context.startActivity(
+                                Intent(context, ShareActivity::class.java)
+                                    .putExtra(ShareActivity.EXTRA_DEMO, true),
+                            )
+                        },
                     )
                 }
             }
@@ -449,21 +498,6 @@ fun AppScreen(
             // Settings tile sheets sit above the tab bar, like the other app sheets.
             settingsPanel?.let { panel ->
                 when (panel) {
-                    SettingsPanel.Appearance, SettingsPanel.Animation -> AppearanceSettingsSheet(
-                        backdrop = backdrop,
-                        onDismiss = { settingsPanel = null },
-                        onOpenGlassSettings = { showGlassSettings = true },
-                        onPreview = {
-                            context.startActivity(
-                                Intent(context, ShareActivity::class.java)
-                                    .putExtra(ShareActivity.EXTRA_DEMO, true),
-                            )
-                        },
-                    )
-                    SettingsPanel.Experience -> ExperienceSettingsSheet(
-                        backdrop = backdrop,
-                        onDismiss = { settingsPanel = null },
-                    )
                     SettingsPanel.Updates -> UpdatesSettingsSheet(
                         backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
@@ -639,6 +673,17 @@ fun AppScreen(
                     up = burstUp,
                 )
             }
+
+            // A file just landed: it is ejected from the top light and its stars.
+            val arrival = arrivalId?.let { id -> receivedList.firstOrNull { it.id == id } }
+            if (arrival != null) {
+                key(arrival.id) {
+                    ReceiveArrivalOverlay(
+                        itemId = arrival.id,
+                        onDone = { if (arrivalId == arrival.id) arrivalId = null },
+                    )
+                }
+            }
         }
     }
 }
@@ -715,9 +760,8 @@ private fun TabGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ReceiveTab() {
+private fun ReceiveTab(freshId: String? = null) {
     val context = LocalContext.current
-    val haptics = rememberHaptics()
     LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -738,25 +782,11 @@ private fun ReceiveTab() {
         }
     }
     val received = AndroidReceiver.received
-    var flashOn by remember { mutableStateOf(false) }
-    var lastCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(received.size) {
-        if (received.size > lastCount) {
-            lastCount = received.size
-            haptics.success()
-            flashOn = true
-            delay(420)
-            flashOn = false
-        } else if (received.size < lastCount) {
-            lastCount = received.size
-        }
-    }
     val flash by animateFloatAsState(
-        targetValue = if (flashOn) 0.55f else 0f,
+        targetValue = if (freshId != null) 0.55f else 0f,
         animationSpec = tween(durationMillis = 260),
         label = "receive-flash",
     )
-    val newestId = received.firstOrNull()?.id
     Box(modifier = Modifier.fillMaxSize()) {
         // Stars leave the top light and fall toward the bottom, as if coming into the phone.
         TopSuctionLight(
@@ -817,7 +847,7 @@ private fun ReceiveTab() {
                     key(item.id) {
                         ReceivedCard(
                             item = item,
-                            fresh = item.id == newestId,
+                            fresh = item.id == freshId,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 12.dp),

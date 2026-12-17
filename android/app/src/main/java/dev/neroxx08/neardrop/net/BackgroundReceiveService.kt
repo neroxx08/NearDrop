@@ -19,6 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.asAndroidBitmap
+import dev.neroxx08.neardrop.ui.ReceiveOverlay
+import dev.neroxx08.neardrop.util.ImageLoader
+import kotlinx.coroutines.runBlocking
 import dev.neroxx08.neardrop.MainActivity
 import dev.neroxx08.neardrop.R
 
@@ -132,6 +136,21 @@ class BackgroundReceiveService : Service() {
     private fun onArrival(item: ReceivedItem) {
         if (isAppInForeground()) return
         receivedCount++
+        // Star animation over the current app, when the overlay permission is on.
+        if (ReceiveOverlay.canShow(this)) {
+            Thread {
+                val preview = if (item.mime.startsWith("image/")) {
+                    runCatching {
+                        runBlocking {
+                            ImageLoader.loadPreview(applicationContext, item.uri, 700)?.asAndroidBitmap()
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                ReceiveOverlay.show(applicationContext, item, preview)
+            }.start()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

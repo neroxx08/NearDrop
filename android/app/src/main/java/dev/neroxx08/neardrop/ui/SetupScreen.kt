@@ -290,26 +290,6 @@ fun SetupScreen(
                 }
             }
 
-            if (AppSettings.isDark) {
-                Spacer(Modifier.height(12.dp))
-                var bgValue by remember { mutableFloatStateOf(AppSettings.darkBackground) }
-                GlassCard(
-                    backdrop = backdrop,
-                    modifier = Modifier.rememberEnter(delayMillis = 200),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    DarkBackgroundSlider(
-                        backdrop = backdrop,
-                        value = { bgValue },
-                        onValueChange = { v ->
-                            bgValue = v
-                            AppSettings.setDarkBackground(context, v)
-                        },
-                    )
-                }
-            }
-
             Spacer(Modifier.height(12.dp))
 
             GlassCard(

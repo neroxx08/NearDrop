@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -59,12 +62,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
@@ -73,63 +76,28 @@ import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.ThemeMode
 import dev.neroxx08.neardrop.ui.glass.GlassCard
 import dev.neroxx08.neardrop.ui.glass.GlassHeader
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
 import dev.neroxx08.neardrop.ui.glass.liquidGlass
 import dev.neroxx08.neardrop.ui.glass.rememberEnter
+import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.ui.theme.TabAccent
+import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
 import dev.neroxx08.neardrop.util.findActivity
 import dev.neroxx08.neardrop.util.rememberHaptics
 
-/** One searchable settings row shown on the Settings page and in search results. */
-private data class SettingsEntry(
-    val id: String,
-    val section: String,
-    val title: String,
-    val subtitle: String,
-    val keywords: String,
-    val glyph: Int,
-    val control: EntryControl,
-)
-
-private sealed interface EntryControl {
-    data class Open(val onClick: () -> Unit) : EntryControl
-    data class Toggle(val selected: Boolean, val enabled: Boolean = true, val onSelect: (Boolean) -> Unit) : EntryControl
-    data class Slider(val value: Float, val onValueChange: (Float) -> Unit) : EntryControl
-}
-
-/** Label of the current dark background choice. */
-private fun backgroundLabel(): String =
-    if (AppSettings.darkBackground < 0.34f) "AMOLED black"
-    else if (AppSettings.darkBackground < 0.67f) "Balanced"
-    else "Soft dark grey"
-
-private fun modeLabel(mode: ThemeMode): String = when (mode) {
-    ThemeMode.Dark -> "Dark"
-    ThemeMode.Light -> "Light"
-    ThemeMode.System -> "System"
-}
-
-private fun speedLabel(value: Float): String = when {
-    value < 0.34f -> "Slow"
-    value < 0.67f -> "Normal"
-    else -> "Fast"
-}
-
-private fun suctionLabel(value: Float): String = when {
-    value < 0.34f -> "Gentle"
-    value < 0.67f -> "Normal"
-    else -> "Strong"
-}
-
 /**
- * Settings home: a liquid search bar and grouped, compact rows. Personalization
- * holds the most used options right here (mode, background, liquid glass,
- * glass style, send animation and haptic strength); devices, permissions,
- * refresh rate, updates and about sit in their own groups below.
+ * Settings, rebuilt from scratch on a black canvas with liquid glass cards.
+ * Everything lives on this page: accent color and mode (previewed live, saved
+ * with Apply changes), liquid glass, send animation, haptics, refresh rate,
+ * devices, permissions, updates and about. A liquid search bar filters the
+ * page as you type.
  */
 @Composable
 fun SettingsTab(
@@ -138,191 +106,79 @@ fun SettingsTab(
     onOpenPanel: (SettingsPanel?) -> Unit,
     onOpenDevices: () -> Unit = {},
     onOpenGlassSettings: () -> Unit = {},
+    onPreviewAnimation: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val haptics = rememberHaptics()
-    val hasPendingColor = AppSettings.theme != AppSettings.appliedTheme
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
-    var glassStrength by remember { mutableFloatStateOf(AppSettings.glassTintStrength) }
-    var hapticStrengthValue by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
-    val normalized = query.trim().lowercase()
+    var speedValue by remember { mutableFloatStateOf(AppSettings.animSpeed) }
+    var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
+    var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
+    var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
+    val pending = AppSettings.theme != AppSettings.appliedTheme ||
+        AppSettings.themeMode != AppSettings.appliedThemeMode
 
     DisposableEffect(Unit) {
         onDispose { AppSettings.cancelThemePreview() }
     }
 
-    val entries = listOf(
-        // Personalization
-        SettingsEntry(
-            id = "theme",
-            section = "Personalization",
-            title = "Theme & accent",
-            subtitle = "${AppSettings.theme.label} · ${modeLabel(AppSettings.themeMode)} mode",
-            keywords = "color colour accent mode dark light system appearance theme ocean violet emerald sunset",
-            glyph = 0,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.Appearance) },
-        ),
-        SettingsEntry(
-            id = "background",
-            section = "Personalization",
-            title = "Background",
-            subtitle = if (AppSettings.isDark) backgroundLabel() else "Dark mode only",
-            keywords = "background amoled black dark grey grey level brightness wallpaper",
-            glyph = 0,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.Appearance) },
-        ),
-        SettingsEntry(
-            id = "glass",
-            section = "Personalization",
-            title = "Liquid glass",
-            subtitle = "Blur, lens and reflections across the app",
-            keywords = "liquid glass blur lens transparency effects",
-            glyph = 7,
-            control = EntryControl.Toggle(
-                selected = AppSettings.liquidGlass,
-                onSelect = { enabled ->
-                    if (enabled) haptics.select() else haptics.tick()
-                    AppSettings.setLiquidGlass(context, enabled)
-                },
-            ),
-        ),
-        SettingsEntry(
-            id = "glass_style",
-            section = "Personalization",
-            title = "Glass style",
-            subtitle = "${AppSettings.glassTint.label} tint · ${(glassStrength * 100).toInt()}% strength",
-            keywords = "glass tint style colour color smoke blue violet rose mint amber strength opacity",
-            glyph = 7,
-            control = EntryControl.Open {
-                haptics.click()
-                onOpenGlassSettings()
-            },
-        ),
-        SettingsEntry(
-            id = "animation",
-            section = "Personalization",
-            title = "Send animation",
-            subtitle = "${speedLabel(AppSettings.animSpeed)} · ${AppSettings.sendStarCount} stars · ${suctionLabel(AppSettings.animSuction)}",
-            keywords = "send animation speed stars suction light preview motion",
-            glyph = 1,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.Appearance) },
-        ),
-        SettingsEntry(
-            id = "haptic_strength",
-            section = "Personalization",
-            title = "Haptic strength",
-            subtitle = if (AppSettings.hapticsSupported) {
-                "Light on the left, strong on the right"
-            } else {
-                "Not available on this phone"
-            },
-            keywords = "haptic vibration strength vibrator feedback intensity",
-            glyph = 3,
-            control = EntryControl.Slider(
-                value = hapticStrengthValue,
-                onValueChange = { v ->
-                    hapticStrengthValue = v
-                    AppSettings.setHapticStrength(context, v)
-                },
-            ),
-        ),
-        // Devices and permissions
-        SettingsEntry(
-            id = "devices",
-            section = "Devices & permissions",
-            title = "Devices",
-            subtitle = "Phone name and paired PCs",
-            keywords = "devices phone name pc pair pairing code computer",
-            glyph = 2,
-            control = EntryControl.Open {
-                haptics.click()
-                onOpenDevices()
-            },
-        ),
-        SettingsEntry(
-            id = "permissions",
-            section = "Devices & permissions",
-            title = "Permissions",
-            subtitle = "Background, NFC, clipboard, Wi-Fi, notifications",
-            keywords = "permissions background nfc clipboard wifi wi-fi notifications battery install",
-            glyph = 6,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.Permissions) },
-        ),
-        // App
-        SettingsEntry(
-            id = "refresh",
-            section = "App",
-            title = "120 Hz",
-            subtitle = "Ask the screen for its highest refresh rate",
-            keywords = "120 hz refresh rate smooth screen display",
-            glyph = 3,
-            control = EntryControl.Toggle(
-                selected = AppSettings.highRefreshRate,
-                onSelect = { enabled ->
-                    if (enabled) haptics.select() else haptics.tick()
-                    AppSettings.setHighRefreshRate(context, enabled)
-                    applyHighRefreshRate(context.findActivity(), enabled)
-                },
-            ),
-        ),
-        SettingsEntry(
-            id = "haptics",
-            section = "App",
-            title = "Haptics",
-            subtitle = if (AppSettings.hapticsSupported) {
-                "Light ticks and soft vibrations for taps, sends and copies"
-            } else {
-                "Off on this phone: its classic vibrator cannot play soft haptics"
-            },
-            keywords = "haptics vibration feedback buzz touch",
-            glyph = 3,
-            control = EntryControl.Toggle(
-                selected = AppSettings.hapticsSupported && AppSettings.haptics,
-                enabled = AppSettings.hapticsSupported,
-                onSelect = { enabled ->
-                    if (!AppSettings.hapticsSupported) return@Toggle
-                    if (enabled) {
-                        AppSettings.setHaptics(context, true)
-                        haptics.select()
-                    } else {
-                        haptics.tick()
-                        AppSettings.setHaptics(context, false)
-                    }
-                },
-            ),
-        ),
-        SettingsEntry(
-            id = "updates",
-            section = "App",
-            title = "Updates",
-            subtitle = "Updates and what's new",
-            keywords = "updates update version what's new changelog install release",
-            glyph = 4,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.Updates) },
-        ),
-        SettingsEntry(
-            id = "about",
-            section = "App",
-            title = "About",
-            subtitle = "Version, credits and setup",
-            keywords = "about version credits setup info",
-            glyph = 5,
-            control = EntryControl.Open { onOpenPanel(SettingsPanel.About) },
-        ),
-    )
+    val q = query.trim().lowercase()
+
+    // ---- What each block answers to in the search bar ----
+    val showAccent = matches(q, "Accent color", "ocean violet emerald sunset theme colour color")
+    val showMode = matches(q, "Mode dark light system", "theme appearance")
+    val showGlass = matches(q, "Liquid glass", "blur lens transparency effects")
+    val showGlassStyle = matches(q, "Glass style", "tint style smoke blue violet rose mint amber strength opacity")
+    val lookVisible = showAccent || showMode || showGlass || showGlassStyle
+
+    val showSpeed = matches(q, "Speed", "send animation slow normal fast motion")
+    val showStars = matches(q, "Stars", "send animation star count amount")
+    val showSuction = matches(q, "Suction force", "send animation pull gentle strong")
+    val showPreview = matches(q, "Preview animation", "send animation sample test")
+    val animVisible = showSpeed || showStars || showSuction || showPreview
+
+    val showHaptics = matches(q, "Haptics", "vibration feedback touch buzz")
+    val showHapticStrength = matches(q, "Haptic strength", "vibration vibrator intensity")
+    val showRefresh = matches(q, "120 Hz", "refresh rate screen smooth display")
+    val touchVisible = showHaptics || showHapticStrength || showRefresh
+
+    val showDevices = matches(q, "Devices", "phone name paired pcs pair pairing computer")
+    val showPermissions = matches(q, "Permissions", "background nfc clipboard wifi notifications battery install")
+    val deviceVisible = showDevices || showPermissions
+
+    val showUpdates = matches(q, "Updates", "update version what's new changelog release")
+    val showAbout = matches(q, "About", "version credits setup info")
+    val appVisible = showUpdates || showAbout
+
+    val anything = lookVisible || animVisible || touchVisible || deviceVisible || appVisible
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Soft accent light at the top of the black canvas.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = size.width * 0.95f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(TabAccent.copy(alpha = 0.12f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, 0f),
+                    radius = radius,
+                ),
+                radius = radius,
+                center = Offset(size.width * 0.5f, 0f),
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(top = 18.dp, bottom = 140.dp),
+                .padding(top = 16.dp, bottom = 220.dp),
         ) {
             Box(modifier = Modifier.rememberEnter()) {
-                GlassHeader(title = "Settings", subtitle = "Simple, clean, yours.", center = true)
+                GlassHeader(title = "Settings", subtitle = "Glass, simple, yours.", center = true)
             }
             Spacer(Modifier.height(18.dp))
             LiquidSearchBar(
@@ -331,96 +187,391 @@ fun SettingsTab(
                 backdrop = backdrop,
                 modifier = Modifier.rememberEnter(delayMillis = 50),
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
 
-            if (normalized.isNotEmpty()) {
-                val results = entries.filter { entry ->
-                    entry.title.lowercase().contains(normalized) ||
-                        entry.subtitle.lowercase().contains(normalized) ||
-                        entry.section.lowercase().contains(normalized) ||
-                        entry.keywords.split(' ').any { word -> word.startsWith(normalized) }
+            if (!anything) {
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(18.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 40),
+                ) {
+                    Text(
+                        text = "No settings match “${query.trim()}”.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Starlight.copy(alpha = 0.6f),
+                    )
                 }
-                if (results.isEmpty()) {
-                    GlassCard(
-                        backdrop = backdrop,
-                        shape = RoundedCornerShape(26.dp),
-                        contentPadding = PaddingValues(18.dp),
-                        modifier = Modifier.rememberEnter(delayMillis = 40),
-                    ) {
-                        Text(
-                            text = "No settings match “${query.trim()}”.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Starlight.copy(alpha = 0.6f),
+            }
+
+            if (lookVisible) {
+                SettingsSectionLabel("Personalization")
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 60),
+                ) {
+                    if (showAccent) {
+                        AccentBlock(haptics = haptics)
+                        if (showMode || showGlass || showGlassStyle) SettingsDivider()
+                    }
+                    if (showMode) {
+                        ModeBlock(backdrop = backdrop, haptics = haptics)
+                        if (showGlass || showGlassStyle) SettingsDivider()
+                    }
+                    if (showGlass) {
+                        SettingsToggleRow(
+                            title = "Liquid glass",
+                            subtitle = "Blur, lens and reflections across the app",
+                            selected = AppSettings.liquidGlass,
+                            backdrop = backdrop,
+                            onSelect = { enabled ->
+                                if (enabled) haptics.select() else haptics.tick()
+                                AppSettings.setLiquidGlass(context, enabled)
+                            },
+                        )
+                        if (showGlassStyle) SettingsDivider()
+                    }
+                    if (showGlassStyle) {
+                        SettingsOpenRow(
+                            title = "Glass style",
+                            subtitle = "${AppSettings.glassTint.label} tint · ${(AppSettings.glassTintStrength * 100).toInt()}% strength",
+                            glyph = GLYPH_GLASS,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenGlassSettings()
+                            },
                         )
                     }
-                } else {
-                    results.groupBy { it.section }.forEach { (section, sectionEntries) ->
-                        SettingsSectionLabel(section)
-                        SettingsGroupCard(backdrop) {
-                            sectionEntries.forEachIndexed { index, entry ->
-                                if (index > 0) SettingsDivider()
-                                SettingsEntryRow(
-                                    entry = entry,
-                                    backdrop = backdrop,
-                                    haptics = haptics,
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+
+            if (animVisible) {
+                SettingsSectionLabel("Send animation")
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 80),
+                ) {
+                    if (showSpeed) {
+                        SettingsSliderBlock(
+                            title = "Speed",
+                            valueText = when {
+                                speedValue < 0.34f -> "Slow"
+                                speedValue < 0.67f -> "Normal"
+                                else -> "Fast"
+                            },
+                            subtitle = "How fast the photo is pulled into the light.",
+                            value = { speedValue },
+                            onValueChange = { v ->
+                                speedValue = v
+                                AppSettings.setAnimSpeed(context, v)
+                            },
+                            startLabel = "Slow",
+                            endLabel = "Fast",
+                            backdrop = backdrop,
+                        )
+                        if (showStars || showSuction || showPreview) SettingsDivider()
+                    }
+                    if (showStars) {
+                        SettingsSliderBlock(
+                            title = "Stars",
+                            valueText = "${AppSettings.sendStarCount}",
+                            subtitle = "How many stars are pulled up across the whole width.",
+                            value = { starsValue },
+                            onValueChange = { v ->
+                                starsValue = v
+                                AppSettings.setAnimStars(context, v)
+                            },
+                            startLabel = "Few",
+                            endLabel = "Many",
+                            backdrop = backdrop,
+                        )
+                        if (showSuction || showPreview) SettingsDivider()
+                    }
+                    if (showSuction) {
+                        SettingsSliderBlock(
+                            title = "Suction force",
+                            valueText = when {
+                                suctionValue < 0.34f -> "Gentle"
+                                suctionValue < 0.67f -> "Normal"
+                                else -> "Strong"
+                            },
+                            subtitle = "How hard the light pulls the stars and the photo.",
+                            value = { suctionValue },
+                            onValueChange = { v ->
+                                suctionValue = v
+                                AppSettings.setAnimSuction(context, v)
+                            },
+                            startLabel = "Gentle",
+                            endLabel = "Strong",
+                            backdrop = backdrop,
+                        )
+                        if (showPreview) SettingsDivider()
+                    }
+                    if (showPreview) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            LiquidButton(
+                                onClick = {
+                                    haptics.click()
+                                    keyboard?.hide()
+                                    focus.clearFocus()
+                                    onPreviewAnimation()
+                                },
+                                backdrop = backdrop,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Preview animation",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Starlight,
                                 )
                             }
-                        }
-                        Spacer(Modifier.height(16.dp))
-                    }
-                }
-            } else {
-                listOf("Personalization", "Devices & permissions", "App").forEach { section ->
-                    SettingsSectionLabel(section)
-                    SettingsGroupCard(backdrop) {
-                        val sectionEntries = entries.filter { it.section == section }
-                        sectionEntries.forEachIndexed { index, entry ->
-                            if (index > 0) SettingsDivider()
-                            SettingsEntryRow(
-                                entry = entry,
-                                backdrop = backdrop,
-                                haptics = haptics,
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Opens a sample photo. Swipe up to try the send animation with these settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Starlight.copy(alpha = 0.5f),
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+
+            if (touchVisible) {
+                SettingsSectionLabel("Touch & motion")
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 100),
+                ) {
+                    if (showHaptics) {
+                        SettingsToggleRow(
+                            title = "Haptics",
+                            subtitle = if (AppSettings.hapticsSupported) {
+                                "Light ticks and soft vibrations for taps, sends and copies"
+                            } else {
+                                "Off on this phone: its classic vibrator cannot play soft haptics"
+                            },
+                            selected = AppSettings.hapticsSupported && AppSettings.haptics,
+                            enabled = AppSettings.hapticsSupported,
+                            backdrop = backdrop,
+                            onSelect = { enabled ->
+                                if (!AppSettings.hapticsSupported) return@SettingsToggleRow
+                                if (enabled) {
+                                    AppSettings.setHaptics(context, true)
+                                    haptics.select()
+                                } else {
+                                    haptics.tick()
+                                    AppSettings.setHaptics(context, false)
+                                }
+                            },
+                        )
+                        if (showHapticStrength || showRefresh) SettingsDivider()
+                    }
+                    if (showHapticStrength) {
+                        val enabled = AppSettings.hapticsSupported && AppSettings.haptics
+                        SettingsSliderBlock(
+                            title = "Haptic strength",
+                            valueText = when {
+                                !AppSettings.hapticsSupported -> "—"
+                                !AppSettings.haptics -> "Off"
+                                hapticStrength < 0.34f -> "Light"
+                                hapticStrength < 0.67f -> "Medium"
+                                else -> "Strong"
+                            },
+                            subtitle = if (AppSettings.hapticsSupported) {
+                                "Light on the left, strong on the right."
+                            } else {
+                                "Not available on this phone."
+                            },
+                            value = { hapticStrength },
+                            onValueChange = { v ->
+                                hapticStrength = v
+                                AppSettings.setHapticStrength(context, v)
+                            },
+                            startLabel = "Light",
+                            endLabel = "Strong",
+                            backdrop = backdrop,
+                            enabled = enabled,
+                        )
+                        if (showRefresh) SettingsDivider()
+                    }
+                    if (showRefresh) {
+                        SettingsToggleRow(
+                            title = "120 Hz",
+                            subtitle = "Ask the screen for its highest refresh rate",
+                            selected = AppSettings.highRefreshRate,
+                            backdrop = backdrop,
+                            onSelect = { enabled ->
+                                if (enabled) haptics.select() else haptics.tick()
+                                AppSettings.setHighRefreshRate(context, enabled)
+                                applyHighRefreshRate(context.findActivity(), enabled)
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+
+            if (deviceVisible) {
+                SettingsSectionLabel("Device")
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 120),
+                ) {
+                    if (showDevices) {
+                        SettingsOpenRow(
+                            title = "Devices",
+                            subtitle = "Phone name and paired PCs",
+                            glyph = GLYPH_DEVICES,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenDevices()
+                            },
+                        )
+                        if (showPermissions) SettingsDivider()
+                    }
+                    if (showPermissions) {
+                        SettingsOpenRow(
+                            title = "Permissions",
+                            subtitle = "Background, NFC, clipboard, Wi-Fi, notifications",
+                            glyph = GLYPH_PERMISSIONS,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenPanel(SettingsPanel.Permissions)
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
+
+            if (appVisible) {
+                SettingsSectionLabel("App")
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 140),
+                ) {
+                    if (showUpdates) {
+                        SettingsOpenRow(
+                            title = "Updates",
+                            subtitle = "Updates and what's new",
+                            glyph = GLYPH_UPDATES,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenPanel(SettingsPanel.Updates)
+                            },
+                        )
+                        if (showAbout) SettingsDivider()
+                    }
+                    if (showAbout) {
+                        SettingsOpenRow(
+                            title = "About",
+                            subtitle = "Version, credits and setup",
+                            glyph = GLYPH_ABOUT,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenPanel(SettingsPanel.About)
+                            },
+                        )
+                    }
                 }
             }
         }
 
-        // Apply button slides up when a new accent color waits to be applied.
+        // Apply dock: slides up as soon as the accent color or the mode is previewed.
         AnimatedVisibility(
-            visible = hasPendingColor && openPanel == null,
-            enter = fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.75f, stiffness = 360f)) { it } +
-                scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.7f, stiffness = 360f)),
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 } +
-                scaleOut(targetScale = 0.94f, animationSpec = tween(180)),
+            visible = pending && openPanel == null,
+            enter = fadeIn(tween(180)) +
+                slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { it } +
+                scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)),
+            exit = fadeOut(tween(140)) +
+                slideOutVertically(tween(170)) { it / 2 } +
+                scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            LiquidButton(
-                onClick = {
-                    haptics.select()
-                    AppSettings.applyTheme(context)
-                },
-                backdrop = backdrop,
-                tint = AppSettings.theme.buttonTint,
+            Box(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.82f),
+                                Color.Black,
+                            ),
+                        ),
+                    )
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 86.dp)
-                    .fillMaxWidth(),
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 22.dp, bottom = 86.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "Apply",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
-                )
+                LiquidButton(
+                    onClick = {
+                        haptics.select()
+                        AppSettings.applyTheme(context)
+                    },
+                    backdrop = backdrop,
+                    tint = AppSettings.theme.buttonTint,
+                    height = 54.dp,
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Apply changes",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                }
             }
         }
     }
 }
 
-/** Liquid glass search field built on the same glass recipe as the other pills. */
+// ---- Glyph ids for the open rows ----
+private const val GLYPH_DEVICES = 2
+private const val GLYPH_UPDATES = 4
+private const val GLYPH_ABOUT = 5
+private const val GLYPH_PERMISSIONS = 6
+private const val GLYPH_GLASS = 7
+
+/** True when [query] is empty or matches one of the keys. */
+private fun matches(query: String, vararg keys: String): Boolean {
+    if (query.isEmpty()) return true
+    return keys.any { key ->
+        val lower = key.lowercase()
+        lower.contains(query) ||
+            lower.split(' ', '/', ',', '&').any { word -> word.isNotEmpty() && word.startsWith(query) }
+    }
+}
+
+/** Liquid glass search field, built on the same glass recipe as the other pills. */
 @Composable
 private fun LiquidSearchBar(
     value: String,
@@ -523,26 +674,12 @@ private fun SettingsSectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall.copy(
-            letterSpacing = 1.3.sp,
+            letterSpacing = 1.4.sp,
             fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp,
         ),
-        color = HaloGold.copy(alpha = 0.85f),
+        color = HaloGold.copy(alpha = 0.9f),
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
-    )
-}
-
-@Composable
-private fun SettingsGroupCard(
-    backdrop: Backdrop,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    GlassCard(
-        backdrop = backdrop,
-        shape = RoundedCornerShape(26.dp),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        modifier = Modifier,
-        content = content,
     )
 }
 
@@ -557,21 +694,225 @@ private fun SettingsDivider() {
     )
 }
 
+/** Four liquid swatches for the accent color; tapping previews the color live. */
 @Composable
-private fun SettingsEntryRow(
-    entry: SettingsEntry,
-    backdrop: Backdrop,
-    haptics: dev.neroxx08.neardrop.util.Haptics,
-) {
-    when (val control = entry.control) {
-        is EntryControl.Open -> SettingsOpenRow(entry, haptics, control.onClick)
-        is EntryControl.Toggle -> SettingsToggleRow(entry, backdrop, control)
-        is EntryControl.Slider -> SettingsSliderRow(entry, backdrop, control)
+private fun AccentBlock(haptics: Haptics) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Accent color",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Starlight,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Tap a color to preview it, then Apply changes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.55f),
+                )
+            }
+            Text(
+                text = AppSettings.theme.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = HaloGold,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            AppTheme.entries.forEach { theme ->
+                val selected = theme == AppSettings.theme
+                val scale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
+                    label = "swatch-scale-${theme.id}",
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (theme != AppSettings.theme) {
+                                haptics.select()
+                                AppSettings.previewTheme(theme)
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(theme.tabAccent, theme.buttonTint)),
+                            )
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) Starlight else Color.White.copy(alpha = 0.18f),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Canvas(modifier = Modifier.size(18.dp)) {
+                                val path = Path().apply {
+                                    moveTo(size.width * 0.14f, size.height * 0.52f)
+                                    lineTo(size.width * 0.40f, size.height * 0.78f)
+                                    lineTo(size.width * 0.88f, size.height * 0.24f)
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = Color.White,
+                                    style = Stroke(
+                                        width = size.minDimension * 0.14f,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = theme.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (selected) HaloGold else Starlight.copy(alpha = 0.5f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Dark / Light / System segmented liquid tabs; previews the mode until Apply. */
+@Composable
+private fun ModeBlock(backdrop: Backdrop, haptics: Haptics) {
+    val modes = ThemeMode.entries
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text(
+            text = "Mode",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Starlight,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = when (AppSettings.themeMode) {
+                ThemeMode.Dark -> "Dark — always a black background."
+                ThemeMode.Light -> "Light — always a white background."
+                ThemeMode.System -> "System — follows your phone's dark or light mode."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = 0.55f),
+        )
+        Spacer(Modifier.height(10.dp))
+        LiquidBottomTabs(
+            selectedTabIndex = { modes.indexOf(AppSettings.themeMode).coerceAtLeast(0) },
+            onTabSelected = { index ->
+                val picked = modes.getOrNull(index)
+                if (picked != null && picked != AppSettings.themeMode) {
+                    haptics.select()
+                    AppSettings.previewThemeMode(picked)
+                }
+            },
+            backdrop = backdrop,
+            tabsCount = modes.size,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            modes.forEach { mode ->
+                val selected = mode == AppSettings.themeMode
+                LiquidBottomTab(
+                    onClick = {
+                        if (mode != AppSettings.themeMode) {
+                            haptics.select()
+                            AppSettings.previewThemeMode(mode)
+                        }
+                    },
+                ) {
+                    val color = if (!AppSettings.liquidGlass && selected) TabAccent else Starlight
+                    Text(
+                        text = mode.label,
+                        style = TextStyle(
+                            color = color,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SettingsOpenRow(entry: SettingsEntry, haptics: dev.neroxx08.neardrop.util.Haptics, onClick: () -> Unit) {
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    backdrop: Backdrop,
+    onSelect: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) Starlight else Starlight.copy(alpha = 0.4f),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Starlight.copy(alpha = if (enabled) 0.55f else 0.35f),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        LiquidToggle(
+            selected = { selected },
+            onSelect = onSelect,
+            backdrop = backdrop,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun SettingsOpenRow(
+    title: String,
+    subtitle: String,
+    glyph: Int,
+    haptics: Haptics,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -585,23 +926,19 @@ private fun SettingsOpenRow(entry: SettingsEntry, haptics: dev.neroxx08.neardrop
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowGlyph(entry.glyph)
+        SettingsRowGlyph(glyph)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = entry.title,
+                text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = entry.subtitle,
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = Starlight.copy(alpha = 0.55f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -618,79 +955,45 @@ private fun SettingsOpenRow(entry: SettingsEntry, haptics: dev.neroxx08.neardrop
 }
 
 @Composable
-private fun SettingsToggleRow(entry: SettingsEntry, backdrop: Backdrop, control: EntryControl.Toggle) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SettingsRowGlyph(entry.glyph, enabled = control.enabled)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (control.enabled) Starlight else Starlight.copy(alpha = 0.4f),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = entry.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = if (control.enabled) 0.55f else 0.35f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        LiquidToggle(
-            selected = { control.selected },
-            onSelect = control.onSelect,
-            backdrop = backdrop,
-            enabled = control.enabled,
-        )
-    }
-}
-
-@Composable
-private fun SettingsSliderRow(entry: SettingsEntry, backdrop: Backdrop, control: EntryControl.Slider) {
-    val enabled = AppSettings.hapticsSupported && AppSettings.haptics
+private fun SettingsSliderBlock(
+    title: String,
+    valueText: String,
+    subtitle: String,
+    value: () -> Float,
+    onValueChange: (Float) -> Unit,
+    startLabel: String,
+    endLabel: String,
+    backdrop: Backdrop,
+    enabled: Boolean = true,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsRowGlyph(entry.glyph, enabled = enabled)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (enabled) Starlight else Starlight.copy(alpha = 0.4f),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = entry.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = if (enabled) 0.55f else 0.35f),
-                )
-            }
             Text(
-                text = when {
-                    !AppSettings.hapticsSupported -> "—"
-                    control.value < 0.34f -> "Light"
-                    control.value < 0.67f -> "Medium"
-                    else -> "Strong"
-                },
-                style = MaterialTheme.typography.labelMedium,
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) Starlight else Starlight.copy(alpha = 0.4f),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = if (enabled) HaloGold else Starlight.copy(alpha = 0.35f),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = if (enabled) 0.55f else 0.35f),
+        )
+        Spacer(Modifier.height(8.dp))
         LiquidSlider(
-            value = { control.value },
-            onValueChange = { if (enabled) control.onValueChange(it) },
+            value = value,
+            onValueChange = { if (enabled) onValueChange(it) },
             valueRange = 0f..1f,
             visibilityThreshold = 0.01f,
             backdrop = backdrop,
@@ -699,13 +1002,38 @@ private fun SettingsSliderRow(entry: SettingsEntry, backdrop: Backdrop, control:
                 .padding(horizontal = 8.dp)
                 .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         )
+        Spacer(Modifier.height(8.dp))
+        val nearStart = value() < 0.5f
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = startLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (nearStart) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
+            )
+            Text(
+                text = endLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (!nearStart) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (!nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
+            )
+        }
     }
 }
 
-/** Small glyph bubble at the start of each settings row. */
+/** Small glass bubble with a line glyph at the start of an open row. */
 @Composable
-private fun SettingsRowGlyph(kind: Int, enabled: Boolean = true) {
-    val accent = if (enabled) HaloGold else Starlight.copy(alpha = 0.4f)
+private fun SettingsRowGlyph(kind: Int) {
+    val accent = HaloGold
     Box(
         modifier = Modifier
             .size(36.dp)
@@ -714,148 +1042,83 @@ private fun SettingsRowGlyph(kind: Int, enabled: Boolean = true) {
             .border(1.dp, accent.copy(alpha = 0.24f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        SettingsTileGlyph(
-            kind = kind,
-            color = accent,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-/** Simple line glyphs for the settings rows. */
-@Composable
-private fun SettingsTileGlyph(kind: Int, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val s = minOf(w, h)
-        val stroke = Stroke(width = s * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        when (kind) {
-            0 -> {
-                // Appearance: two overlapping colour swatches.
-                drawCircle(
-                    color = color,
-                    radius = s * 0.28f,
-                    center = Offset(w * 0.40f, h * 0.44f),
-                    style = Stroke(width = s * 0.075f),
-                )
-                drawCircle(
-                    color = color.copy(alpha = 0.55f),
-                    radius = s * 0.21f,
-                    center = Offset(w * 0.62f, h * 0.60f),
-                )
-            }
-            1 -> {
-                // Send animation: four-point sparkle and a small star.
-                val star = Path().apply {
-                    moveTo(cx, h * 0.08f)
-                    lineTo(w * 0.59f, h * 0.41f)
-                    lineTo(w * 0.90f, cy)
-                    lineTo(w * 0.59f, h * 0.59f)
-                    lineTo(cx, h * 0.92f)
-                    lineTo(w * 0.41f, h * 0.59f)
-                    lineTo(w * 0.10f, cy)
-                    lineTo(w * 0.41f, h * 0.41f)
-                    close()
+        Canvas(modifier = Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            val s = minOf(w, h)
+            val stroke = Stroke(width = s * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            when (kind) {
+                GLYPH_DEVICES -> {
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = Offset(w * 0.10f, h * 0.18f),
+                        size = Size(w * 0.28f, h * 0.56f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.07f),
+                        style = stroke,
+                    )
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = Offset(w * 0.44f, h * 0.26f),
+                        size = Size(w * 0.46f, h * 0.34f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.06f),
+                        style = stroke,
+                    )
+                    drawLine(accent, Offset(w * 0.67f, h * 0.60f), Offset(w * 0.67f, h * 0.78f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
+                    drawLine(accent, Offset(w * 0.52f, h * 0.80f), Offset(w * 0.82f, h * 0.80f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
                 }
-                drawPath(star, color)
-                drawCircle(color = color.copy(alpha = 0.6f), radius = s * 0.07f, center = Offset(w * 0.86f, h * 0.16f))
-            }
-            2 -> {
-                // Devices: phone next to a computer screen.
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.10f, h * 0.18f),
-                    size = Size(w * 0.28f, h * 0.56f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.07f),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.44f, h * 0.26f),
-                    size = Size(w * 0.46f, h * 0.34f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.06f),
-                    style = stroke,
-                )
-                drawLine(color, Offset(w * 0.67f, h * 0.60f), Offset(w * 0.67f, h * 0.78f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.52f, h * 0.80f), Offset(w * 0.82f, h * 0.80f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
-            }
-            3 -> {
-                // Experience: three sliders.
-                val ys = floatArrayOf(h * 0.26f, h * 0.50f, h * 0.74f)
-                val knobs = floatArrayOf(w * 0.64f, w * 0.36f, w * 0.58f)
-                for (i in 0..2) {
+                GLYPH_UPDATES -> {
+                    drawLine(accent, Offset(cx, h * 0.12f), Offset(cx, h * 0.58f), strokeWidth = s * 0.09f, cap = StrokeCap.Round)
+                    val chevron = Path().apply {
+                        moveTo(w * 0.28f, h * 0.40f)
+                        lineTo(cx, h * 0.64f)
+                        lineTo(w * 0.72f, h * 0.40f)
+                    }
+                    drawPath(chevron, accent, style = stroke)
+                    drawLine(accent, Offset(w * 0.14f, h * 0.84f), Offset(w * 0.86f, h * 0.84f), strokeWidth = s * 0.09f, cap = StrokeCap.Round)
+                }
+                GLYPH_ABOUT -> {
+                    drawCircle(color = accent, radius = s * 0.40f, center = Offset(cx, cy), style = stroke)
+                    drawCircle(color = accent, radius = s * 0.055f, center = Offset(cx, h * 0.31f))
+                    drawLine(accent, Offset(cx, h * 0.46f), Offset(cx, h * 0.70f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
+                }
+                GLYPH_GLASS -> {
+                    val drop = Path().apply {
+                        moveTo(cx, h * 0.08f)
+                        cubicTo(w * 0.74f, h * 0.38f, w * 0.84f, h * 0.54f, w * 0.84f, h * 0.66f)
+                        cubicTo(w * 0.84f, h * 0.86f, w * 0.68f, h * 0.94f, cx, h * 0.94f)
+                        cubicTo(w * 0.32f, h * 0.94f, w * 0.16f, h * 0.86f, w * 0.16f, h * 0.66f)
+                        cubicTo(w * 0.16f, h * 0.54f, w * 0.26f, h * 0.38f, cx, h * 0.08f)
+                        close()
+                    }
+                    drawPath(drop, accent, style = stroke)
                     drawLine(
-                        color = color.copy(alpha = 0.75f),
-                        start = Offset(w * 0.10f, ys[i]),
-                        end = Offset(w * 0.90f, ys[i]),
-                        strokeWidth = s * 0.075f,
+                        color = accent.copy(alpha = 0.55f),
+                        start = Offset(w * 0.34f, h * 0.62f),
+                        end = Offset(w * 0.46f, h * 0.50f),
+                        strokeWidth = s * 0.08f,
                         cap = StrokeCap.Round,
                     )
-                    drawCircle(color = color, radius = s * 0.10f, center = Offset(knobs[i], ys[i]))
                 }
-            }
-            4 -> {
-                // Updates: download arrow into a tray.
-                drawLine(color, Offset(cx, h * 0.12f), Offset(cx, h * 0.58f), strokeWidth = s * 0.09f, cap = StrokeCap.Round)
-                val chevron = Path().apply {
-                    moveTo(w * 0.28f, h * 0.40f)
-                    lineTo(cx, h * 0.64f)
-                    lineTo(w * 0.72f, h * 0.40f)
+                else -> {
+                    val shield = Path().apply {
+                        moveTo(cx, h * 0.08f)
+                        lineTo(w * 0.84f, h * 0.22f)
+                        lineTo(w * 0.84f, h * 0.50f)
+                        cubicTo(w * 0.84f, h * 0.72f, w * 0.66f, h * 0.87f, cx, h * 0.94f)
+                        cubicTo(w * 0.34f, h * 0.87f, w * 0.16f, h * 0.72f, w * 0.16f, h * 0.50f)
+                        lineTo(w * 0.16f, h * 0.22f)
+                        close()
+                    }
+                    drawPath(shield, accent, style = stroke)
+                    val check = Path().apply {
+                        moveTo(w * 0.34f, h * 0.48f)
+                        lineTo(w * 0.46f, h * 0.61f)
+                        lineTo(w * 0.68f, h * 0.37f)
+                    }
+                    drawPath(check, accent, style = stroke)
                 }
-                drawPath(chevron, color, style = stroke)
-                drawLine(color, Offset(w * 0.14f, h * 0.84f), Offset(w * 0.86f, h * 0.84f), strokeWidth = s * 0.09f, cap = StrokeCap.Round)
-            }
-            5 -> {
-                // About: info "i" in a circle.
-                drawCircle(
-                    color = color,
-                    radius = s * 0.40f,
-                    center = Offset(cx, cy),
-                    style = stroke,
-                )
-                drawCircle(color = color, radius = s * 0.055f, center = Offset(cx, h * 0.31f))
-                drawLine(color, Offset(cx, h * 0.46f), Offset(cx, h * 0.70f), strokeWidth = s * 0.085f, cap = StrokeCap.Round)
-            }
-            7 -> {
-                // Liquid glass: a rounded drop with a shine.
-                val drop = Path().apply {
-                    moveTo(cx, h * 0.08f)
-                    cubicTo(w * 0.74f, h * 0.38f, w * 0.84f, h * 0.54f, w * 0.84f, h * 0.66f)
-                    cubicTo(w * 0.84f, h * 0.86f, w * 0.68f, h * 0.94f, cx, h * 0.94f)
-                    cubicTo(w * 0.32f, h * 0.94f, w * 0.16f, h * 0.86f, w * 0.16f, h * 0.66f)
-                    cubicTo(w * 0.16f, h * 0.54f, w * 0.26f, h * 0.38f, cx, h * 0.08f)
-                    close()
-                }
-                drawPath(drop, color, style = stroke)
-                drawLine(
-                    color = color.copy(alpha = 0.55f),
-                    start = Offset(w * 0.34f, h * 0.62f),
-                    end = Offset(w * 0.46f, h * 0.50f),
-                    strokeWidth = s * 0.08f,
-                    cap = StrokeCap.Round,
-                )
-            }
-            else -> {
-                // Permissions: shield with a check mark.
-                val shield = Path().apply {
-                    moveTo(cx, h * 0.08f)
-                    lineTo(w * 0.84f, h * 0.22f)
-                    lineTo(w * 0.84f, h * 0.50f)
-                    cubicTo(w * 0.84f, h * 0.72f, w * 0.66f, h * 0.87f, cx, h * 0.94f)
-                    cubicTo(w * 0.34f, h * 0.87f, w * 0.16f, h * 0.72f, w * 0.16f, h * 0.50f)
-                    lineTo(w * 0.16f, h * 0.22f)
-                    close()
-                }
-                drawPath(shield, color, style = stroke)
-                val check = Path().apply {
-                    moveTo(w * 0.34f, h * 0.48f)
-                    lineTo(w * 0.46f, h * 0.61f)
-                    lineTo(w * 0.68f, h * 0.37f)
-                }
-                drawPath(check, color, style = stroke)
             }
         }
     }

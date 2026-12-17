@@ -96,6 +96,10 @@ object AppSettings {
     var themeMode by mutableStateOf(ThemeMode.System)
         private set
 
+    /** Mode that is saved (the one shown right now can be a preview). */
+    var appliedThemeMode by mutableStateOf(ThemeMode.System)
+        private set
+
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
     var darkBackground by mutableStateOf(0f)
         private set
@@ -155,6 +159,7 @@ object AppSettings {
         theme = AppTheme.fromId(prefs.getString(KEY_THEME, null))
         appliedTheme = theme
         themeMode = ThemeMode.fromId(prefs.getString(KEY_MODE, null))
+        appliedThemeMode = themeMode
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
@@ -257,16 +262,32 @@ object AppSettings {
         if (next != theme) theme = next
     }
 
-    /** Drops a preview that was not applied and returns to the saved color. */
-    fun cancelThemePreview() {
-        if (theme != appliedTheme) theme = appliedTheme
+    /** Shows a light/dark mode preview right away; nothing is saved yet. */
+    fun previewThemeMode(next: ThemeMode) {
+        if (next != themeMode) themeMode = next
     }
 
-    /** Saves the previewed color. The launcher icon follows when the app stops. */
+    /** Drops a preview that was not applied and returns to the saved look. */
+    fun cancelThemePreview() {
+        if (theme != appliedTheme) theme = appliedTheme
+        if (themeMode != appliedThemeMode) themeMode = appliedThemeMode
+    }
+
+    /** Saves the previewed color and mode. The launcher icon follows when the app stops. */
     fun applyTheme(context: Context) {
-        if (theme == appliedTheme) return
-        appliedTheme = theme
-        prefs(context).edit().putString(KEY_THEME, appliedTheme.id).apply()
+        val editor = prefs(context).edit()
+        var changed = false
+        if (theme != appliedTheme) {
+            appliedTheme = theme
+            editor.putString(KEY_THEME, appliedTheme.id)
+            changed = true
+        }
+        if (themeMode != appliedThemeMode) {
+            appliedThemeMode = themeMode
+            editor.putString(KEY_MODE, themeMode.id)
+            changed = true
+        }
+        if (changed) editor.apply()
     }
 
     /** Switches the launcher icon to the applied theme. Called when the app stops. */
@@ -282,8 +303,9 @@ object AppSettings {
     }
 
     fun setThemeMode(context: Context, next: ThemeMode) {
-        if (next == themeMode) return
+        if (next == appliedThemeMode && next == themeMode) return
         themeMode = next
+        appliedThemeMode = next
         prefs(context).edit().putString(KEY_MODE, next.id).apply()
     }
 

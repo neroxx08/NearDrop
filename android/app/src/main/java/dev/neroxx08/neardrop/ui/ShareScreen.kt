@@ -158,6 +158,7 @@ fun ShareScreen(
     var mode by remember { mutableStateOf(initialMode) }
     var showLocalDevices by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(SendPhase.Idle) }
+    var nfcSend by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var metas by remember { mutableStateOf<List<SharedFileMeta>>(emptyList()) }
 
@@ -284,6 +285,7 @@ fun ShareScreen(
         }
         if (target == null) return
         if (phase != SendPhase.Idle) return
+        nfcSend = phone != null
         if (localDevice != null) destination = localDevice
         // Where the card sits when the flight starts: the drag offset for a
         // swipe, 0 for an automatic NFC send, so the cards never jump.
@@ -332,6 +334,7 @@ fun ShareScreen(
                     "Could not send. Swipe up to try again."
                 }
                 phase = SendPhase.Idle
+                nfcSend = false
                 haptics.error()
             }
         }
@@ -484,7 +487,7 @@ fun ShareScreen(
                         .padding(top = topGap),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (errorMessage != null || phase != SendPhase.Idle) {
+                    if (errorMessage != null || (phase != SendPhase.Idle && !nfcSend)) {
                         PromptText(
                             phase = phase,
                             destination = activeDestination,

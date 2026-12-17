@@ -10,6 +10,7 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
+import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
 
 /** True when the phone has a vibrator with amplitude control (not a classic on/off motor). */
@@ -173,6 +174,7 @@ class Haptics(private val view: View) {
 
     /** File or batch sent: warm confirm pattern. */
     fun success() {
+        if (BuildConfig.DEBUG) android.util.Log.d("NearDropHaptics", "success")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(
                 VibrationEffect.Composition.PRIMITIVE_CLICK,
                 VibrationEffect.Composition.PRIMITIVE_TICK,
