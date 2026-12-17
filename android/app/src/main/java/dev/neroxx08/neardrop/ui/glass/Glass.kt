@@ -535,18 +535,24 @@ fun GlassHeader(
     title: String,
     subtitle: String?,
     modifier: Modifier = Modifier,
+    center: Boolean = false,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         Text(
             text = title,
             style = MaterialTheme.typography.displaySmall,
             color = Starlight,
+            textAlign = if (center) TextAlign.Center else TextAlign.Start,
         )
         if (subtitle != null) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Starlight.copy(alpha = 0.6f),
+                textAlign = if (center) TextAlign.Center else TextAlign.Start,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

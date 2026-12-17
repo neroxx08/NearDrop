@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.5.9",
+            summary = "A cleaner, centred Send screen, a real NFC logo and reliable tab vibrations.",
+            changes = listOf(
+                "The Send screen now matches Receive: the title and subtitle are centred, the Pick one or multiple files button is centred, and the small hint under it is gone.",
+                "The Tap-to-share button shows a proper NFC “N” logo.",
+                "The picked files area is the same for one file or several files: the pick button, the selected files glass card and the Share button stay in the same place.",
+                "The Receive tab no longer shows the Tap phones to receive and Listening on Wi-Fi blocks; the centred header and Waiting to receive message sit directly on the star animation.",
+                "Haptics now run through the phone vibrator, so every tab and mode change gives a light vibration.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.8",
             summary = "A simpler Send screen, stars that flow the other way, and files that shoot out when you share.",
             changes = listOf(

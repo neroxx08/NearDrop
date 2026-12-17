@@ -53,17 +53,50 @@ class Haptics(private val view: View) {
 
     /** Very light tick: tab switch, toggle, chip. */
     fun tick() {
-        perf(HapticFeedbackConstants.CLOCK_TICK)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val composition = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f)
+                .compose()
+            effect(composition)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            effect(VibrationEffect.createOneShot(12, 90))
+        } else {
+            perf(HapticFeedbackConstants.CLOCK_TICK)
+        }
     }
 
     /** Normal click: glass buttons, rows. */
     fun click() {
-        perf(HapticFeedbackConstants.CONTEXT_CLICK)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val composition = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.6f)
+                .compose()
+            effect(composition)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            effect(VibrationEffect.createOneShot(16, 130))
+        } else {
+            perf(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
     }
 
     /** Selection confirmed: device picked, tab confirmed, pair code digit. */
     fun select() {
-        perf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val composition = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.85f)
+                .compose()
+            effect(composition)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            effect(VibrationEffect.createOneShot(22, 170))
+        } else {
+            perf(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.VIRTUAL_KEY
+                },
+            )
+        }
     }
 
     /** Longer press: drag start, picker opened. */

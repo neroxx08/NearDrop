@@ -2,7 +2,6 @@ package dev.neroxx08.neardrop.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.nfc.NfcAdapter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,7 +88,6 @@ import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.AndroidReceiver
-import dev.neroxx08.neardrop.net.BackgroundReceiveService
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.glass.AuraSurface
@@ -332,8 +331,8 @@ fun AppScreen(
                     LiquidBottomTabs(
                         selectedTabIndex = { tab },
                         onTabSelected = { index ->
+                            haptics.tick()
                             if (index != tab) {
-                                haptics.select()
                                 tab = index
                             }
                         },
@@ -348,7 +347,6 @@ fun AppScreen(
                             LiquidBottomTab(
                                 onClick = {
                                     if (index != tab) {
-                                        haptics.tick()
                                         tab = index
                                     }
                                 },
@@ -665,7 +663,6 @@ private fun TabGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
 private fun ReceiveTab() {
     val context = LocalContext.current
     val haptics = rememberHaptics()
-    val backgroundOn = BackgroundReceiveService.running
     LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -686,12 +683,6 @@ private fun ReceiveTab() {
         }
     }
     val received = AndroidReceiver.received
-    val listening = AndroidReceiver.listening
-    val nfcAdapter = remember {
-        runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
-    }
-    val hasNfc = nfcAdapter != null
-    val nfcOn = runCatching { nfcAdapter?.isEnabled == true }.getOrDefault(false)
     var flashOn by remember { mutableStateOf(false) }
     var lastCount by remember { mutableIntStateOf(0) }
     LaunchedEffect(received.size) {
@@ -726,82 +717,19 @@ private fun ReceiveTab() {
                 .padding(horizontal = 24.dp)
                 .padding(top = 18.dp, bottom = 124.dp),
         ) {
-            Box(modifier = Modifier.rememberEnter()) {
-                GlassHeader(title = "Receive", subtitle = "Get files from your PC or another Android phone.")
-            }
-            Spacer(Modifier.height(28.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .rememberEnter(delayMillis = 70),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NfcGlyph(
-                    color = if (hasNfc && nfcOn) HaloGold else Starlight.copy(alpha = 0.45f),
-                    modifier = Modifier.size(52.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            !hasNfc -> "Waiting to receive"
-                            !nfcOn -> "Turn on NFC to receive by tap"
-                            else -> "Tap phones to receive"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Starlight,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = when {
-                            !hasNfc -> "Files sent from your PC or another phone appear here."
-                            !nfcOn -> "NearDrop needs NFC on this phone to read the other phone's tag."
-                            else -> "Open Share on the other phone, then hold the two phones together. The photos fly in over Wi-Fi."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.6f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            Column(modifier = Modifier.rememberEnter(delayMillis = 130)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PulsingDot(
-                        color = if (listening) HaloGold else Starlight.copy(alpha = 0.4f),
-                        modifier = Modifier.size(18.dp),
-                        active = listening,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (listening) "Listening on Wi-Fi" else "Starting receiver…",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 0.4.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = Starlight.copy(alpha = 0.6f),
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (backgroundOn) {
-                        "Background mode is on: phones on this Wi-Fi can see and send to this phone even while NearDrop is in the background."
-                    } else {
-                        "Other NearDrop phones on this Wi-Fi can see this phone and send to it while you stay on this tab. Turn on Background mode in Settings → Permissions to keep receiving in the background."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.45f),
+            Box(modifier = Modifier.fillMaxWidth().rememberEnter()) {
+                GlassHeader(
+                    title = "Receive",
+                    subtitle = "Get files from your PC or another Android phone.",
+                    center = true,
                 )
             }
-            Spacer(Modifier.height(8.dp))
             if (received.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .rememberEnter(delayMillis = 190)
-                        .padding(top = 48.dp),
+                        .rememberEnter(delayMillis = 130)
+                        .padding(top = 96.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -820,7 +748,7 @@ private fun ReceiveTab() {
                     )
                 }
             } else {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(28.dp))
                 Text(
                     text = "RECEIVED",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -955,11 +883,20 @@ private fun SendTab(
                 .padding(horizontal = 24.dp)
                 .padding(top = 18.dp, bottom = 200.dp),
         ) {
-            Box(modifier = Modifier.rememberEnter()) {
-                GlassHeader(title = "Send", subtitle = "Pick files, then share.")
+            Box(modifier = Modifier.fillMaxWidth().rememberEnter()) {
+                GlassHeader(
+                    title = "Send",
+                    subtitle = "Pick files, then share.",
+                    center = true,
+                )
             }
             Spacer(Modifier.height(34.dp))
-            Box(modifier = Modifier.rememberEnter(delayMillis = 70)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rememberEnter(delayMillis = 70),
+                contentAlignment = Alignment.Center,
+            ) {
                 LiquidButton(
                     onClick = {
                         haptics.click()
@@ -968,32 +905,22 @@ private fun SendTab(
                     backdrop = backdrop,
                     tint = if (files.isEmpty()) accentTint else Color.Unspecified,
                     height = 54.dp,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth(),
                 ) {
                     Text(
                         text = "Pick one or multiple files",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (files.isEmpty()) Color.White else Starlight,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = when (mode) {
-                    SendMode.TapToShare -> "Tap two phones together. Keep NearDrop open on the Receive tab of the other phone."
-                    SendMode.Local -> "Send to your PC or another NearDrop phone on this Wi-Fi."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.5f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .rememberEnter(delayMillis = 100),
-            )
 
             if (files.isNotEmpty()) {
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(26.dp))
                 Box(modifier = Modifier.rememberEnter(delayMillis = 40, slide = 14.dp)) {
                     GlassCard(
                         backdrop = backdrop,
@@ -1121,8 +1048,8 @@ private fun SendTab(
                 selectedTabIndex = { mode.ordinal },
                 onTabSelected = { index ->
                     val next = SendMode.entries.getOrNull(index)
+                    haptics.tick()
                     if (next != null && next != mode) {
-                        haptics.select()
                         onModeChange(next)
                     }
                 },
@@ -1133,7 +1060,6 @@ private fun SendTab(
                     LiquidBottomTab(
                         onClick = {
                             if (entry != mode) {
-                                haptics.tick()
                                 onModeChange(entry)
                             }
                         },
@@ -1143,9 +1069,9 @@ private fun SendTab(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             when (entry) {
-                                SendMode.TapToShare -> NfcGlyph(
+                                SendMode.TapToShare -> NfcLogoGlyph(
                                     color = Starlight,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 SendMode.Local -> WifiGlyph(
                                     color = Starlight,
@@ -1163,6 +1089,31 @@ private fun SendTab(
                 }
             }
         }
+    }
+}
+
+/** NFC N-Mark for the Tap-to-share mode. */
+@Composable
+private fun NfcLogoGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = (w * 0.16f).coerceAtLeast(1.6.dp.toPx())
+        val path = Path().apply {
+            moveTo(w * 0.27f, h * 0.80f)
+            lineTo(w * 0.27f, h * 0.20f)
+            lineTo(w * 0.73f, h * 0.80f)
+            lineTo(w * 0.73f, h * 0.20f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(
+                width = strokeWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+        )
     }
 }
 
