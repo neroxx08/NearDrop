@@ -137,13 +137,17 @@ private val TAB_LABELS = listOf("Send", "Receive", "Settings")
 private const val TAB_COUNT = 3
 
 /** How the Send tab hands files over: NFC tap between phones, or local Wi-Fi / PC. */
-private enum class SendMode(val label: String) {
-    TapToShare("Tap-to-share"),
-    Local("Local"),
+enum class SendMode(val id: String, val label: String) {
+    TapToShare("tap", "Tap-to-share"),
+    Local("local", "Local");
+
+    companion object {
+        fun fromId(id: String?): SendMode = entries.firstOrNull { it.id == id } ?: TapToShare
+    }
 }
 
 /** Device picked from the Local device menu: a paired PC or a nearby Android phone. */
-private sealed interface LocalChoice {
+sealed interface LocalChoice {
     data class Pc(val device: Device) : LocalChoice
     data class Android(val phone: DiscoveredPc) : LocalChoice
 }
@@ -321,32 +325,18 @@ fun AppScreen(
                         onOpenDevices = { showLocalDevices = true },
                         onShare = {
                             if (pickedFiles.isNotEmpty() && !shareBurst) {
-                                val filesToShare = pickedFiles
-                                haptics.proximityBump()
-                                burstUp = false
-                                burstDestination = null
-                                shareBurst = true
-                                scope.launch {
-                                    haptics.sendStart()
-                                    burstProgress.snapTo(0f)
-                                    burstProgress.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            durationMillis = 1100,
-                                            easing = FastOutSlowInEasing,
-                                        ),
+                                haptics.select()
+                                val intent = Intent(context, ShareActivity::class.java).apply {
+                                    action = Intent.ACTION_SEND_MULTIPLE
+                                    type = "*/*"
+                                    putParcelableArrayListExtra(
+                                        Intent.EXTRA_STREAM,
+                                        ArrayList(pickedFiles),
                                     )
-                                    shareBurst = false
-                                    val intent = Intent(context, ShareActivity::class.java).apply {
-                                        action = Intent.ACTION_SEND_MULTIPLE
-                                        type = "*/*"
-                                        putParcelableArrayListExtra(
-                                            Intent.EXTRA_STREAM,
-                                            ArrayList(filesToShare),
-                                        )
-                                    }
-                                    tapShareLauncher.launch(intent)
+                                    putExtra(ShareActivity.EXTRA_IN_APP, true)
+                                    putExtra(ShareActivity.EXTRA_MODE, SendMode.TapToShare.id)
                                 }
+                                tapShareLauncher.launch(intent)
                             }
                         },
                     )
@@ -356,6 +346,7 @@ fun AppScreen(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
+                        onOpenGlassSettings = { showGlassSettings = true },
                     )
                 }
             }
@@ -458,14 +449,10 @@ fun AppScreen(
             // Settings tile sheets sit above the tab bar, like the other app sheets.
             settingsPanel?.let { panel ->
                 when (panel) {
-                    SettingsPanel.Appearance -> AppearanceSettingsSheet(
+                    SettingsPanel.Appearance, SettingsPanel.Animation -> AppearanceSettingsSheet(
                         backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                         onOpenGlassSettings = { showGlassSettings = true },
-                    )
-                    SettingsPanel.Animation -> AnimationSettingsSheet(
-                        backdrop = backdrop,
-                        onDismiss = { settingsPanel = null },
                         onPreview = {
                             context.startActivity(
                                 Intent(context, ShareActivity::class.java)
@@ -1063,27 +1050,35 @@ private fun SendTab(
                 .padding(bottom = 88.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (mode == SendMode.Local && files.isNotEmpty()) {
-                LiquidButton(
-                    onClick = {
-                        haptics.click()
-                        onOpenDevices()
-                    },
-                    backdrop = backdrop,
-                    tint = accentTint,
-                    height = 54.dp,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Choose device",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
+            AnimatedVisibility(
+                visible = mode == SendMode.Local && files.isNotEmpty(),
+                enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(190, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)),
+            ) {
+                Column {
+                    LiquidButton(
+                        onClick = {
+                            haptics.click()
+                            onOpenDevices()
+                        },
+                        backdrop = backdrop,
+                        tint = accentTint,
+                        height = 54.dp,
+                        modifier = Modifier
+                            .widthIn(max = 320.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Choose device",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(10.dp))
             }
             LiquidBottomTabs(
                 selectedTabIndex = { mode.ordinal },
@@ -1237,7 +1232,7 @@ private fun MoreTile(label: String) {
 
 /** Bottom sheet listing paired PCs and nearby NearDrop phones on this Wi-Fi. */
 @Composable
-private fun LocalDeviceSheet(
+fun LocalDeviceSheet(
     backdrop: Backdrop,
     pcs: List<Device>,
     haptics: Haptics,
@@ -1389,7 +1384,7 @@ private fun LocalDeviceSheet(
 }
 
 @Composable
-private fun LocalDeviceRow(
+fun LocalDeviceRow(
     glyphKind: Int,
     title: String,
     subtitle: String,
@@ -1437,7 +1432,7 @@ private fun LocalDeviceRow(
 
 /** Official NFC Forum N-Mark for the Tap-to-share mode. */
 @Composable
-private fun NfcLogoGlyph(color: Color, modifier: Modifier = Modifier) {
+fun NfcLogoGlyph(color: Color, modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(R.drawable.ic_nfc_n_mark),
         contentDescription = null,
@@ -1448,7 +1443,7 @@ private fun NfcLogoGlyph(color: Color, modifier: Modifier = Modifier) {
 
 /** Small Wi-Fi arcs for the Local share mode. */
 @Composable
-private fun WifiGlyph(color: Color, modifier: Modifier = Modifier) {
+fun WifiGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1487,13 +1482,13 @@ private fun ShareBurstOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = contentAlpha },
+            .background(Color.Black),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Night.copy(alpha = 0.96f)),
-        )
+                .graphicsLayer { alpha = contentAlpha },
+        ) {
         TopSuctionLight(
             intensity = 0.85f + 0.45f * bell,
             extraFlash = { 0.55f * bell },
@@ -1544,6 +1539,7 @@ private fun ShareBurstOverlay(
                         .background(HaloGold),
                 )
             }
+        }
         }
     }
 }

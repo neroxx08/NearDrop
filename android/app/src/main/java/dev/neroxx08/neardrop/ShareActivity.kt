@@ -17,6 +17,7 @@ import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.transfer.SimulatedTransferService
 import dev.neroxx08.neardrop.transfer.TransferService
+import dev.neroxx08.neardrop.ui.SendMode
 import dev.neroxx08.neardrop.ui.ShareScreen
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.ImageLoader
@@ -41,6 +42,8 @@ class ShareActivity : ComponentActivity() {
         )
 
         val isDemo = intent.getBooleanExtra(EXTRA_DEMO, false)
+        val inApp = !isDemo && intent.getBooleanExtra(EXTRA_IN_APP, false)
+        val initialMode = SendMode.fromId(intent.getStringExtra(EXTRA_MODE))
         val uris = if (isDemo) emptyList() else intent.sharedUris()
         val text = if (isDemo) null else intent.sharedText()
         if (!isDemo && uris.isEmpty() && text.isNullOrBlank()) {
@@ -96,6 +99,8 @@ class ShareActivity : ComponentActivity() {
                     text = text,
                     previews = previews,
                     isDemo = isDemo,
+                    inApp = inApp,
+                    initialMode = initialMode,
                     demoCount = demoCount,
                     testTarget = testTarget,
                     store = store,
@@ -114,6 +119,8 @@ class ShareActivity : ComponentActivity() {
     companion object {
         const val EXTRA_DEMO = "dev.neroxx08.neardrop.extra.DEMO"
         const val EXTRA_DEMO_COUNT = "dev.neroxx08.neardrop.extra.DEMO_COUNT"
+        const val EXTRA_IN_APP = "dev.neroxx08.neardrop.extra.IN_APP"
+        const val EXTRA_MODE = "dev.neroxx08.neardrop.extra.MODE"
         private const val EXTRA_TEST_HOST = "dev.neroxx08.neardrop.extra.TEST_HOST"
         private const val EXTRA_TEST_PORT = "dev.neroxx08.neardrop.extra.TEST_PORT"
         private const val EXTRA_TEST_TOKEN = "dev.neroxx08.neardrop.extra.TEST_TOKEN"

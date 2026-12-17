@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.1",
+            summary = "A redesigned share screen and settings page, with a liquid search bar, more personalization options and a haptic strength setting.",
+            changes = listOf(
+                "In-app send: the Share button opens a black screen with the star animation. In Tap-to-share, a small hint at the bottom says Simply bring the 2 devices close together.",
+                "Sharing from other apps: the screen dims over the app instead of turning black, Ready to send sits at the bottom, and a liquid tab bar switches between Tap-to-share and Local.",
+                "In Local mode, a liquid Choose device button fades in above the tab bar and scans Wi-Fi for NearDrop phones and paired PCs.",
+                "Settings has a new layout with grouped, compact rows and a liquid search bar to find any setting fast.",
+                "Personalization now groups accent color, light or dark mode, background, liquid glass, glass style, send animation and haptic strength in one place.",
+                "New Haptic strength slider: make vibrations light or strong, on the Settings page and in the Personalization sheet.",
+                "Fixes: no more duplicate empty message in Choose device, better settings search results, and the right device name shows during a Local send.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.5.10",
             summary = "A cleaner Local send screen with photo previews, a Choose device menu, and smoother send animations.",
             changes = listOf(

@@ -20,6 +20,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +88,8 @@ import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.nfc.NfcPhoneReader
 import dev.neroxx08.neardrop.transfer.TransferService
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.formatBytes
 import dev.neroxx08.neardrop.ui.theme.Danger
@@ -124,6 +132,8 @@ fun ShareScreen(
     text: String?,
     previews: List<ImageBitmap?>,
     isDemo: Boolean,
+    inApp: Boolean = false,
+    initialMode: SendMode = SendMode.TapToShare,
     demoCount: Int = 1,
     testTarget: NfcPhone? = null,
     store: DeviceStore,
@@ -145,6 +155,8 @@ fun ShareScreen(
     var nfcMessage by remember { mutableStateOf<String?>(null) }
     var showPicker by remember { mutableStateOf(false) }
     var showPair by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(initialMode) }
+    var showLocalDevices by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(SendPhase.Idle) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var metas by remember { mutableStateOf<List<SharedFileMeta>>(emptyList()) }
@@ -263,15 +275,16 @@ fun ShareScreen(
         showPair = false
     }
 
-    fun startSend(flightDistance: Float, phone: NfcPhone? = null) {
-        val target = phone?.toDevice() ?: destination
-        if (phone == null && (target == null || !target.isPaired)) {
+    fun startSend(flightDistance: Float, phone: NfcPhone? = null, localDevice: Device? = null) {
+        val target = localDevice ?: phone?.toDevice() ?: destination
+        if (phone == null && localDevice == null && (target == null || !target.isPaired)) {
             haptics.click()
             showPicker = true
             return
         }
         if (target == null) return
         if (phase != SendPhase.Idle) return
+        if (localDevice != null) destination = localDevice
         // Where the card sits when the flight starts: the drag offset for a
         // swipe, 0 for an automatic NFC send, so the cards never jump.
         flightOrigin = stageOffset.value
@@ -326,7 +339,7 @@ fun ShareScreen(
 
     val shareNight = ShareNight
     val backdrop = rememberLayerBackdrop {
-        drawRect(shareNight)
+        drawRect(if (inApp) Color.Black else shareNight)
         drawContent()
     }
 
@@ -367,7 +380,8 @@ fun ShareScreen(
             animationSpec = tween(durationMillis = 220),
             label = "nfc-glow",
         )
-        val showNfcHint = readerAvailable && !textMode && !isDemo && phase == SendPhase.Idle
+        val showNfcHint = readerAvailable && !textMode && !isDemo && phase == SendPhase.Idle &&
+            mode == SendMode.TapToShare && !inApp
 
         LaunchedEffect(pendingStart) {
             val phone = pendingStart ?: return@LaunchedEffect
@@ -385,16 +399,25 @@ fun ShareScreen(
                     .fillMaxSize()
                     .layerBackdrop(backdrop),
             ) {
-                // Dimmed base, not opaque: the app under Share NearDrop stays visible.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            ShareNight.copy(alpha = if (AppSettings.isDark) 0.76f else 0.94f),
-                        ),
-                )
+                if (inApp) {
+                    // In-app send: a solid black screen with the star animation.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black),
+                    )
+                } else {
+                    // Share from other apps: dimmed base, not opaque, so the app underneath stays visible.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                ShareNight.copy(alpha = if (AppSettings.isDark) 0.76f else 0.94f),
+                            ),
+                    )
+                }
                 TopSuctionLight(
-                    intensity = (suctionForce + nfcGlow).coerceAtMost(1.3f),
+                    intensity = ((if (inApp) 0.82f else 0.55f) + suctionForce + nfcGlow).coerceAtMost(1.35f),
                     extraFlash = { nfcFlash.value },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -404,8 +427,8 @@ fun ShareScreen(
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
-                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id, nfcPhone?.name) {
-                            if (phase != SendPhase.Idle) return@pointerInput
+                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id, nfcPhone?.name, inApp) {
+                            if (phase != SendPhase.Idle || inApp) return@pointerInput
                             var armed = false
                             var pulseIndex = 0
                             val pulses = floatArrayOf(0.20f, 0.42f, 0.64f, 0.85f)
@@ -461,16 +484,18 @@ fun ShareScreen(
                         .padding(top = topGap),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    PromptText(
-                        phase = phase,
-                        destination = activeDestination,
-                        errorMessage = errorMessage,
-                        screenWidth = screenWidth,
-                        textMode = textMode,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    )
+                    if (errorMessage != null || phase != SendPhase.Idle) {
+                        PromptText(
+                            phase = phase,
+                            destination = activeDestination,
+                            errorMessage = errorMessage,
+                            screenWidth = screenWidth,
+                            textMode = textMode,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -493,7 +518,7 @@ fun ShareScreen(
                             phase = phase,
                         )
                     }
-                    Spacer(Modifier.height(54.dp))
+                    Spacer(Modifier.height(if (inApp) 54.dp else 150.dp))
                     Spacer(Modifier.height(bottomGap))
                 }
             }
@@ -505,36 +530,154 @@ fun ShareScreen(
                     .navigationBarsPadding()
                     .padding(bottom = bottomGap)
                     .padding(horizontal = 18.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = buttonAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showNfcHint) {
-                    NfcTapHint(
-                        burst = { nfcBurst.value },
-                        enabled = nfcReader?.isEnabled == true,
-                        message = nfcMessage,
-                        backdrop = backdrop,
-                        modifier = Modifier.padding(bottom = 10.dp),
+                if (inApp) {
+                    // In-app tap-to-share: just one small hint at the bottom on the black screen.
+                    Text(
+                        text = if (!isDemo && !textMode && !readerAvailable) {
+                            "NFC is off or not available on this phone. Turn it on or use Local."
+                        } else {
+                            "Simply bring the 2 devices close together"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp,
+                        ),
+                        color = WarmWhite.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 26.dp, start = 12.dp, end = 12.dp),
                     )
-                }
-                Box(
-                    modifier = Modifier.height(54.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (buttonAlpha > 0.01f) {
-                        ChangeDeviceButton(
-                            onClick = {
-                                if (phase == SendPhase.Idle) {
-                                    haptics.click()
-                                    showPicker = true
-                                }
-                            },
+                } else {
+                    if (showNfcHint) {
+                        NfcTapHint(
+                            burst = { nfcBurst.value },
+                            enabled = nfcReader?.isEnabled == true,
+                            message = nfcMessage,
                             backdrop = backdrop,
-                            modifier = Modifier.graphicsLayer { alpha = buttonAlpha },
+                            modifier = Modifier.padding(bottom = 10.dp),
                         )
+                    }
+                    val nfcMessageShown = nfcMessage != null
+                    if (!nfcMessageShown && mode == SendMode.TapToShare && !readerAvailable && !textMode && !isDemo) {
+                        Text(
+                            text = "NFC is not available on this phone. Switch to Local.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HaloGold.copy(alpha = 0.9f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 8.dp, start = 12.dp, end = 12.dp),
+                        )
+                    }
+                    if (!nfcMessageShown) {
+                        Text(
+                            text = "Ready to send",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = WarmWhite.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                    // Local mode: a liquid Choose device button fades in quickly above the tabs.
+                    AnimatedVisibility(
+                        visible = mode == SendMode.Local,
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.94f, animationSpec = tween(190, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
+                        exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            LiquidButton(
+                                onClick = {
+                                    haptics.click()
+                                    showLocalDevices = true
+                                },
+                                backdrop = backdrop,
+                                tint = AppSettings.theme.buttonTint,
+                                height = 52.dp,
+                                modifier = Modifier
+                                    .widthIn(max = 320.dp)
+                                    .fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Choose device",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+                    LiquidBottomTabs(
+                        selectedTabIndex = { mode.ordinal },
+                        onTabSelected = { index ->
+                            val next = SendMode.entries.getOrNull(index)
+                            haptics.select()
+                            if (next != null && next != mode) mode = next
+                        },
+                        backdrop = backdrop,
+                        tabsCount = SendMode.entries.size,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SendMode.entries.forEach { entry ->
+                            LiquidBottomTab(
+                                onClick = {
+                                    if (entry != mode) {
+                                        haptics.select()
+                                        mode = entry
+                                    }
+                                },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    when (entry) {
+                                        SendMode.TapToShare -> NfcLogoGlyph(
+                                            color = Starlight,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        SendMode.Local -> WifiGlyph(
+                                            color = Starlight,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Starlight,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        if (showLocalDevices) {
+            LocalDeviceSheet(
+                backdrop = backdrop,
+                pcs = devices.toList(),
+                haptics = haptics,
+                onDismiss = { showLocalDevices = false },
+                onPick = { choice ->
+                    showLocalDevices = false
+                    when (choice) {
+                        is LocalChoice.Pc -> startSend(flightPx, localDevice = choice.device)
+                        is LocalChoice.Android -> {
+                            val device = choice.phone.toAndroidDevice()
+                            if (device != null) startSend(flightPx, localDevice = device)
+                        }
+                    }
+                },
+            )
         }
 
         if (showPicker) {

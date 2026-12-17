@@ -82,9 +82,14 @@ fun AppearanceSettingsSheet(
     backdrop: Backdrop,
     onDismiss: () -> Unit,
     onOpenGlassSettings: () -> Unit,
+    onPreview: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    var speedValue by remember { mutableFloatStateOf(AppSettings.animSpeed) }
+    var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
+    var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
+    var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
     val themes = AppTheme.entries
     val current = AppSettings.theme
     val themeIndex = themes.indexOf(current).coerceAtLeast(0)
@@ -94,7 +99,7 @@ fun AppearanceSettingsSheet(
     val hasPendingColor = AppSettings.theme != AppSettings.appliedTheme
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
         val dismissSheet = LocalSheetDismiss.current
-        SheetTitle("Appearance", "Accent color, light or dark mode and background.")
+        SheetTitle("Personalization", "Accent color, mode, background, liquid glass and send animation.")
         Spacer(Modifier.height(16.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,6 +283,131 @@ fun AppearanceSettingsSheet(
                     color = Starlight,
                 )
             }
+        }
+
+        Spacer(Modifier.height(26.dp))
+        Text("Send animation", style = MaterialTheme.typography.titleMedium, color = Starlight)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "Tune the top light, the stars and the pull when you send.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = 0.58f),
+        )
+        Spacer(Modifier.height(16.dp))
+        SheetAnimationSlider(
+            title = "Speed",
+            valueText = when {
+                speedValue < 0.34f -> "Slow"
+                speedValue < 0.67f -> "Normal"
+                else -> "Fast"
+            },
+            subtitle = "How fast the photo is pulled into the light.",
+            value = { speedValue },
+            onValueChange = { v ->
+                speedValue = v
+                AppSettings.setAnimSpeed(context, v)
+            },
+            startLabel = "Slow",
+            endLabel = "Fast",
+            backdrop = backdrop,
+        )
+        Spacer(Modifier.height(18.dp))
+        SheetAnimationSlider(
+            title = "Stars",
+            valueText = "${AppSettings.sendStarCount}",
+            subtitle = "How many stars are pulled up across the whole width.",
+            value = { starsValue },
+            onValueChange = { v ->
+                starsValue = v
+                AppSettings.setAnimStars(context, v)
+            },
+            startLabel = "Few",
+            endLabel = "Many",
+            backdrop = backdrop,
+        )
+        Spacer(Modifier.height(18.dp))
+        SheetAnimationSlider(
+            title = "Suction force",
+            valueText = when {
+                suctionValue < 0.34f -> "Gentle"
+                suctionValue < 0.67f -> "Normal"
+                else -> "Strong"
+            },
+            subtitle = "How hard the light pulls the stars and the photo.",
+            value = { suctionValue },
+            onValueChange = { v ->
+                suctionValue = v
+                AppSettings.setAnimSuction(context, v)
+            },
+            startLabel = "Gentle",
+            endLabel = "Strong",
+            backdrop = backdrop,
+        )
+        Spacer(Modifier.height(18.dp))
+        LiquidButton(
+            onClick = {
+                haptics.click()
+                onPreview()
+            },
+            backdrop = backdrop,
+            tint = AppSettings.theme.buttonTint,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Preview",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Opens a sample photo. Swipe up to try the animation with these settings.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = 0.55f),
+        )
+
+        Spacer(Modifier.height(24.dp))
+        Text("Haptics", style = MaterialTheme.typography.titleMedium, color = Starlight)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = if (AppSettings.hapticsSupported) {
+                "Strength of the vibration feedback. Light on the left, strong on the right."
+            } else {
+                "Not available on this phone: its classic vibrator cannot play soft haptics."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = 0.58f),
+        )
+        Spacer(Modifier.height(12.dp))
+        LiquidSlider(
+            value = { hapticStrength },
+            onValueChange = { v ->
+                if (!AppSettings.hapticsSupported) return@LiquidSlider
+                hapticStrength = v
+                AppSettings.setHapticStrength(context, v)
+            },
+            valueRange = 0f..1f,
+            visibilityThreshold = 0.01f,
+            backdrop = backdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Light",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Starlight.copy(alpha = 0.45f),
+            )
+            Text(
+                text = "Strong",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Starlight.copy(alpha = 0.45f),
+            )
         }
 
         SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)

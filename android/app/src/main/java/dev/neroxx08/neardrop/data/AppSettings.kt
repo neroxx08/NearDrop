@@ -59,6 +59,7 @@ object AppSettings {
     private const val KEY_ANIM_SPEED = "anim_speed"
     private const val KEY_ANIM_STARS = "anim_stars"
     private const val KEY_ANIM_SUCTION = "anim_suction"
+    private const val KEY_HAPTIC_STRENGTH = "haptic_strength"
 
     var liquidGlass by mutableStateOf(true)
         private set
@@ -71,6 +72,10 @@ object AppSettings {
 
     /** True when the phone can play soft, precise haptics. */
     var hapticsSupported by mutableStateOf(true)
+        private set
+
+    /** Haptic strength: 0 = light, 1 = strong. Scales vibration amplitudes. */
+    var hapticStrength by mutableStateOf(0.6f)
         private set
 
     /** False until the first-run setup screen has been completed. */
@@ -140,6 +145,7 @@ object AppSettings {
         highRefreshRate = prefs.getBoolean(KEY_120, false)
         haptics = prefs.getBoolean(KEY_HAPTICS, true)
         hapticsSupported = hasPreciseHaptics(context)
+        hapticStrength = prefs.getFloat(KEY_HAPTIC_STRENGTH, 0.6f).coerceIn(0f, 1f)
         // Existing installs that already have data skip the setup screen.
         val hadExistingData = prefs.contains(KEY_THEME) || prefs.contains(KEY_MODE) ||
             prefs.contains(KEY_GLASS) || prefs.contains(KEY_120) || prefs.contains(KEY_HAPTICS) ||
@@ -216,6 +222,13 @@ object AppSettings {
         if (!hapticsSupported) return
         haptics = enabled
         prefs(context).edit().putBoolean(KEY_HAPTICS, enabled).apply()
+    }
+
+    fun setHapticStrength(context: Context, value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == hapticStrength) return
+        hapticStrength = next
+        prefs(context).edit().putFloat(KEY_HAPTIC_STRENGTH, next).apply()
     }
 
     fun setSetupDone(context: Context, done: Boolean) {

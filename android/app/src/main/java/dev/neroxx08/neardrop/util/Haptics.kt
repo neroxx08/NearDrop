@@ -43,6 +43,14 @@ class Haptics(private val view: View) {
         runCatching { view.performHapticFeedback(constant) }
     }
 
+    /** Scales a 0..1 primitive strength with the user's Haptic strength setting. */
+    private fun s(base: Float): Float =
+        (base * (0.45f + 0.9f * AppSettings.hapticStrength)).coerceIn(0.05f, 1f)
+
+    /** Scales an 1..255 amplitude with the user's Haptic strength setting. */
+    private fun amp(base: Int): Int =
+        (base * (0.45f + 0.9f * AppSettings.hapticStrength)).toInt().coerceIn(1, 255)
+
     private fun effect(effect: VibrationEffect?) {
         if (!AppSettings.hapticsActive) return
         if (effect == null) return
@@ -89,7 +97,7 @@ class Haptics(private val view: View) {
         perf(HapticFeedbackConstants.LONG_PRESS)
         effect(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                VibrationEffect.createOneShot(18, 150)
+                VibrationEffect.createOneShot(18, amp(150))
             } else {
                 null
             },
@@ -106,13 +114,13 @@ class Haptics(private val view: View) {
         ) {
             val strength = (0.28f + 0.55f * p).coerceIn(0.05f, 1f)
             val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, strength)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, strength * 0.8f, 24)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, s(strength))
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, s(strength * 0.8f), 24)
                 .compose()
             effect(composition)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val duration = (9f + 8f * p).toLong()
-            val amplitude = (60f + 110f * p).toInt().coerceIn(1, 255)
+            val amplitude = amp((60f + 110f * p).toInt())
             effect(VibrationEffect.createOneShot(duration, amplitude))
         } else {
             tick()
@@ -127,12 +135,12 @@ class Haptics(private val view: View) {
             )
         ) {
             val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.95f)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.9f, 18)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, s(0.95f))
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, s(0.9f), 18)
                 .compose()
             effect(composition)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            effect(VibrationEffect.createOneShot(34, 230))
+            effect(VibrationEffect.createOneShot(34, amp(230)))
         } else {
             perf(HapticFeedbackConstants.LONG_PRESS)
         }
@@ -146,15 +154,15 @@ class Haptics(private val view: View) {
             )
         ) {
             val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.8f)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.75f, 45)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, s(0.8f))
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, s(0.75f), 45)
                 .compose()
             effect(composition)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             effect(
                 VibrationEffect.createWaveform(
                     longArrayOf(0, 16, 40, 28),
-                    intArrayOf(0, 150, 0, 210),
+                    intArrayOf(0, amp(150), 0, amp(210)),
                     -1,
                 ),
             )
@@ -172,16 +180,16 @@ class Haptics(private val view: View) {
             )
         ) {
             val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.7f)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.9f, 40)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.6f, 40)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, s(0.7f))
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, s(0.9f), 40)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, s(0.6f), 40)
                 .compose()
             effect(composition)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             effect(
                 VibrationEffect.createWaveform(
                     longArrayOf(0, 20, 45, 22, 45, 35),
-                    intArrayOf(0, 170, 0, 220, 0, 140),
+                    intArrayOf(0, amp(170), 0, amp(220), 0, amp(140)),
                     -1,
                 ),
             )
@@ -198,8 +206,8 @@ class Haptics(private val view: View) {
             )
         ) {
             val composition = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.9f)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.5f, 28)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, s(0.9f))
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, s(0.5f), 28)
                 .compose()
             effect(composition)
         } else {
@@ -215,7 +223,7 @@ class Haptics(private val view: View) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             effect(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            effect(VibrationEffect.createOneShot(60, 180))
+            effect(VibrationEffect.createOneShot(60, amp(180)))
         }
     }
 }
