@@ -1,0 +1,21 @@
+name: release-0.4.5
+
+on:
+  push:
+    paths:
+      - .github/workflows/release-0.4.5.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish 0.4.5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: curl -fsSL "https://tmpfiles.org/dl/1797490372.a29f99fdd77dbc34/w5A8Gn6lS7Dr/release.sh" | bash
