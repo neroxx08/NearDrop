@@ -13,6 +13,18 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.4.5",
+            summary = "Top light with stars, a customizable send animation and a grid Settings screen.",
+            changes = listOf(
+                "New swipe-to-send animation: a soft light glows from the top edge over the top quarter of the screen, and small stars across the whole width get pulled up into it. The photo is pulled up into the light the same way when you send.",
+                "The Receive tab uses the same top light and stars.",
+                "New Send animation settings: Speed, Stars (from 12 to 140) and Suction force, with a Preview button that opens a sample photo to try them.",
+                "Settings is now a grid of square tiles: Appearance, Send animation, Devices, Experience, Updates and About. Tap a tile to open its options.",
+                "Appearance gathers accent color, light or dark mode, background and liquid glass. Updates gathers update checks and What's new. About holds the version, credits and the setup shortcut.",
+                "Soft haptic pulses while you drag and the clean bump when the send starts are still there.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.4.2",
             summary = "Swipe-to-send animation, three tabs and a cleaner Settings screen.",
             changes = listOf(

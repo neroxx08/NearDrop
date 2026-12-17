@@ -1,5 +1,6 @@
 package dev.neroxx08.neardrop.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import dev.neroxx08.neardrop.ShareActivity
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
@@ -105,6 +107,7 @@ fun AppScreen(
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
     var showGlassSettings by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
+    var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
 
     val filePicker = rememberLauncherForActivityResult(
@@ -145,6 +148,7 @@ fun AppScreen(
 
     LiquidBackdrop { backdrop ->
         Box(modifier = Modifier.fillMaxSize()) {
+            BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
             when (tab) {
                 TAB_SEND -> SendTab(
                     backdrop = backdrop,
@@ -158,9 +162,8 @@ fun AppScreen(
                 TAB_RECEIVE -> ReceiveTab()
                 else -> SettingsTab(
                     backdrop = backdrop,
-                    onOpenSetup = { showSetup = true },
-                    onOpenWhatsNew = { showWhatsNew = true },
-                    onOpenGlassSettings = { showGlassSettings = true },
+                    openPanel = settingsPanel,
+                    onOpenPanel = { settingsPanel = it },
                     onOpenDevices = { showDevices = true },
                 )
             }
@@ -257,6 +260,47 @@ fun AppScreen(
                         },
                         onPair = { showPair = true },
                         onBack = { showDevices = false },
+                    )
+                }
+            }
+
+            // Settings tile sheets sit above the tab bar, like the other app sheets.
+            settingsPanel?.let { panel ->
+                when (panel) {
+                    SettingsPanel.Appearance -> AppearanceSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                        onOpenGlassSettings = { showGlassSettings = true },
+                    )
+                    SettingsPanel.Animation -> AnimationSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                        onPreview = {
+                            context.startActivity(
+                                Intent(context, ShareActivity::class.java)
+                                    .putExtra(ShareActivity.EXTRA_DEMO, true),
+                            )
+                        },
+                    )
+                    SettingsPanel.Experience -> ExperienceSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                    )
+                    SettingsPanel.Updates -> UpdatesSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                        onOpenWhatsNew = {
+                            settingsPanel = null
+                            showWhatsNew = true
+                        },
+                    )
+                    SettingsPanel.About -> AboutSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                        onOpenSetup = {
+                            settingsPanel = null
+                            showSetup = true
+                        },
                     )
                 }
             }
@@ -431,9 +475,8 @@ private fun TabGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun ReceiveTab() {
     Box(modifier = Modifier.fillMaxSize()) {
-        HaloBackground(
-            intensity = 0.3f,
-            burst = 0f,
+        TopSuctionLight(
+            intensity = 0.6f,
             modifier = Modifier.fillMaxSize(),
         )
         Column(

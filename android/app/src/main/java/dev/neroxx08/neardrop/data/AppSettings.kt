@@ -11,6 +11,7 @@ import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.util.Changelog
 import dev.neroxx08.neardrop.util.LauncherIcon
 import dev.neroxx08.neardrop.util.hasPreciseHaptics
+import kotlin.math.roundToInt
 
 /** Dark / light mode: fixed dark, fixed light, or follow the phone. */
 enum class ThemeMode(val id: String, val label: String) {
@@ -55,6 +56,9 @@ object AppSettings {
     private const val KEY_LAST_SEEN = "last_seen_version"
     private const val KEY_GLASS_TINT = "glass_tint"
     private const val KEY_GLASS_TINT_STRENGTH = "glass_tint_strength"
+    private const val KEY_ANIM_SPEED = "anim_speed"
+    private const val KEY_ANIM_STARS = "anim_stars"
+    private const val KEY_ANIM_SUCTION = "anim_suction"
 
     var liquidGlass by mutableStateOf(true)
         private set
@@ -99,6 +103,26 @@ object AppSettings {
     var glassTintStrength by mutableStateOf(0.5f)
         private set
 
+    /** Send animation tuning: speed 0..1, star amount 0..1, suction force 0..1. */
+    var animSpeed by mutableStateOf(0.5f)
+        private set
+    var animStars by mutableStateOf(0.35f)
+        private set
+    var animSuction by mutableStateOf(0.5f)
+        private set
+
+    /** Number of stars in the top light, from the star slider (12..140). */
+    val sendStarCount: Int
+        get() = (12f + animStars.coerceIn(0f, 1f) * 128f).roundToInt()
+
+    /** Flight time of the photo into the light: 900 ms (slow) to 260 ms (fast). */
+    val sendFlightMillis: Int
+        get() = (900f - animSpeed.coerceIn(0f, 1f) * 640f).roundToInt()
+
+    /** Suction curve: 1.5 (gentle) to 3.1 (strong); higher pulls harder at the end. */
+    val sendSuctionExponent: Float
+        get() = 1.5f + animSuction.coerceIn(0f, 1f) * 1.6f
+
     /** Version whose "What's new" screen was already shown. */
     var lastSeenVersion by mutableStateOf<String?>(null)
         private set
@@ -129,6 +153,9 @@ object AppSettings {
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
         glassTintStrength = prefs.getFloat(KEY_GLASS_TINT_STRENGTH, 0.5f).coerceIn(0f, 1f)
+        animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
+        animStars = prefs.getFloat(KEY_ANIM_STARS, 0.35f).coerceIn(0f, 1f)
+        animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
         val systemDark = (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         isDark = when (themeMode) {
@@ -157,6 +184,27 @@ object AppSettings {
         if (next == glassTintStrength) return
         glassTintStrength = next
         prefs(context).edit().putFloat(KEY_GLASS_TINT_STRENGTH, next).apply()
+    }
+
+    fun setAnimSpeed(context: Context, value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == animSpeed) return
+        animSpeed = next
+        prefs(context).edit().putFloat(KEY_ANIM_SPEED, next).apply()
+    }
+
+    fun setAnimStars(context: Context, value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == animStars) return
+        animStars = next
+        prefs(context).edit().putFloat(KEY_ANIM_STARS, next).apply()
+    }
+
+    fun setAnimSuction(context: Context, value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == animSuction) return
+        animSuction = next
+        prefs(context).edit().putFloat(KEY_ANIM_SUCTION, next).apply()
     }
 
     fun setHighRefreshRate(context: Context, enabled: Boolean) {

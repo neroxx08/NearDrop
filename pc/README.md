@@ -156,7 +156,7 @@ The PC side stays ready.
 
 - Liquid Glass interface (AndroidLiquidGlass Backdrop) with AMOLED background.
 - Three tabs: Send, Receive and Settings. Devices and pairing live in Settings.
-- Swipe-to-send animation with a liquid lens ripple and haptics.
+- Top light with stars pulled upward across the whole width (Receive tab and swipe-to-send); the photo is sucked up into the light on send. Settings is a grid of square tiles (Appearance, Send animation, Devices, Experience, Updates, About); the Send animation tile has speed, star count and suction force sliders plus a Preview button.
 - In-app file sharing directly from the Send tab (any file type, progress,
   speed, success screen, recent sends).
 - NearDrop in every share menu, including text shares and the text selection

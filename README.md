@@ -27,7 +27,8 @@ The project has two parts:
 ## Features
 
 - **Send files** from the app or from any share menu: all file types, several files at once, and text shares.
-- **Swipe to send animation**: a wave of light follows your swipe, bends the screen like a liquid lens, and sweeps down with a bright shockwave when you release (full effect on Android 13+).
+- **Top light and stars**: a soft light glows from the top edge over the top quarter of the screen, and small stars across the whole width get pulled up into it, on the Receive tab and on the swipe-to-send screen. When you swipe up to send, the photo is pulled up into the light the same way (with soft haptic pulses while you drag). Speed, star count and suction force can be tuned in Settings → Send animation, with a Preview button that opens a sample photo.
+- **Settings grid**: square tiles for Appearance, Send animation, Devices, Experience, Updates and About; tap a tile to open its options.
 - **Live progress**: percentage, speed, file counter, success screen and send history.
 - **Shared clipboard**: the PC side is ready; the Android Clipboard tab is hidden for now and will come back later.
 - **Pair once** with a 6-digit code. The PC keeps a secret token for each paired phone.
@@ -43,7 +44,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.4.2.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.4.5.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -54,11 +55,11 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 
 1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
 2. Open it and allow installs from this source when Android asks.
-3. To update later, use **Settings → Check for updates** in the app, or install the new APK over the old one. Your data is kept.
+3. To update later, use **Settings → Updates → Check for updates** in the app, or install the new APK over the old one. Your data is kept.
 
 NearDrop has a new package name. SimpleDrop 0.3.3-rev5 and older stay as a separate app: uninstall SimpleDrop after the move, then pair your PC again in NearDrop.
 
-Clipboard is hidden in 0.4.2 and will come back in a later release.
+Clipboard is hidden for now and will come back in a later release.
 
 Optional: enable **NearDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
 

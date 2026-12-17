@@ -27,7 +27,8 @@ Le projet a deux parties :
 ## Fonctionnalités
 
 - **Envoyer des fichiers** depuis l'app ou depuis n'importe quel menu de partage : tous types de fichiers, plusieurs fichiers à la fois, et texte partagé.
-- **Animation swipe-to-send** : une vague de lumière suit ton glissement, tord l'écran comme une lentille liquide, puis descend avec une onde de choc lumineuse au relâchement (effet complet sur Android 13+).
+- **Lumière et étoiles en haut** : une lumière douce brille depuis le bord supérieur sur le quart haut de l'écran, et de petites étoiles réparties sur toute la largeur sont aspirées vers le haut, sur l'onglet Receive et sur l'écran swipe-to-send. Quand tu glisses vers le haut pour envoyer, la photo est aspirée dans la lumière de la même façon (avec des pulsations haptiques douces pendant le glissement). La vitesse, le nombre d'étoiles et la force d'aspiration se règlent dans Settings → Send animation, avec un bouton Preview qui ouvre une photo d'exemple.
+- **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates et About ; chaque case ouvre ses options.
 - **Progression en direct** : pourcentage, vitesse, compteur de fichiers, écran de succès et historique des envois.
 - **Presse-papiers partagé** : le côté PC est prêt ; l'onglet Clipboard Android est masqué pour le moment et reviendra plus tard.
 - **Appairage unique** avec un code à 6 chiffres. Le PC garde un jeton secret pour chaque téléphone appairé.
@@ -43,7 +44,7 @@ Le projet a deux parties :
 
 | Quoi | Fichier | Remarques |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.4.2.apk` | Dernière version Android |
+| **Android 9+** | `NearDrop-android-0.4.5.apk` | Dernière version Android |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, outil en ligne de commande, widget DMS et installateur |
 
 Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
@@ -54,11 +55,11 @@ Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com
 
 1. Télécharge le dernier APK depuis [Releases](https://github.com/neroxx08/NearDrop/releases/latest).
 2. Ouvre-le et autorise l'installation depuis cette source quand Android le demande.
-3. Pour mettre à jour plus tard, utilise **Settings → Check for updates** dans l'app, ou installe le nouvel APK par-dessus l'ancien. Tes données sont conservées.
+3. Pour mettre à jour plus tard, utilise **Settings → Updates → Check for updates** dans l'app, ou installe le nouvel APK par-dessus l'ancien. Tes données sont conservées.
 
 NearDrop a un nouveau nom de paquet. SimpleDrop 0.3.3-rev5 et les versions plus anciennes restent une app à part : désinstalle SimpleDrop après le passage, puis réappaire ton PC dans NearDrop.
 
-Clipboard est masqué dans la 0.4.2 et reviendra dans une prochaine version.
+Clipboard est masqué pour le moment et reviendra dans une prochaine version.
 
 En option : active **NearDrop clipboard sync** dans les réglages d'accessibilité d'Android pour synchroniser le presse-papiers en arrière-plan tant que l'écran est allumé.
 

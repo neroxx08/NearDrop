@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -92,7 +93,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -131,11 +131,6 @@ fun ShareScreen(
     var metas by remember { mutableStateOf<List<SharedFileMeta>>(emptyList()) }
 
     val stageOffset = remember { Animatable(0f) }
-    val burst = remember { Animatable(0f) }
-    val shock = remember { Animatable(0f) }
-    val rippleTime = rememberNameDropRippleTime()
-    val rippleShader = rememberNameDropRippleShader()
-    val rippleTint = if (AppSettings.isDark) Color(0xFFFFF4E2) else HaloGold
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
     val appear by animateFloatAsState(
@@ -189,16 +184,14 @@ fun ShareScreen(
         errorMessage = null
         haptics.proximityBump()
         scope.launch {
-            shock.snapTo(0f)
-            shock.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 920, easing = FastOutSlowInEasing),
-            )
-        }
-        scope.launch {
+            // Sucked up into the top light: starts slow, then accelerates like the stars.
+            val exponent = AppSettings.sendSuctionExponent
             stageOffset.animateTo(
                 targetValue = -flightDistance,
-                animationSpec = tween(durationMillis = 430, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = AppSettings.sendFlightMillis,
+                    easing = Easing { t -> t.pow(exponent) },
+                ),
             )
             phase = SendPhase.Sending
             try {
@@ -212,20 +205,12 @@ fun ShareScreen(
                 }
                 phase = SendPhase.Sent
                 haptics.success()
-                launch {
-                    burst.snapTo(0f)
-                    burst.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-                    )
-                }
                 delay(1500)
                 onFinished()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (t: Throwable) {
                 stageOffset.snapTo(0f)
-                shock.snapTo(0f)
                 errorMessage = t.message?.takeIf { it.isNotBlank() } ?: if (textMode) {
                     "Could not send the text. Swipe up to try again."
                 } else {
@@ -248,46 +233,21 @@ fun ShareScreen(
         val screenHeight = maxHeight
         val thresholdPx = with(density) { screenHeight.toPx() * 0.14f }
             .coerceAtLeast(with(density) { 96.dp.toPx() })
-        val flightPx = with(density) { screenHeight.toPx() * 0.32f }
+        val flightPx = with(density) { screenHeight.toPx() * 0.58f }
         val dragProgress = if (phase == SendPhase.Idle) {
             (-stageOffset.value / thresholdPx).coerceIn(0f, 1f)
         } else {
             0f
         }
-        val haloIntensity by animateFloatAsState(
+        val suctionForce by animateFloatAsState(
             targetValue = when (phase) {
-                SendPhase.Idle -> dragProgress
+                SendPhase.Idle -> 0.42f + 0.58f * dragProgress
                 SendPhase.Flying -> 1f
-                SendPhase.Sending -> 0.72f
-                SendPhase.Sent -> 1.25f
+                SendPhase.Sending -> 0.78f
+                SendPhase.Sent -> 1f
             },
-            animationSpec = tween(durationMillis = 240),
-            label = "halo-intensity",
-        )
-        val ripplePull = animateFloatAsState(
-            targetValue = when (phase) {
-                SendPhase.Idle -> dragProgress
-                SendPhase.Flying, SendPhase.Sending, SendPhase.Sent -> 1f
-            },
-            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-            label = "ripple-pull",
-        )
-        val rippleGlow = animateFloatAsState(
-            targetValue = when (phase) {
-                SendPhase.Idle -> dragProgress.pow(0.65f)
-                SendPhase.Flying -> 1.3f
-                SendPhase.Sending -> 0.62f
-                SendPhase.Sent -> 0f
-            },
-            animationSpec = tween(
-                durationMillis = when (phase) {
-                    SendPhase.Idle -> 90
-                    SendPhase.Flying -> 120
-                    else -> 420
-                },
-                easing = FastOutSlowInEasing,
-            ),
-            label = "ripple-glow",
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            label = "suction-force",
         )
         val photoCount = if (isDemo) 1 else maxOf(uris.size, 1)
         val topGap = (screenHeight * 0.055f).coerceIn(12.dp, 44.dp)
@@ -307,38 +267,18 @@ fun ShareScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val glowNow = rippleGlow.value
-                        val shockNow = shock.value
-                        val shader = rippleShader
-                        if (shader != null && (glowNow > 0.002f || shockNow > 0.002f)) {
-                            val t = rippleTime.value
-                            val pullNow = ripplePull.value
-                            shader.update(
-                                width = size.width,
-                                height = size.height,
-                                time = t,
-                                pull = pullNow,
-                                shock = shockNow,
-                                glow = glowNow,
-                                tint = rippleTint,
-                            )
-                            renderEffect = shader.effect
-                            // Faint physical tremble while the swipe is held.
-                            val hold = (pullNow * 0.8f).coerceIn(0f, 0.8f) * (1f - shockNow)
-                            translationX = sin(t * 173f) * 1.2.dp.toPx() * hold
-                            translationY = cos(t * 149f) * 1.2.dp.toPx() * hold
-                        } else {
-                            renderEffect = null
-                            translationX = 0f
-                            translationY = 0f
-                        }
-                    }
                     .layerBackdrop(backdrop),
             ) {
-                HaloBackground(
-                    intensity = haloIntensity,
-                    burst = burst.value,
+                // Dimmed base, not opaque: the app under Share NearDrop stays visible.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            ShareNight.copy(alpha = if (AppSettings.isDark) 0.76f else 0.94f),
+                        ),
+                )
+                TopSuctionLight(
+                    intensity = suctionForce,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -439,15 +379,6 @@ fun ShareScreen(
                     Spacer(Modifier.height(bottomGap))
                 }
             }
-            NameDropRippleOverlay(
-                time = rippleTime,
-                pull = ripplePull,
-                shock = shock.asState(),
-                glow = rippleGlow,
-                burst = burst.asState(),
-                shaderActive = rippleShader != null,
-                modifier = Modifier.fillMaxSize(),
-            )
             // The glass button samples the layer behind it, so it must stay
             // outside that layer to avoid a render loop.
             Box(
@@ -653,17 +584,23 @@ private fun PhotoStage(
     val up = -offsetY
     val dragFraction = (up / thresholdPx).coerceIn(0f, 1.3f)
     val flight = ((up - thresholdPx) / (flightPx - thresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    // The card shrinks and fades as it gets closer to the light, like the stars.
+    val sucked = flight.pow(1.25f)
     val photoScale = when (phase) {
         SendPhase.Idle -> 1f - dragFraction.coerceAtMost(1f) * 0.06f
-        SendPhase.Flying -> 0.94f - 0.76f * flight
-        else -> 0.18f
+        SendPhase.Flying -> (1f - dragFraction.coerceAtMost(1f) * 0.06f) * (1f - 0.93f * sucked)
+        else -> 0.05f
     }
     val photoAlpha = when (phase) {
         SendPhase.Idle -> 1f
-        SendPhase.Flying -> 1f - 0.95f * flight
+        SendPhase.Flying -> 1f - smoothRamp(flight, 0.45f, 0.96f)
         else -> 0f
     }
-    val photoRotation = if (phase == SendPhase.Idle) -1.8f * dragFraction else 0f
+    val photoRotation = if (phase == SendPhase.Idle) {
+        -1.8f * dragFraction
+    } else {
+        -1.8f * (1f - flight).coerceIn(0f, 1f)
+    }
     val dark = AppSettings.isDark
     val cardColor = if (dark) Color(0xFF050505) else Color.White
     val backCardFar = if (dark) Color(0xFF0C0C0C) else Color(0xFFE2E2E8)
@@ -895,6 +832,11 @@ private fun PhotoStage(
             }
         }
     }
+}
+
+private fun smoothRamp(x: Float, edge0: Float, edge1: Float): Float {
+    val v = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return v * v * (3f - 2f * v)
 }
 
 private fun readMeta(context: Context, uri: Uri): SharedFileMeta {
