@@ -17,12 +17,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
@@ -57,9 +56,11 @@ import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.ui.glass.catalog.DampedDragAnimation
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.ui.theme.hexColor
 import dev.neroxx08.neardrop.ui.theme.hsvColor
 import dev.neroxx08.neardrop.util.Haptics
 import kotlinx.coroutines.flow.collectLatest
@@ -67,20 +68,24 @@ import kotlin.math.abs
 
 /**
  * Accent color selector shared by Settings and Setup: a liquid glass spectrum
- * panel with a round glass lens that slides over it. Any hue can be picked and
- * the color applies right away; [onHueChange] receives `save = true` once at
- * the end of a drag or on a tap so the choice is written to disk.
+ * panel with a round glass lens that slides over it. Dragging only previews the
+ * color in the small swatch and hex code; [onApply] is called once when the
+ * user taps Apply, so the app never recolors itself on every drag frame.
  */
 @Composable
 fun AccentColorPicker(
     hue: Float,
-    onHueChange: (hue: Float, save: Boolean) -> Unit,
+    onApply: (Float) -> Unit,
     backdrop: Backdrop,
     haptics: Haptics,
     subtitle: String,
     modifier: Modifier = Modifier,
 ) {
-    val selected = AppTheme.fromHue(hue)
+    val appliedHue = AppTheme.normalizeHue(hue)
+    val draftHue = remember { mutableFloatStateOf(appliedHue) }
+    // Follow the applied color when it changes outside this picker.
+    LaunchedEffect(hue) { draftHue.floatValue = AppTheme.normalizeHue(hue) }
+    val appliedTint = remember(appliedHue) { hsvColor(appliedHue, 0.72f, 0.95f) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -101,33 +106,78 @@ fun AccentColorPicker(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .drawBehind {
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    listOf(selected.tabAccent, selected.buttonTint),
-                                ),
-                            )
-                        },
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = selected.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = HaloGold,
-                )
-            }
+            AccentPreview(draftHue)
         }
         Spacer(Modifier.height(12.dp))
         LiquidColorSlider(
-            hue = hue,
-            onHueChange = onHueChange,
+            initialHue = appliedHue,
+            hueState = draftHue,
+            onHueChange = { picked -> draftHue.floatValue = AppTheme.normalizeHue(picked) },
             backdrop = backdrop,
             haptics = haptics,
+        )
+        Spacer(Modifier.height(12.dp))
+        ApplyColorButton(
+            tint = appliedTint,
+            backdrop = backdrop,
+            onClick = {
+                val picked = AppTheme.normalizeHue(draftHue.floatValue)
+                if (abs(picked - appliedHue) <= 0.01f) {
+                    haptics.tick()
+                } else {
+                    haptics.select()
+                    onApply(picked)
+                }
+            },
+        )
+    }
+}
+
+/** Swatch and hex code of the color under the lens. Reads only its own state. */
+@Composable
+private fun AccentPreview(hueState: State<Float>) {
+    val hue = AppTheme.normalizeHue(hueState.value)
+    val color = hsvColor(hue, 0.72f, 0.95f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            listOf(color, hsvColor(hue, 0.86f, 0.80f)),
+                        ),
+                    )
+                },
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = hexColor(color),
+            style = MaterialTheme.typography.labelMedium,
+            color = HaloGold,
+        )
+    }
+}
+
+/** Applies the previewed color to the whole app. */
+@Composable
+private fun ApplyColorButton(
+    tint: Color,
+    backdrop: Backdrop,
+    onClick: () -> Unit,
+) {
+    LiquidButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        tint = tint,
+        height = 44.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = "Apply",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
         )
     }
 }
@@ -135,12 +185,13 @@ fun AccentColorPicker(
 /**
  * Full-spectrum color panel drawn as a capsule gradient, with a round liquid
  * glass lens that magnifies the color under it. The panel is as thin as the
- * lens. Drag the lens or tap the spectrum to pick any hue right away.
+ * lens. Drag the lens or tap the spectrum to preview any hue right away.
  */
 @Composable
 private fun LiquidColorSlider(
-    hue: Float,
-    onHueChange: (hue: Float, save: Boolean) -> Unit,
+    initialHue: Float,
+    hueState: State<Float>,
+    onHueChange: (Float) -> Unit,
     backdrop: Backdrop,
     haptics: Haptics,
     modifier: Modifier = Modifier,
@@ -150,53 +201,42 @@ private fun LiquidColorSlider(
     val panelBackdrop = rememberLayerBackdrop()
     val animationScope = rememberCoroutineScope()
     val latestOnHueChange by rememberUpdatedState(onHueChange)
-    val latestHue by rememberUpdatedState(hue)
     val latestHaptics by rememberUpdatedState(haptics)
-
-    var currentHue by remember { mutableFloatStateOf(AppTheme.normalizeHue(hue)) }
-    var tickStep by remember { mutableFloatStateOf(currentHue / 30f) }
-    var travelPx by remember { mutableFloatStateOf(1f) }
-    var lensRadiusPx by remember { mutableFloatStateOf(1f) }
+    val latestHueState by rememberUpdatedState(hueState)
+    // Panel travel and lens radius in px, refreshed on each measure pass.
+    val metrics = remember { floatArrayOf(1f, 1f) }
+    val tickStep = remember { intArrayOf((AppTheme.normalizeHue(initialHue) / 30f).toInt()) }
 
     val damped = remember(animationScope) {
         DampedDragAnimation(
             animationScope = animationScope,
-            initialValue = AppTheme.normalizeHue(hue),
+            initialValue = AppTheme.normalizeHue(initialHue),
             valueRange = 0f..360f,
             visibilityThreshold = 0.01f,
             initialScale = 1f,
             pressedScale = 1.12f,
             onDragStarted = {},
-            onDragStopped = {
-                val finalHue = AppTheme.normalizeHue(targetValue)
-                currentHue = finalHue
-                latestHaptics.select()
-                latestOnHueChange(finalHue, true)
-            },
+            onDragStopped = { latestHaptics.select() },
             onDrag = { _, dragAmount ->
-                val travel = travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
+                val travel = metrics[0].fastCoerceIn(1f, Float.MAX_VALUE)
                 val direction = if (isLtr) 1f else -1f
                 val next = (targetValue + dragAmount.x / travel * 360f * direction)
                     .fastCoerceIn(0f, 360f)
                 updateValue(next)
-                currentHue = next
-                latestOnHueChange(next, false)
+                latestOnHueChange(next)
                 val step = (next / 30f).toInt()
-                if (step != tickStep.toInt()) {
-                    tickStep = step.toFloat()
+                if (step != tickStep[0]) {
+                    tickStep[0] = step
                     latestHaptics.tick()
-
                 }
             },
         )
     }
     LaunchedEffect(damped) {
-        snapshotFlow { latestHue }
-            .collectLatest { rawHue ->
-                val target = AppTheme.normalizeHue(rawHue).fastCoerceIn(0f, 360f)
-                if (abs(target - currentHue) > 0.05f) {
-                    currentHue = target
-                    tickStep = target / 30f
+        snapshotFlow { AppTheme.normalizeHue(latestHueState.value).fastCoerceIn(0f, 360f) }
+            .collectLatest { target ->
+                tickStep[0] = (target / 30f).toInt()
+                if (abs(target - damped.targetValue) > 0.05f) {
                     damped.animateToValue(target)
                 }
             }
@@ -210,12 +250,45 @@ private fun LiquidColorSlider(
     ) {
         val density = LocalDensity.current
         val lensRadius = with(density) { 24.dp.toPx() }
+        val panelHeight = with(density) { 48.dp.toPx() }
         val travel = (constraints.maxWidth - 2f * lensRadius).coerceAtLeast(1f)
-        if (lensRadiusPx != lensRadius) lensRadiusPx = lensRadius
-        if (travelPx != travel) travelPx = travel
+        metrics[0] = travel
+        metrics[1] = lensRadius
 
-        // Spectrum panel: the panel is as tall as the lens, and the hue stops
-        // line up with where the lens center sits for that hue.
+        // Spectrum gradient: hue stops line up with where the lens center sits
+        // for that hue. Built once per size, not on every draw.
+        val spectrumBrush = remember(constraints.maxWidth, lensRadius, travel) {
+            val w = constraints.maxWidth.toFloat()
+            val stops = (0..36).map { i ->
+                val deg = i * 10f
+                val x = lensRadius + travel * (deg / 360f)
+                (x / w).coerceIn(0f, 1f) to hsvColor(deg, 0.72f, 0.95f)
+            }
+            val first = hsvColor(0f, 0.72f, 0.95f)
+            val colorStops = buildList {
+                if (stops.first().first > 0f) add(0f to first)
+                addAll(stops)
+                if (stops.last().first < 1f) add(1f to first)
+            }.toTypedArray()
+            Brush.horizontalGradient(
+                colorStops = colorStops,
+                startX = 0f,
+                endX = w,
+            )
+        }
+        val sheenBrush = remember(panelHeight) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.22f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.18f),
+                ),
+                startY = 0f,
+                endY = panelHeight,
+            )
+        }
+
+        // Spectrum panel: the panel is as tall as the lens.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -223,45 +296,19 @@ private fun LiquidColorSlider(
                 .layerBackdrop(panelBackdrop)
                 .clip(Capsule())
                 .drawBehind {
-                    val w = size.width
-                    val h = size.height
-                    val r = lensRadiusPx
-                    val t = (w - 2f * r).coerceAtLeast(1f)
-                    val stops = (0..36).map { i ->
-                        val deg = i * 10f
-                        val x = r + t * (deg / 360f)
-                        (x / w).coerceIn(0f, 1f) to hsvColor(deg, 0.72f, 0.95f)
-                    }
-                    val first = hsvColor(0f, 0.72f, 0.95f)
-                    val colorStops = buildList {
-                        if (stops.first().first > 0f) add(0f to first)
-                        addAll(stops)
-                        if (stops.last().first < 1f) add(1f to first)
-                    }.toTypedArray()
+                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colorStops = colorStops,
-                            startX = 0f,
-                            endX = w,
-                        ),
+                        brush = spectrumBrush,
                         topLeft = Offset.Zero,
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(h / 2f, h / 2f),
+                        size = size,
+                        cornerRadius = corner,
                     )
                     // Soft glass sheen over the spectrum.
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.18f),
-                            ),
-                            startY = 0f,
-                            endY = h,
-                        ),
+                        brush = sheenBrush,
                         topLeft = Offset.Zero,
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(h / 2f, h / 2f),
+                        size = size,
+                        cornerRadius = corner,
                     )
                 }
                 .border(
@@ -269,17 +316,17 @@ private fun LiquidColorSlider(
                     color = Color.White.copy(alpha = 0.16f),
                     shape = Capsule(),
                 )
-                .pointerInput(animationScope) {
+                .pointerInput(animationScope, isLtr) {
                     detectTapGestures { position ->
-                        val travelNow = travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
-                        val raw = (position.x - lensRadiusPx) / travelNow
+                        val r = metrics[1].fastCoerceIn(1f, Float.MAX_VALUE)
+                        val t = metrics[0].fastCoerceIn(1f, Float.MAX_VALUE)
+                        val raw = (position.x - r) / t
                         val frac = if (isLtr) raw else 1f - raw
-                        val target = (frac.fastCoerceIn(0f, 1f) * 360f)
-                        currentHue = target
-                        tickStep = target / 30f
+                        val target = frac.fastCoerceIn(0f, 1f) * 360f
+                        tickStep[0] = (target / 30f).toInt()
                         damped.animateToValue(target)
                         latestHaptics.select()
-                        latestOnHueChange(target, true)
+                        latestOnHueChange(target)
                     }
                 },
         )
@@ -289,7 +336,7 @@ private fun LiquidColorSlider(
             modifier = Modifier
                 .graphicsLayer {
                     val progress = (damped.value / 360f).fastCoerceIn(0f, 1f)
-                    translationX = lensRadiusPx + travelPx * progress - size.width / 2f
+                    translationX = metrics[1] + metrics[0] * progress - size.width / 2f
                 }
                 .then(damped.modifier)
                 .then(
@@ -347,7 +394,13 @@ private fun LiquidColorSlider(
                     } else {
                         Modifier
                             .drawBehind {
-                                drawCircle(color = hsvColor(currentHue, 0.72f, 0.95f))
+                                drawCircle(
+                                    color = hsvColor(
+                                        AppTheme.normalizeHue(latestHueState.value),
+                                        0.72f,
+                                        0.95f,
+                                    ),
+                                )
                             }
                             .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
                     },

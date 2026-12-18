@@ -152,12 +152,12 @@ fun SetupScreen(
             ) {
                 AccentColorPicker(
                     hue = AppSettings.theme.hue,
-                    onHueChange = { hue, save ->
-                        AppSettings.setAccentHue(context, hue, save)
+                    onApply = { hue ->
+                        AppSettings.setAccentHue(context, hue)
                     },
                     backdrop = backdrop,
                     haptics = haptics,
-                    subtitle = "Slide the lens across the spectrum. The color applies right away.",
+                    subtitle = "Slide the lens across the spectrum, then tap Apply.",
                 )
             }
 

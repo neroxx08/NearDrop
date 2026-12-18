@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 
 /**
  * Settings, rebuilt from scratch on a black canvas with liquid glass cards.
- * Sections: Appearance (accent color saved for the next app start, liquid
+ * Sections: Appearance (accent color applied with the Apply button, liquid
  * glass), Send animation, Motion (haptics and 120 Hz), Device (devices and
  * permissions) and App (updates and about). A liquid search bar filters the
  * page as you type.
@@ -111,10 +112,17 @@ fun SettingsTab(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
-    var speedValue by remember { mutableFloatStateOf(AppSettings.animSpeed) }
-    var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
-    var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
-    var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
+    // Loaded after composition so changing a slider never recomposes the page.
+    var speedValue by remember { mutableFloatStateOf(0f) }
+    var starsValue by remember { mutableFloatStateOf(0f) }
+    var suctionValue by remember { mutableFloatStateOf(0f) }
+    var hapticStrength by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        speedValue = AppSettings.animSpeed
+        starsValue = AppSettings.animStars
+        suctionValue = AppSettings.animSuction
+        hapticStrength = AppSettings.hapticStrength
+    }
     val q = query.trim().lowercase()
 
     // ---- What each block answers to in the search bar ----
@@ -208,12 +216,12 @@ fun SettingsTab(
                     if (showAccent) {
                         AccentColorPicker(
                             hue = AppSettings.theme.hue,
-                            onHueChange = { hue, save ->
-                                AppSettings.setAccentHue(context, hue, save)
+                            onApply = { hue ->
+                                AppSettings.setAccentHue(context, hue)
                             },
                             backdrop = backdrop,
                             haptics = haptics,
-                            subtitle = "Slide the lens across the spectrum. The color applies right away.",
+                            subtitle = "Slide the lens across the spectrum, then tap Apply.",
                         )
                         if (showGlass) SettingsDivider()
                     }
@@ -244,10 +252,12 @@ fun SettingsTab(
                     if (showSpeed) {
                         SettingsSliderBlock(
                             title = "Speed",
-                            valueText = when {
-                                speedValue < 0.34f -> "Slow"
-                                speedValue < 0.67f -> "Normal"
-                                else -> "Fast"
+                            valueText = {
+                                when {
+                                    speedValue < 0.34f -> "Slow"
+                                    speedValue < 0.67f -> "Normal"
+                                    else -> "Fast"
+                                }
                             },
                             subtitle = "How fast the photo is pulled into the light.",
                             value = { speedValue },
@@ -264,7 +274,7 @@ fun SettingsTab(
                     if (showStars) {
                         SettingsSliderBlock(
                             title = "Stars",
-                            valueText = "${AppSettings.sendStarCount}",
+                            valueText = { "${AppSettings.sendStarCount}" },
                             subtitle = "How many stars are pulled up across the whole width.",
                             value = { starsValue },
                             onValueChange = { v ->
@@ -280,10 +290,12 @@ fun SettingsTab(
                     if (showSuction) {
                         SettingsSliderBlock(
                             title = "Suction force",
-                            valueText = when {
-                                suctionValue < 0.34f -> "Gentle"
-                                suctionValue < 0.67f -> "Normal"
-                                else -> "Strong"
+                            valueText = {
+                                when {
+                                    suctionValue < 0.34f -> "Gentle"
+                                    suctionValue < 0.67f -> "Normal"
+                                    else -> "Strong"
+                                }
                             },
                             subtitle = "How hard the light pulls the stars and the photo.",
                             value = { suctionValue },
@@ -367,12 +379,14 @@ fun SettingsTab(
                         val enabled = AppSettings.hapticsSupported && AppSettings.haptics
                         SettingsSliderBlock(
                             title = "Haptic strength",
-                            valueText = when {
-                                !AppSettings.hapticsSupported -> "—"
-                                !AppSettings.haptics -> "Off"
-                                hapticStrength < 0.34f -> "Light"
-                                hapticStrength < 0.67f -> "Medium"
-                                else -> "Strong"
+                            valueText = {
+                                when {
+                                    !AppSettings.hapticsSupported -> "—"
+                                    !AppSettings.haptics -> "Off"
+                                    hapticStrength < 0.34f -> "Light"
+                                    hapticStrength < 0.67f -> "Medium"
+                                    else -> "Strong"
+                                }
                             },
                             subtitle = if (AppSettings.hapticsSupported) {
                                 "Light on the left, strong on the right."
@@ -736,7 +750,7 @@ private fun SettingsOpenRow(
 @Composable
 private fun SettingsSliderBlock(
     title: String,
-    valueText: String,
+    valueText: () -> String,
     subtitle: String,
     value: () -> Float,
     onValueChange: (Float) -> Unit,
@@ -757,11 +771,7 @@ private fun SettingsSliderBlock(
                 color = if (enabled) Starlight else Starlight.copy(alpha = 0.4f),
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) HaloGold else Starlight.copy(alpha = 0.35f),
-            )
+            SettingsSliderValueText(valueText = valueText, enabled = enabled)
         }
         Spacer(Modifier.height(2.dp))
         Text(
@@ -782,30 +792,56 @@ private fun SettingsSliderBlock(
                 .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         )
         Spacer(Modifier.height(8.dp))
-        val nearStart = value() < 0.5f
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = startLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = if (nearStart) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
-            )
-            Text(
-                text = endLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = if (!nearStart) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (!nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
-            )
-        }
+        SettingsSliderRangeLabels(
+            value = value,
+            startLabel = startLabel,
+            endLabel = endLabel,
+            enabled = enabled,
+        )
+    }
+}
+
+/** Reads the slider value in its own scope so drags never recompose the page. */
+@Composable
+private fun SettingsSliderValueText(valueText: () -> String, enabled: Boolean) {
+    Text(
+        text = valueText(),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = if (enabled) HaloGold else Starlight.copy(alpha = 0.35f),
+    )
+}
+
+/** Start and end labels, highlighted on the side nearest to the knob. */
+@Composable
+private fun SettingsSliderRangeLabels(
+    value: () -> Float,
+    startLabel: String,
+    endLabel: String,
+    enabled: Boolean,
+) {
+    val nearStart = value() < 0.5f
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = startLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (nearStart) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
+        )
+        Text(
+            text = endLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (!nearStart) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (!nearStart && enabled) HaloGold else Starlight.copy(alpha = 0.45f),
+        )
     }
 }
 

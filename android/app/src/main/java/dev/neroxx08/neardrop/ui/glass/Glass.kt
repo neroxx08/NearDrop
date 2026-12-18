@@ -70,7 +70,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -198,18 +197,19 @@ fun rememberLiquidTouch(): LiquidTouch {
 }
 
 /**
- * Liquid glass surface, built with the full recipe of AndroidLiquidGlass:
- * vibrancy, blur and a chromatic lens over [backdrop], plus the library's
- * specular highlight, drop shadow and inner shadow. Shapes must be rounded
- * (the lens needs a corner-based shape).
+ * Liquid glass surface, built on the recipe of AndroidLiquidGlass: blur and a
+ * lens over [backdrop], plus the library's specular highlight, drop shadow
+ * and inner shadow. Shapes must be rounded (the lens needs a corner-based
+ * shape). Large surfaces skip vibrancy and chromatic dispersion: they cost a
+ * full extra render pass each, and the glass looks the same on a dark backdrop.
  */
 fun Modifier.liquidGlass(
     backdrop: Backdrop,
     shape: Shape = RoundedCornerShape(28.dp),
     tint: Color = GlassCardTint,
-    blurRadius: Dp = 18.dp,
-    lensHeight: Dp = 12.dp,
-    lensAmount: Dp = 20.dp,
+    blurRadius: Dp = 14.dp,
+    lensHeight: Dp = 10.dp,
+    lensAmount: Dp = 16.dp,
     pressProgress: () -> Float = { 0f },
 ): Modifier = this
     .drawBackdrop(
@@ -217,13 +217,12 @@ fun Modifier.liquidGlass(
         shape = { shape },
         effects = {
             val press = pressProgress().coerceIn(0f, 1f)
-            vibrancy()
             blur((blurRadius + 4.dp * press).toPx())
             lens(
                 refractionHeight = (lensHeight * (1f + 0.45f * press)).toPx(),
                 refractionAmount = (lensAmount * (1f + 0.60f * press)).toPx(),
                 depthEffect = false,
-                chromaticAberration = true,
+                chromaticAberration = false,
             )
         },
         highlight = { Highlight.Default },
@@ -246,9 +245,9 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     shape: CornerBasedShape = RoundedCornerShape(28.dp),
     tint: Color = GlassCardTint,
-    blurRadius: Dp = 18.dp,
-    lensHeight: Dp = 12.dp,
-    lensAmount: Dp = 20.dp,
+    blurRadius: Dp = 14.dp,
+    lensHeight: Dp = 10.dp,
+    lensAmount: Dp = 16.dp,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,

@@ -135,6 +135,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 
 private const val TAB_SEND = 0
@@ -254,14 +255,42 @@ fun AppScreen(
         }
     }
 
-    // Check GitHub once at app open: no toast, Settings shows a red dot when a
-    // newer release exists.
-    LaunchedEffect(Unit) {
+    // Check GitHub at app open and when the beta channel changes: no toast,
+    // Settings shows a red dot when a newer release exists.
+    LaunchedEffect(AppSettings.updateBeta) {
         while (showSetup || showWhatsNew) delay(200)
         delay(600)
-        val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME)
-        if (result is UpdateState.Available) {
-            availableUpdate = result.info
+        val result = AppUpdater.checkForUpdates(
+            BuildConfig.VERSION_NAME,
+            includePrerelease = AppSettings.updateBeta,
+        )
+        availableUpdate = (result as? UpdateState.Available)?.info
+    }
+
+    // Automatic updates: download a found update in the background and keep it
+    // for the next app start.
+    LaunchedEffect(availableUpdate, AppSettings.updateAuto) {
+        val info = availableUpdate ?: return@LaunchedEffect
+        if (!AppSettings.updateAuto) return@LaunchedEffect
+        AppUpdater.prepareInstall(context, info)
+    }
+
+    // A downloaded update installs when the app starts again.
+    LaunchedEffect(Unit) {
+        val path = AppSettings.pendingUpdatePath
+        val version = AppSettings.pendingUpdateVersion
+        val file = path?.let { File(it) }
+        if (file == null || !file.exists() || version.isNullOrBlank() ||
+            !AppUpdater.isNewer(version, BuildConfig.VERSION_NAME)
+        ) {
+            if (path != null || version != null) AppSettings.clearPendingUpdate(context)
+            return@LaunchedEffect
+        }
+        if (!AppSettings.updateAuto) return@LaunchedEffect
+        while (showSetup || showWhatsNew) delay(300)
+        delay(700)
+        if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
+            AppSettings.clearPendingUpdate(context)
         }
     }
 

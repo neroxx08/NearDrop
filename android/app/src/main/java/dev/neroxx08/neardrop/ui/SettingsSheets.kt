@@ -68,6 +68,7 @@ import dev.neroxx08.neardrop.util.findActivity
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
 /** Menus opened from the Settings grid tiles. */
@@ -85,11 +86,36 @@ fun UpdatesSettingsSheet(
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
 
+    // Loaded after composition so toggling a switch never rebuilds the whole sheet.
+    var receiveBeta by remember { mutableStateOf(false) }
+    var updateAuto by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        updateState = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME)
+        receiveBeta = AppSettings.updateBeta
+        updateAuto = AppSettings.updateAuto
+        updateState = AppUpdater.checkForUpdates(
+            BuildConfig.VERSION_NAME,
+            includePrerelease = AppSettings.updateBeta,
+        )
     }
 
     fun startUpdate(info: UpdateInfo) {
+        // An automatic update may already be downloaded and waiting.
+        val pendingPath = AppSettings.pendingUpdatePath
+        if (AppSettings.pendingUpdateVersion == info.version && pendingPath != null) {
+            val pendingFile = File(pendingPath)
+            if (pendingFile.exists()) {
+                if (AppUpdater.installApk(context, pendingFile)) {
+                    AppSettings.clearPendingUpdate(context)
+                    updateState = UpdateState.Ready(pendingFile)
+                } else {
+                    updateState = UpdateState.Ready(
+                        pendingFile,
+                        "Allow installs from NearDrop, then tap Install again.",
+                    )
+                }
+                return
+            }
+        }
         val url = info.apkUrl
         if (url == null) {
             updateState = UpdateState.Error("No APK found in the latest release.")
@@ -106,6 +132,7 @@ fun UpdatesSettingsSheet(
                     }
                 }
                 if (AppUpdater.installApk(context, file)) {
+                    AppSettings.clearPendingUpdate(context)
                     updateState = UpdateState.Ready(file)
                 } else {
                     updateState = UpdateState.Ready(
@@ -124,12 +151,19 @@ fun UpdatesSettingsSheet(
     }
 
     val state = updateState
+    val pendingReady = state is UpdateState.Available &&
+        AppSettings.pendingUpdateVersion == state.info.version &&
+        AppSettings.pendingUpdatePath != null
     val stateText = when (state) {
         UpdateState.Idle -> "Check GitHub for the latest version."
         UpdateState.Checking -> "Checking GitHub releases…"
         is UpdateState.UpToDate -> "You're up to date (V${state.version})."
-        is UpdateState.Available ->
-            "Update available: V${state.info.version}. You have V${BuildConfig.VERSION_NAME}."
+        is UpdateState.Available -> if (pendingReady) {
+            "Update V${state.info.version} is downloaded and will install the next time you open NearDrop."
+        } else {
+            val tag = if (state.info.prerelease) " (beta)" else ""
+            "Update available: V${state.info.version}$tag. You have V${BuildConfig.VERSION_NAME}."
+        }
         is UpdateState.Downloading -> if (state.progress >= 0f) {
             "Downloading the update… ${(state.progress * 100).roundToInt()}%"
         } else {
@@ -204,6 +238,7 @@ fun UpdatesSettingsSheet(
                         onClick = {
                             haptics.click()
                             if (AppUpdater.installApk(context, state.file)) {
+                                AppSettings.clearPendingUpdate(context)
                                 updateState = UpdateState.Ready(state.file)
                             } else {
                                 updateState = UpdateState.Ready(
@@ -241,6 +276,7 @@ fun UpdatesSettingsSheet(
                                 updateState = AppUpdater.checkForUpdates(
                                     BuildConfig.VERSION_NAME,
                                     force = true,
+                                    includePrerelease = AppSettings.updateBeta,
                                 )
                             }
                         },
@@ -264,6 +300,50 @@ fun UpdatesSettingsSheet(
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        SheetToggleRow(
+            title = "Receive Beta Version",
+            subtitle = "May be unstable / crash",
+            selected = receiveBeta,
+            onSelect = { enabled ->
+                if (enabled) haptics.select() else haptics.tick()
+                receiveBeta = enabled
+                AppSettings.setUpdateBeta(context, enabled)
+                updateState = UpdateState.Checking
+                scope.launch {
+                    updateState = AppUpdater.checkForUpdates(
+                        BuildConfig.VERSION_NAME,
+                        force = true,
+                        includePrerelease = enabled,
+                    )
+                }
+            },
+            backdrop = backdrop,
+        )
+        Spacer(Modifier.height(10.dp))
+        SheetToggleRow(
+            title = "Update Automatically",
+            subtitle = "Downloads new versions in the background and installs them at the next app start",
+            selected = updateAuto,
+            onSelect = { enabled ->
+                if (enabled) haptics.select() else haptics.tick()
+                updateAuto = enabled
+                AppSettings.setUpdateAuto(context, enabled)
+                if (enabled) {
+                    scope.launch {
+                        val info = (updateState as? UpdateState.Available)?.info
+                            ?: (AppUpdater.checkForUpdates(
+                                BuildConfig.VERSION_NAME,
+                                includePrerelease = AppSettings.updateBeta,
+                            ) as? UpdateState.Available)?.info?.also {
+                                updateState = UpdateState.Available(it)
+                            }
+                        if (info != null) AppUpdater.prepareInstall(context, info)
+                    }
+                }
+            },
+            backdrop = backdrop,
+        )
         SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }

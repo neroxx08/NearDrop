@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.8.0",
+            summary = "Faster liquid glass, an Apply button for the accent color, beta and automatic updates, and a fixed device list.",
+            changes = listOf(
+                "Accent color: pick any color, then tap Apply to apply it. The preview no longer changes the whole app while you drag.",
+                "Liquid glass is lighter: smoother screens and fewer frame drops in Settings and the sheets.",
+                "Updates: new Receive Beta Version option to also get beta releases (may be unstable or crash).",
+                "Updates: new Update Automatically option. A new release downloads in the background and installs the next time you open NearDrop.",
+                "Fixed: your own phone no longer appears in the Android device list, even on cellular data.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.9",
             summary = "Any accent color, applied instantly, and an app logo that always stays white.",
             changes = listOf(

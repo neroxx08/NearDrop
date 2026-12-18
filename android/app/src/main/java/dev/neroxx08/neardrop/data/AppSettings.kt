@@ -49,6 +49,10 @@ object AppSettings {
     private const val KEY_ANIM_STARS = "anim_stars"
     private const val KEY_ANIM_SUCTION = "anim_suction"
     private const val KEY_HAPTIC_STRENGTH = "haptic_strength"
+    private const val KEY_UPDATE_BETA = "update_beta"
+    private const val KEY_UPDATE_AUTO = "update_auto"
+    private const val KEY_PENDING_PATH = "pending_update_path"
+    private const val KEY_PENDING_VERSION = "pending_update_version"
 
     var liquidGlass by mutableStateOf(true)
         private set
@@ -74,12 +78,9 @@ object AppSettings {
     /** Haptics actually play only when the phone supports them and they are on. */
     val hapticsActive: Boolean get() = hapticsSupported && haptics
 
-    /** Active accent color. Changes apply right away. */
+    /** Applied accent color. It changes only when the user taps Apply in the picker. */
     var theme by mutableStateOf(AppTheme.fromHue(AppTheme.DEFAULT_HUE))
         private set
-
-    /** Hue last written to disk, so drags only save once at the end. */
-    private var persistedHue = Float.NaN
 
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
     var darkBackground by mutableStateOf(0f)
@@ -113,6 +114,20 @@ object AppSettings {
     val sendSuctionExponent: Float
         get() = 1.5f + animSuction.coerceIn(0f, 1f) * 1.6f
 
+    /** True when update checks also accept GitHub pre-releases. */
+    var updateBeta by mutableStateOf(false)
+        private set
+
+    /** True when a found update is downloaded in the background. */
+    var updateAuto by mutableStateOf(false)
+        private set
+
+    /** Downloaded update APK waiting for the next app start. */
+    var pendingUpdatePath by mutableStateOf<String?>(null)
+        private set
+    var pendingUpdateVersion by mutableStateOf<String?>(null)
+        private set
+
     /** Version whose "What's new" screen was already shown. */
     var lastSeenVersion by mutableStateOf<String?>(null)
         private set
@@ -144,7 +159,6 @@ object AppSettings {
             legacyHue(prefs.getString(KEY_THEME, null))
         }
         theme = AppTheme.fromHue(savedHue)
-        persistedHue = if (hasHue) AppTheme.normalizeHue(savedHue) else Float.NaN
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
@@ -152,6 +166,10 @@ object AppSettings {
         animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
         animStars = prefs.getFloat(KEY_ANIM_STARS, 0.35f).coerceIn(0f, 1f)
         animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
+        updateBeta = prefs.getBoolean(KEY_UPDATE_BETA, false)
+        updateAuto = prefs.getBoolean(KEY_UPDATE_AUTO, false)
+        pendingUpdatePath = prefs.getString(KEY_PENDING_PATH, null)
+        pendingUpdateVersion = prefs.getString(KEY_PENDING_VERSION, null)
         isDark = true
         loaded = true
     }
@@ -213,6 +231,38 @@ object AppSettings {
         prefs(context).edit().putFloat(KEY_HAPTIC_STRENGTH, next).apply()
     }
 
+    fun setUpdateBeta(context: Context, enabled: Boolean) {
+        if (enabled == updateBeta) return
+        updateBeta = enabled
+        prefs(context).edit().putBoolean(KEY_UPDATE_BETA, enabled).apply()
+    }
+
+    fun setUpdateAuto(context: Context, enabled: Boolean) {
+        if (enabled == updateAuto) return
+        updateAuto = enabled
+        prefs(context).edit().putBoolean(KEY_UPDATE_AUTO, enabled).apply()
+    }
+
+    /** Remembers a downloaded update so it installs at the next app start. */
+    fun setPendingUpdate(context: Context, path: String, version: String) {
+        pendingUpdatePath = path
+        pendingUpdateVersion = version
+        prefs(context).edit()
+            .putString(KEY_PENDING_PATH, path)
+            .putString(KEY_PENDING_VERSION, version)
+            .apply()
+    }
+
+    fun clearPendingUpdate(context: Context) {
+        if (pendingUpdatePath == null && pendingUpdateVersion == null) return
+        pendingUpdatePath = null
+        pendingUpdateVersion = null
+        prefs(context).edit()
+            .remove(KEY_PENDING_PATH)
+            .remove(KEY_PENDING_VERSION)
+            .apply()
+    }
+
     fun setSetupDone(context: Context, done: Boolean) {
         setupDone = done
         prefs(context).edit().putBoolean(KEY_SETUP, done).apply()
@@ -235,18 +285,14 @@ object AppSettings {
     }
 
     /**
-     * Applies [hue] right away. Saves it to disk only when [persist] is true,
-     * so dragging updates the whole app live and writes once at the end.
+     * Applies [hue] to the whole app and saves it. Called only when the user
+     * taps Apply in the color picker, never while the lens is dragged.
      */
-    fun setAccentHue(context: Context, hue: Float, persist: Boolean = true) {
+    fun setAccentHue(context: Context, hue: Float) {
         val normalized = AppTheme.normalizeHue(hue)
-        if (abs(normalized - theme.hue) > 0.01f) {
-            theme = AppTheme.fromHue(normalized)
-        }
-        if (persist && (persistedHue.isNaN() || abs(normalized - persistedHue) > 0.01f)) {
-            persistedHue = normalized
-            prefs(context).edit().putFloat(KEY_ACCENT_HUE, normalized).apply()
-        }
+        if (abs(normalized - theme.hue) <= 0.01f) return
+        theme = AppTheme.fromHue(normalized)
+        prefs(context).edit().putFloat(KEY_ACCENT_HUE, normalized).apply()
     }
 
     /** Hue used before custom colors existed, from the old named themes. */

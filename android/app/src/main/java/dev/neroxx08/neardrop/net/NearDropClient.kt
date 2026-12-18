@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
@@ -57,6 +58,7 @@ object NearDropClient {
         socket.broadcast = true
         socket.soTimeout = 250
         val message = DISCOVER_MSG.toByteArray(Charsets.UTF_8)
+        val localAddresses = localIpv4Addresses()
         val targets = broadcastAddresses() + listOfNotNull(runCatching { InetAddress.getByName("255.255.255.255") }.getOrNull())
         val deadline = System.currentTimeMillis() + timeoutMs
         var nextSend = 0L
@@ -82,6 +84,8 @@ object NearDropClient {
                         val id = json.optString("id")
                         val name = json.optString("name")
                         val host = packet.address.hostAddress
+                        // Ignore replies from this phone itself (it answers its own broadcast).
+                        if (host != null && host in localAddresses) continue
                         if (id.isNotBlank() && name.isNotBlank() && !host.isNullOrBlank()) {
                             found[id] = DiscoveredPc(
                                 id = id,
@@ -427,8 +431,30 @@ object NearDropClient {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
             for (networkInterface in interfaces) {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
+                val name = networkInterface.name.lowercase()
+                // Only local networks. Skip cellular, VPN and dummy interfaces.
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") ||
+                    name.startsWith("ppp") || name.startsWith("dummy")
+                ) {
+                    continue
+                }
                 for (address in networkInterface.interfaceAddresses) {
                     address.broadcast?.let { result.add(it) }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return result
+    }
+
+    private fun localIpv4Addresses(): Set<String> {
+        val result = mutableSetOf<String>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
+            for (networkInterface in interfaces) {
+                if (!networkInterface.isUp) continue
+                for (address in networkInterface.inetAddresses) {
+                    if (address is Inet4Address) address.hostAddress?.let { result.add(it) }
                 }
             }
         } catch (_: Throwable) {

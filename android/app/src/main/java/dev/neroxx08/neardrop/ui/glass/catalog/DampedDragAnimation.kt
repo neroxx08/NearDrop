@@ -117,6 +117,12 @@ class DampedDragAnimation(
         }
     }
 
+    /** Moves the value without animation, used to set the knob on first show. */
+    fun snapToValue(value: Float) {
+        val targetValue = value.coerceIn(valueRange)
+        animationScope.launch { valueAnimation.snapTo(targetValue) }
+    }
+
     fun animateToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {

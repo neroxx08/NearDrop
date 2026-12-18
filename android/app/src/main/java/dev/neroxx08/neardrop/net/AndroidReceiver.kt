@@ -177,6 +177,9 @@ object AndroidReceiver {
                 socket.receive(packet)
                 val text = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
                 if (text != "NEARDROP_DISCOVER_V1") continue
+                // Never answer this phone's own discovery broadcast.
+                val sender = packet.address?.hostAddress
+                if (sender != null && sender in localIpv4Addresses()) continue
                 if (!tabVisible && !backgroundActive) continue
                 val context = appContext ?: continue
                 val httpPort = port
@@ -515,6 +518,21 @@ object AndroidReceiver {
         String(bytes, Charsets.UTF_8)
     } catch (_: Throwable) {
         value
+    }
+
+    private fun localIpv4Addresses(): Set<String> {
+        val result = mutableSetOf<String>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
+            for (networkInterface in interfaces) {
+                if (!networkInterface.isUp) continue
+                for (address in networkInterface.inetAddresses) {
+                    if (address is Inet4Address) address.hostAddress?.let { result.add(it) }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return result
     }
 
     /** Wi-Fi address of this phone, used by the sending phone after the NFC tap. */

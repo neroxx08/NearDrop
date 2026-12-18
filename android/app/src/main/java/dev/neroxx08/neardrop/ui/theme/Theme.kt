@@ -6,6 +6,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -170,7 +171,8 @@ fun NearDropTheme(content: @Composable () -> Unit) {
             android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
         )
     }
-    val colors = darkColorScheme(
+    val colors = remember(theme) {
+        darkColorScheme(
             primary = theme.accent2,
             onPrimary = Color(0xFF04070F),
             primaryContainer = Color(0xFF101827),
@@ -193,9 +195,10 @@ fun NearDropTheme(content: @Composable () -> Unit) {
             surfaceContainerHighest = Color(0xFF181818),
             surfaceContainerLow = Color(0xFF040404),
             surfaceContainerLowest = Color(0xFF000000),
-        error = Color(0xFFFFB4AB),
-        onError = Color(0xFF690005),
-    )
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+        )
+    }
     MaterialTheme(
         colorScheme = colors,
         typography = NearDropTypography,

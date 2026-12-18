@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -94,21 +95,24 @@ fun LiquidSlider(
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
         var didDrag by remember { mutableStateOf(false) }
-        val dragRaw = remember { mutableFloatStateOf(value()) }
+        val dragRaw = remember { mutableFloatStateOf(valueRange.start) }
         // Signed stretch of the knob: -1 = pulled left, +1 = pulled right.
         val stretch = remember { Animatable(0f) }
         val pullSpring = remember { spring<Float>(dampingRatio = 0.60f, stiffness = 900f) }
         val releaseSpring = remember { spring<Float>(dampingRatio = 0.30f, stiffness = 230f) }
+        val latestValue by rememberUpdatedState(value)
+        // No value() read during composition: drags must not recompose the slider
+        // (that would rebuild its glass effects on every frame).
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
                 animationScope = animationScope,
-                initialValue = value(),
+                initialValue = valueRange.start,
                 valueRange = valueRange,
                 visibilityThreshold = visibilityThreshold,
                 initialScale = 1f,
                 pressedScale = 1.5f,
                 onDragStarted = {
-                    dragRaw.floatValue = value()
+                    dragRaw.floatValue = latestValue()
                     animationScope.launch { stretch.snapTo(0f) }
                 },
                 onDragStopped = {
@@ -135,9 +139,14 @@ fun LiquidSlider(
             )
         }
         LaunchedEffect(dampedDragAnimation) {
-            snapshotFlow { value() }
-                .collectLatest { value ->
-                    if (dampedDragAnimation.targetValue != value) {
+            var first = true
+            snapshotFlow { latestValue() }
+                .collectLatest { raw ->
+                    val value = raw.coerceIn(valueRange)
+                    if (first) {
+                        first = false
+                        dampedDragAnimation.snapToValue(value)
+                    } else if (abs(dampedDragAnimation.targetValue - value) > 0.0005f) {
                         dampedDragAnimation.updateValue(value)
                     }
                 }

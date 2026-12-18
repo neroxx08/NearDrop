@@ -35,6 +35,7 @@ Le projet a deux parties :
 - **Settings en grille** : des cases carrées pour Appearance, Send animation, Devices, Experience, Updates, About et Permissions ; les cases apparaissent l'une après l'autre avec une lueur douce qui respire, chaque panneau d'options glisse à l'ouverture, et un bouton Apply glisse à l'écran quand une nouvelle couleur d'accent attend d'être appliquée. Chaque case ouvre ses options.
 - **Appairage et setup liquides** : l'appairage d'un PC a un radar qui pulse pendant le scan, des cartes PC en verre, un champ d'adresse manuel qui se déplie et six cases de code qui éclatent à la saisie, avec un tremblement en cas de mauvais code. Setup, Devices et Settings partagent les mêmes cases en verre, avec une lumière colorée douce qui dérive derrière chaque écran en mode clair, et un fond noir uni en mode sombre.
 - **Plus d'animations** : les onglets glissent et s'estompent, les panneaux révèlent leur contenu, les étapes d'envoi se croisent en fondu, le badge de succès éclate en anneaux et petites étoiles, et le flow d'envoi monte à l'ouverture.
+- **Options de mise à jour** : dans **Settings → Updates**, active **Receive Beta Version** pour recevoir aussi les versions bêta (peut être instable ou planter), et **Update Automatically** pour télécharger une nouvelle version en arrière-plan et l'installer au prochain démarrage de NearDrop. Le sélecteur de couleur d'accent a un bouton **Apply** : l'aperçu ne change plus toute l'app pendant le glissement.
 - **Toast de mise à jour** : quand une release plus récente est sur GitHub, un petit toast en verre animé descend en haut quand tu ouvres l'app. Il montre la nouvelle version et une fine ligne qui se vide pendant qu'il attend ; tape dessus pour ouvrir Updates.
 - **Page Permissions** : **Settings → Permissions** montre l'état en direct du mode arrière-plan, des notifications, de l'optimisation batterie, du NFC, de l'installation des mises à jour, de la synchro du presse-papiers, du Wi-Fi et des vibrations, avec un raccourci vers le bon écran Android pour ceux qui se règlent. Les états se mettent à jour quand tu reviens.
 - **Mode arrière-plan** : active-le dans **Settings → Permissions** et NearDrop continue de recevoir pendant que l'app est en arrière-plan. Les téléphones du même Wi-Fi voient toujours ce téléphone et peuvent lui envoyer des fichiers. Une notification persistante indique que NearDrop est prêt, et une autre notification arrive quand un fichier est reçu ; un tap ouvre l'onglet Receive. La page Permissions a aussi des raccourcis pour les notifications et l'optimisation batterie.
@@ -53,7 +54,7 @@ Le projet a deux parties :
 
 | Quoi | Fichier | Remarques |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.7.9.apk` | Dernière version Android |
+| **Android 9+** | `NearDrop-android-0.8.0.apk` | Dernière version Android |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, outil en ligne de commande, widget DMS et installateur |
 
 Tous les fichiers et les aperçus sont sur la page [Releases](https://github.com/neroxx08/NearDrop/releases/latest).

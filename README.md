@@ -35,6 +35,7 @@ The project has two parts:
 - **Settings grid**: square tiles for Appearance, Send animation, Devices, Experience, Updates, About and Permissions; the tiles animate in one after another with a soft breathing glow, each option sheet slides in, and a sliding Apply button appears when a new accent color waits to be applied. Tap a tile to open its options.
 - **Liquid pairing and setup**: pairing a PC has a pulsing radar while scanning, glass PC cards, a fold-out manual address field and six code boxes that pop as you type, with a shake on a wrong code. Setup, Devices and Settings share the same glass tiles, with soft colour light drifting behind every screen in light mode, and a flat black background in dark mode.
 - **More motion**: tabs slide and fade, sheets reveal their content, send phases cross-fade, the success badge bursts with rings and tiny stars, and the Send flow slides up when it opens.
+- **Updates options**: in **Settings → Updates**, turn on **Receive Beta Version** to get beta releases (may be unstable or crash), and **Update Automatically** to download a new release in the background and install it the next time you open NearDrop. The accent color picker has an **Apply** button: the preview no longer changes the app while you drag.
 - **Update toast**: when a newer release is on GitHub, a small animated glass toast slides in at the top when you open the app. It shows the new version and a thin line that drains while it waits; tap it to open Updates.
 - **Permissions page**: **Settings → Permissions** shows the live status of background mode, notifications, battery optimization, NFC, install updates, clipboard sync, Wi-Fi and vibration, with a shortcut to the right Android settings screen for the ones you can change. Statuses refresh when you come back.
 - **Background mode**: turn it on in **Settings → Permissions** and NearDrop keeps receiving while the app is in the background. Nearby phones on the same Wi-Fi still see this phone and can send files to it. An ongoing notification shows that NearDrop is ready, and another notification tells you when a file arrives; tap it to open the Receive tab. The Permissions page also has shortcuts for notifications and battery optimization.
@@ -53,7 +54,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.7.9.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.8.0.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.

@@ -1049,7 +1049,9 @@ fun LiquidGlassSheet(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val tint = AppSettings.glassTint
-    var strength by remember { mutableFloatStateOf(AppSettings.glassTintStrength) }
+    // Loaded after composition so drags never recompose the whole sheet.
+    var strength by remember { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(Unit) { strength = AppSettings.glassTintStrength }
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
         val dismissSheet = LocalSheetDismiss.current
         SheetTitle("Liquid glass settings", "Pick the tint of the glass and how strong it is.")
@@ -1136,30 +1138,7 @@ fun LiquidGlassSheet(
                 .padding(horizontal = 8.dp),
         )
         Spacer(Modifier.height(10.dp))
-        val nearClear = strength < 0.5f
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Clear",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = if (nearClear) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
-            )
-            Text(
-                text = "Strong",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = if (!nearClear) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (!nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
-            )
-        }
+        GlassStrengthLabels(value = { strength })
         Spacer(Modifier.height(20.dp))
         LiquidButton(
             onClick = {
@@ -1172,6 +1151,35 @@ fun LiquidGlassSheet(
         ) {
             Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)
         }
+    }
+}
+
+/** Clear / Strong labels that read the slider value in their own scope. */
+@Composable
+private fun GlassStrengthLabels(value: () -> Float) {
+    val nearClear = value() < 0.5f
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "Clear",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (nearClear) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
+        )
+        Text(
+            text = "Strong",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (!nearClear) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (!nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
+        )
     }
 }
 
