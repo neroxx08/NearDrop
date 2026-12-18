@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -98,6 +100,7 @@ import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.ShareNight
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.WarmWhite
+import dev.neroxx08.neardrop.util.ImageLoader
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -145,8 +148,34 @@ fun ShareScreen(
     val haptics = rememberHaptics()
     val density = LocalDensity.current
 
-    val textMode = !isDemo && uris.isEmpty() && !text.isNullOrBlank()
-    val photoCount = if (isDemo) demoCount.coerceAtLeast(1) else maxOf(uris.size, 1)
+    // Files can be added from the in-app share screen when one was forgotten.
+    var extraUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var extraPreviews by remember { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
+    val allUris = remember(uris, extraUris) { uris + extraUris }
+    val allPreviews = remember(uris, previews, extraUris, extraPreviews) {
+        List(minOf(allUris.size, FAN_MAX)) { index ->
+            if (index < uris.size) previews.getOrNull(index) else extraPreviews.getOrNull(index - uris.size)
+        }
+    }
+    LaunchedEffect(extraUris) {
+        if (extraUris.isNotEmpty()) {
+            extraPreviews = withContext(Dispatchers.IO) {
+                extraUris.map { uri -> ImageLoader.loadPreview(context, uri, 900) }
+            }
+        }
+    }
+    val addFilesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { picked ->
+        if (picked.isNotEmpty()) {
+            haptics.select()
+            val existing = allUris.toSet()
+            extraUris = extraUris + picked.filter { it !in existing }
+        }
+    }
+
+    val textMode = !isDemo && allUris.isEmpty() && !text.isNullOrBlank()
+    val photoCount = if (isDemo) demoCount.coerceAtLeast(1) else maxOf(allUris.size, 1)
     val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
     var destination by remember { mutableStateOf(store.destination()) }
     var nfcPhone by remember { mutableStateOf<NfcPhone?>(null) }
@@ -176,10 +205,10 @@ fun ShareScreen(
         label = "appear",
     )
 
-    LaunchedEffect(uris) {
-        if (uris.isNotEmpty()) {
+    LaunchedEffect(allUris) {
+        if (allUris.isNotEmpty()) {
             metas = withContext(Dispatchers.IO) {
-                uris.map { uri -> readMeta(context, uri) }
+                allUris.map { uri -> readMeta(context, uri) }
             }
         }
     }
@@ -315,7 +344,7 @@ fun ShareScreen(
                         NearDropClient.sendClipboard(target, store.phoneId, body)
                     }
                 } else {
-                    transfer.send(uris, target)
+                    transfer.send(allUris, target)
                 }
                 phase = SendPhase.Sent
                 haptics.success()
@@ -507,7 +536,7 @@ fun ShareScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         PhotoStage(
-                            previews = previews,
+                            previews = allPreviews,
                             isDemo = isDemo,
                             metas = metas,
                             text = text,
@@ -538,6 +567,28 @@ fun ShareScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (inApp) {
+                    // Forgot a file? Pick more right here before sending.
+                    if (!isDemo && !textMode && phase == SendPhase.Idle) {
+                        LiquidButton(
+                            onClick = {
+                                haptics.click()
+                                addFilesPicker.launch(arrayOf("*/*"))
+                            },
+                            backdrop = backdrop,
+                            height = 48.dp,
+                            modifier = Modifier
+                                .widthIn(max = 280.dp)
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp),
+                        ) {
+                            Text(
+                                text = "Add other files",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Starlight,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     // In-app tap-to-share: just one small hint at the bottom on the black screen.
                     Text(
                         text = if (!isDemo && !textMode && !readerAvailable) {

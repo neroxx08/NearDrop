@@ -2,6 +2,7 @@ package dev.neroxx08.neardrop.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +25,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +80,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -84,6 +89,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.kyant.backdrop.Backdrop
@@ -114,6 +120,7 @@ import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.formatBytes
 import dev.neroxx08.neardrop.ui.glass.formatRelativeTime
 import dev.neroxx08.neardrop.ui.glass.rememberEnter
+import dev.neroxx08.neardrop.ui.theme.Danger
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Night
 import dev.neroxx08.neardrop.ui.theme.Starlight
@@ -129,6 +136,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
@@ -186,7 +194,6 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var showSetup by remember { mutableStateOf(!AppSettings.setupDone) }
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
-    var showGlassSettings by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
@@ -241,7 +248,6 @@ fun AppScreen(
         if (openReceiveSignal > 0) {
             tab = TAB_RECEIVE
             settingsPanel = null
-            showGlassSettings = false
             showDevices = false
             showPair = false
             renameTarget = null
@@ -250,13 +256,16 @@ fun AppScreen(
         }
     }
 
-    // Check GitHub once at app open; a small toast appears if a newer release exists.
+    // Check GitHub once at app open: a small toast says it is checking, and the
+    // update toast appears if a newer release exists.
     LaunchedEffect(Unit) {
         while (showSetup || showWhatsNew) delay(200)
         delay(600)
+        Toast.makeText(context.applicationContext, "Verifying for updates…", Toast.LENGTH_SHORT).show()
         val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME)
         if (result is UpdateState.Available) {
             pendingUpdate = result.info
+            Toast.makeText(context.applicationContext, "Update Available", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -333,7 +342,7 @@ fun AppScreen(
     }
 
     val overlayOpen = showSetup || showWhatsNew || showDevices || sendFiles != null ||
-        showLocalDevices || settingsPanel != null || showGlassSettings || showPair ||
+        showLocalDevices || settingsPanel != null || showPair ||
         renameTarget != null || deleteTarget != null
 
     LiquidBackdrop { backdrop ->
@@ -389,7 +398,6 @@ fun AppScreen(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
-                        onOpenGlassSettings = { showGlassSettings = true },
                         onPreviewAnimation = {
                             context.startActivity(
                                 Intent(context, ShareActivity::class.java)
@@ -519,13 +527,6 @@ fun AppScreen(
                         onDismiss = { settingsPanel = null },
                     )
                 }
-            }
-
-            if (showGlassSettings) {
-                LiquidGlassSheet(
-                    backdrop = backdrop,
-                    onDismiss = { showGlassSettings = false },
-                )
             }
 
             if (showPair) {
@@ -848,6 +849,8 @@ private fun ReceiveTab(freshId: String? = null) {
                         ReceivedCard(
                             item = item,
                             fresh = item.id == freshId,
+                            onDismiss = { AndroidReceiver.dismiss(item.id) },
+                            onDelete = { AndroidReceiver.deleteFromDevice(context, item.id) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 12.dp),
@@ -860,12 +863,24 @@ private fun ReceiveTab(freshId: String? = null) {
 }
 
 @Composable
-private fun ReceivedCard(item: ReceivedItem, fresh: Boolean, modifier: Modifier = Modifier) {
+private fun ReceivedCard(
+    item: ReceivedItem,
+    fresh: Boolean,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val trayPx = with(density) { 116.dp.toPx() }
+    val offset = remember { Animatable(0f) }
     val enter = remember { Animatable(if (fresh) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (fresh) enter.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 260f))
     }
-    Row(
+    val open = offset.value != 0f
+    Box(
         modifier = modifier
             .graphicsLayer {
                 val p = enter.value.coerceIn(0f, 1f)
@@ -875,63 +890,190 @@ private fun ReceivedCard(item: ReceivedItem, fresh: Boolean, modifier: Modifier 
                 scaleX = s
                 scaleY = s
             }
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                if (AppSettings.isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f),
-            )
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(RoundedCornerShape(22.dp)),
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (AppSettings.isDark) Color(0xFF101216) else Color(0xFFE7E8EC)),
-            contentAlignment = Alignment.Center,
-        ) {
-            val preview = item.preview
-            if (preview != null) {
-                Image(
-                    bitmap = preview,
-                    contentDescription = item.name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Text(
-                    text = item.name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = HaloGold,
-                )
+        // Icon actions behind the card: swipe left or right to reveal them.
+        if (open) {
+            val direction = if (offset.value < 0f) 1f else -1f
+            val reveal = (abs(offset.value) / trayPx).coerceIn(0f, 1f)
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = if (direction > 0f) Arrangement.End else Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.graphicsLayer { alpha = reveal },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SwipeActionButton(
+                        kind = 0,
+                        tint = HaloGold,
+                        onClick = {
+                            haptics.select()
+                            onDismiss()
+                        },
+                    )
+                    SwipeActionButton(
+                        kind = 1,
+                        tint = Danger,
+                        onClick = {
+                            haptics.longPress()
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = listOfNotNull(
-                    formatBytes(item.size),
-                    item.from.takeIf { it.isNotBlank() }?.let { "from $it" },
-                    formatRelativeTime(item.at).takeIf { it.isNotBlank() },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.55f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (item.savedToGallery) {
-                Text(
-                    text = "Saved to Gallery",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = HaloGold.copy(alpha = 0.85f),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offset.value }
+                .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
+                .border(
+                    1.dp,
+                    if (AppSettings.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f),
+                    RoundedCornerShape(22.dp),
                 )
+                .pointerInput(item.id, trayPx) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val next = (offset.value + dragAmount).coerceIn(-trayPx, trayPx)
+                            scope.launch { offset.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            val target = when {
+                                offset.value <= -trayPx * 0.36f -> -trayPx
+                                offset.value >= trayPx * 0.36f -> trayPx
+                                else -> 0f
+                            }
+                            if (target != 0f) haptics.tick()
+                            scope.launch {
+                                offset.animateTo(
+                                    target,
+                                    spring(dampingRatio = 0.78f, stiffness = 520f),
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { offset.animateTo(0f) }
+                        },
+                    )
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    if (offset.value != 0f) {
+                        haptics.tick()
+                        scope.launch { offset.animateTo(0f) }
+                    }
+                }
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (AppSettings.isDark) Color(0xFF101216) else Color(0xFFE7E8EC)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val preview = item.preview
+                if (preview != null) {
+                    Image(
+                        bitmap = preview,
+                        contentDescription = item.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Text(
+                        text = item.name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = HaloGold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Starlight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = listOfNotNull(
+                        formatBytes(item.size),
+                        item.from.takeIf { it.isNotBlank() }?.let { "from $it" },
+                        formatRelativeTime(item.at).takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.55f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.savedToGallery) {
+                    Text(
+                        text = "Saved to Gallery",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HaloGold.copy(alpha = 0.85f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Round icon-only action revealed when a received file is swiped. 0 = dismiss, 1 = delete. */
+@Composable
+private fun SwipeActionButton(kind: Int, tint: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.16f))
+            .border(1.dp, tint.copy(alpha = 0.38f), CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            if (kind == 0) {
+                // Dismiss: check mark.
+                val path = Path().apply {
+                    moveTo(w * 0.16f, h * 0.54f)
+                    lineTo(w * 0.40f, h * 0.78f)
+                    lineTo(w * 0.86f, h * 0.24f)
+                }
+                drawPath(path, tint, style = stroke)
+            } else {
+                // Delete from device: trash can.
+                drawLine(tint, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.26f), Offset(w * 0.38f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.62f, h * 0.26f), Offset(w * 0.62f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.12f), Offset(w * 0.62f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+                val body = Path().apply {
+                    moveTo(w * 0.25f, h * 0.36f)
+                    lineTo(w * 0.31f, h * 0.88f)
+                    lineTo(w * 0.69f, h * 0.88f)
+                    lineTo(w * 0.75f, h * 0.36f)
+                }
+                drawPath(body, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.43f, h * 0.49f), Offset(w * 0.45f, h * 0.74f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.57f, h * 0.49f), Offset(w * 0.55f, h * 0.74f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
             }
         }
     }
@@ -970,10 +1112,10 @@ private fun SendTab(
     }
     val totalSize = metas.sumOf { it.second.coerceAtLeast(0L) }
     Box(modifier = Modifier.fillMaxSize()) {
-        // Local mode: stars rush up into the top light to show the files will leave.
-        if (mode == SendMode.Local) {
+        // Once files are picked, stars rush up into the top light to show they will leave.
+        if (files.isNotEmpty()) {
             TopSuctionLight(
-                intensity = 0.62f,
+                intensity = if (mode == SendMode.Local) 0.62f else 0.5f,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1013,7 +1155,7 @@ private fun SendTab(
                         .fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Pick one or multiple files",
+                        text = "Pick Files",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (files.isEmpty()) Color.White else Starlight,
                         textAlign = TextAlign.Center,

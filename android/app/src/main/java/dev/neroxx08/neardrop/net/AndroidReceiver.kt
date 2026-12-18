@@ -134,6 +134,27 @@ object AndroidReceiver {
 
     fun token(): String = sessionToken
 
+    /** Removes an item from the Receive list. The saved file stays on the phone. */
+    fun dismiss(id: String) {
+        received.removeAll { it.id == id }
+    }
+
+    /** Deletes the saved file from the phone and removes it from the Receive list. */
+    fun deleteFromDevice(context: Context, id: String) {
+        val item = received.firstOrNull { it.id == id } ?: return
+        received.removeAll { it.id == id }
+        val app = context.applicationContext
+        scope.launch {
+            runCatching {
+                if (item.savedToGallery) {
+                    app.contentResolver.delete(item.uri, null, null)
+                } else {
+                    File(item.uri.path ?: "").delete()
+                }
+            }
+        }
+    }
+
     /**
      * Answers the NearDrop UDP discovery broadcast while the Receive tab is
      * open, so another phone on the same Wi-Fi can list this phone and send

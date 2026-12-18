@@ -132,7 +132,7 @@ fun UpdateAvailableToast(
                 Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Update available",
+                        text = "Update Available",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Starlight,
                         maxLines = 1,

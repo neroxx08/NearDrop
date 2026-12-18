@@ -46,8 +46,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +71,7 @@ import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.util.findActivity
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
@@ -78,6 +85,21 @@ import kotlin.random.Random
 fun ReceiveArrivalOverlay(itemId: String, onDone: () -> Unit) {
     val received = AndroidReceiver.received
     val item = received.firstOrNull { it.id == itemId } ?: return
+    val view = LocalView.current
+    val activity = LocalContext.current.findActivity()
+    // True full screen: hide the status bar and the navigation bar while the animation plays.
+    DisposableEffect(activity, view) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
     val progress = remember(itemId) { Animatable(0f) }
     LaunchedEffect(itemId) {
         progress.snapTo(0f)
@@ -243,6 +265,15 @@ object ReceiveOverlay {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    // Let the overlay draw behind the status and navigation bars.
+                    fitInsetsTypes = 0
+                }
+                @Suppress("DEPRECATION")
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
             val added = runCatching { manager.addView(view, params) }.isSuccess
             if (!added) return@post

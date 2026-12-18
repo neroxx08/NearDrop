@@ -85,6 +85,7 @@ import dev.neroxx08.neardrop.ui.glass.liquidGlass
 import dev.neroxx08.neardrop.ui.glass.rememberEnter
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
+import dev.neroxx08.neardrop.ui.theme.Night
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.Haptics
@@ -94,10 +95,10 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 
 /**
  * Settings, rebuilt from scratch on a black canvas with liquid glass cards.
- * Everything lives on this page: accent color and mode (previewed live, saved
- * with Apply changes), liquid glass, send animation, haptics, refresh rate,
- * devices, permissions, updates and about. A liquid search bar filters the
- * page as you type.
+ * Everything lives on this page, inside Personalization: accent color and mode
+ * (previewed live, saved with Apply changes), liquid glass on/off, Motion
+ * (haptics and 120 Hz) and Send animation, then devices, permissions, updates
+ * and about. A liquid search bar filters the page as you type.
  */
 @Composable
 fun SettingsTab(
@@ -105,7 +106,6 @@ fun SettingsTab(
     openPanel: SettingsPanel?,
     onOpenPanel: (SettingsPanel?) -> Unit,
     onOpenDevices: () -> Unit = {},
-    onOpenGlassSettings: () -> Unit = {},
     onPreviewAnimation: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -130,8 +130,7 @@ fun SettingsTab(
     val showAccent = matches(q, "Accent color", "ocean violet emerald sunset theme colour color")
     val showMode = matches(q, "Mode dark light system", "theme appearance")
     val showGlass = matches(q, "Liquid glass", "blur lens transparency effects")
-    val showGlassStyle = matches(q, "Glass style", "tint style smoke blue violet rose mint amber strength opacity")
-    val lookVisible = showAccent || showMode || showGlass || showGlassStyle
+    val lookVisible = showAccent || showMode || showGlass
 
     val showSpeed = matches(q, "Speed", "send animation slow normal fast motion")
     val showStars = matches(q, "Stars", "send animation star count amount")
@@ -142,7 +141,7 @@ fun SettingsTab(
     val showHaptics = matches(q, "Haptics", "vibration feedback touch buzz")
     val showHapticStrength = matches(q, "Haptic strength", "vibration vibrator intensity")
     val showRefresh = matches(q, "120 Hz", "refresh rate screen smooth display")
-    val touchVisible = showHaptics || showHapticStrength || showRefresh
+    val motionVisible = showHaptics || showHapticStrength || showRefresh
 
     val showDevices = matches(q, "Devices", "phone name paired pcs pair pairing computer")
     val showPermissions = matches(q, "Permissions", "background nfc clipboard wifi notifications battery install")
@@ -152,7 +151,7 @@ fun SettingsTab(
     val showAbout = matches(q, "About", "version credits setup info")
     val appVisible = showUpdates || showAbout
 
-    val anything = lookVisible || animVisible || touchVisible || deviceVisible || appVisible
+    val anything = lookVisible || animVisible || motionVisible || deviceVisible || appVisible
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Soft accent light at the top of the black canvas.
@@ -204,54 +203,42 @@ fun SettingsTab(
                 }
             }
 
-            if (lookVisible) {
+            if (lookVisible || animVisible || motionVisible) {
                 SettingsSectionLabel("Personalization")
-                GlassCard(
-                    backdrop = backdrop,
-                    shape = RoundedCornerShape(28.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    modifier = Modifier.rememberEnter(delayMillis = 60),
-                ) {
-                    if (showAccent) {
-                        AccentBlock(haptics = haptics)
-                        if (showMode || showGlass || showGlassStyle) SettingsDivider()
+                if (lookVisible) {
+                    GlassCard(
+                        backdrop = backdrop,
+                        shape = RoundedCornerShape(28.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier.rememberEnter(delayMillis = 60),
+                    ) {
+                        if (showAccent) {
+                            AccentBlock(haptics = haptics)
+                            if (showMode || showGlass) SettingsDivider()
+                        }
+                        if (showMode) {
+                            ModeBlock(backdrop = backdrop, haptics = haptics)
+                            if (showGlass) SettingsDivider()
+                        }
+                        if (showGlass) {
+                            SettingsToggleRow(
+                                title = "Liquid glass",
+                                subtitle = "Blur, lens and reflections across the app",
+                                selected = AppSettings.liquidGlass,
+                                backdrop = backdrop,
+                                onSelect = { enabled ->
+                                    if (enabled) haptics.select() else haptics.tick()
+                                    AppSettings.setLiquidGlass(context, enabled)
+                                },
+                            )
+                        }
                     }
-                    if (showMode) {
-                        ModeBlock(backdrop = backdrop, haptics = haptics)
-                        if (showGlass || showGlassStyle) SettingsDivider()
-                    }
-                    if (showGlass) {
-                        SettingsToggleRow(
-                            title = "Liquid glass",
-                            subtitle = "Blur, lens and reflections across the app",
-                            selected = AppSettings.liquidGlass,
-                            backdrop = backdrop,
-                            onSelect = { enabled ->
-                                if (enabled) haptics.select() else haptics.tick()
-                                AppSettings.setLiquidGlass(context, enabled)
-                            },
-                        )
-                        if (showGlassStyle) SettingsDivider()
-                    }
-                    if (showGlassStyle) {
-                        SettingsOpenRow(
-                            title = "Glass style",
-                            subtitle = "${AppSettings.glassTint.label} tint · ${(AppSettings.glassTintStrength * 100).toInt()}% strength",
-                            glyph = GLYPH_GLASS,
-                            haptics = haptics,
-                            onClick = {
-                                keyboard?.hide()
-                                focus.clearFocus()
-                                onOpenGlassSettings()
-                            },
-                        )
-                    }
+                    if (animVisible || motionVisible) Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(18.dp))
             }
 
             if (animVisible) {
-                SettingsSectionLabel("Send animation")
+                SettingsSubLabel("Send animation", Modifier.rememberEnter(delayMillis = 70))
                 GlassCard(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
@@ -348,8 +335,8 @@ fun SettingsTab(
                 Spacer(Modifier.height(18.dp))
             }
 
-            if (touchVisible) {
-                SettingsSectionLabel("Touch & motion")
+            if (motionVisible) {
+                SettingsSubLabel("Motion", Modifier.rememberEnter(delayMillis = 100))
                 GlassCard(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
@@ -521,8 +508,8 @@ fun SettingsTab(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.82f),
-                                Color.Black,
+                                Night.copy(alpha = 0.82f),
+                                Night,
                             ),
                         ),
                     )
@@ -680,6 +667,20 @@ private fun SettingsSectionLabel(text: String) {
         ),
         color = HaloGold.copy(alpha = 0.9f),
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+    )
+}
+
+/** Smaller heading for a group inside Personalization (Motion, Send animation). */
+@Composable
+private fun SettingsSubLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+        ),
+        color = Starlight.copy(alpha = 0.78f),
+        modifier = modifier.padding(start = 8.dp, bottom = 8.dp),
     )
 }
 

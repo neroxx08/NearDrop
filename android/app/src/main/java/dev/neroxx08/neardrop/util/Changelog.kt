@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.3.1",
+            summary = "A cleaner Settings page, a fixed light mode, swipe actions on received files, and a full-screen arrival animation.",
+            changes = listOf(
+                "The receive animation now plays in true full screen: the status bar and the navigation bar hide while the file lands.",
+                "Glass style settings are removed; the Liquid glass switch stays in Settings and in the setup screen to turn the effect off.",
+                "Fixed light mode: no more black areas in Settings, on the Apply changes dock or behind the glass surfaces.",
+                "Receive: swipe a received file left or right to reveal two icon buttons: Dismiss (keeps the file on the phone) and Delete from device (removes the file).",
+                "Send: the main button is now called Pick Files, and the stars appear as soon as files are picked.",
+                "In-app share screen: a new Add other files button lets you pick more files before sending.",
+                "Settings: Motion (haptics and 120 Hz) and Send animation are now two groups inside Personalization.",
+                "At app start, a small toast says Verifying for updates…, then Update Available appears when a newer release exists.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.3",
             summary = "A brand-new black liquid glass Settings page, a star animation when a file arrives, and a fixed receive vibration.",
             changes = listOf(

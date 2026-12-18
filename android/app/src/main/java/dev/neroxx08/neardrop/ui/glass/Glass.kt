@@ -128,7 +128,8 @@ fun LiquidBackdrop(
 ) {
     val background = Night
     val backdrop = rememberLayerBackdrop {
-        drawRect(background)
+        // Read Night inside the draw lambda so the layer follows light / dark changes.
+        drawRect(Night)
         drawContent()
     }
     Box(modifier.fillMaxSize().background(background)) {

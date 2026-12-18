@@ -189,6 +189,12 @@ fun NearDropTheme(content: @Composable () -> Unit) {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
+        // Keep the window behind Compose light too, so no black area shows in light mode.
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(
+                if (dark) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F2F2F7"),
+            ),
+        )
     }
     val colors = if (dark) {
         darkColorScheme(
