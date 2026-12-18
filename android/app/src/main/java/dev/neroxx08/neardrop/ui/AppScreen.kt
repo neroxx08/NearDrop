@@ -446,6 +446,7 @@ fun AppScreen(
                             LiquidBottomTab(
                                 onClick = {
                                     if (index != tab) {
+                                        haptics.select()
                                         tab = index
                                     }
                                 },
@@ -1269,6 +1270,7 @@ private fun SendTab(
                     LiquidBottomTab(
                         onClick = {
                             if (entry != mode) {
+                                haptics.select()
                                 onModeChange(entry)
                             }
                         },

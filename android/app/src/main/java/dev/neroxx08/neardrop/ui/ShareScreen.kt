@@ -554,6 +554,28 @@ fun ShareScreen(
                     Spacer(Modifier.height(bottomGap))
                 }
             }
+            // In-app tap-to-share: a Cancel pill at the top left, before sending.
+            if (inApp && !isDemo && !textMode && phase == SendPhase.Idle) {
+                LiquidButton(
+                    onClick = {
+                        haptics.click()
+                        onFinished()
+                    },
+                    backdrop = backdrop,
+                    height = 44.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 18.dp, top = 12.dp),
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Starlight,
+                        maxLines = 1,
+                    )
+                }
+            }
             // The glass button samples the layer behind it, so it must stay
             // outside that layer to avoid a render loop.
             Column(
@@ -1162,11 +1184,17 @@ private fun PhotoStage(
     // Several photos or files: fanned stack of up to FAN_MAX cards.
     val cardCount = minOf(photoCount, FAN_MAX)
     val firstPreview = previews.firstOrNull()
-    val aspect = if (!isDemo && firstPreview != null && firstPreview.height > 0) {
+    val rawAspect = if (!isDemo && firstPreview != null && firstPreview.height > 0) {
         (firstPreview.width.toFloat() / firstPreview.height.toFloat()).coerceIn(0.66f, 1.35f)
     } else {
         0.8f
     }
+    // Smooth the card resize when previews finish loading instead of jumping.
+    val aspect by animateFloatAsState(
+        targetValue = rawAspect,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 220f),
+        label = "fan-aspect",
+    )
     val fanIn = remember { Animatable(0f) }
     LaunchedEffect(cardCount) {
         fanIn.snapTo(0f)
@@ -1251,8 +1279,10 @@ private fun PhotoStage(
                             val appear = ((fanIn.value - index * 0.045f) / 0.76f).coerceIn(0f, 1.15f)
                             val appearAlpha = appear.coerceIn(0f, 1f)
                             val sway = swayTime.value
+                            // Both terms must repeat exactly with the 7 s loop (integer
+                            // multipliers of sway): otherwise the cards snap on each wrap.
                             val swayAngle = sin((sway + index * 0.07f) * 2f * PI.toFloat()) * 0.9f
-                            val swayY = sin((sway * 1.4f + index * 0.11f) * 2f * PI.toFloat()) * 2.4.dp.toPx()
+                            val swayY = sin((sway * 2f + index * 0.11f) * 2f * PI.toFloat()) * 2.4.dp.toPx()
                             val stalled = phase == SendPhase.Sending || phase == SendPhase.Sent
                             if (stalled) {
                                 alpha = 0f

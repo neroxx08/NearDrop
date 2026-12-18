@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -52,7 +53,6 @@ import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -97,15 +97,19 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
+        // The pill follows selectedTabIndex(); callbacks are read through
+        // rememberUpdatedState so the drag effect never keeps a stale closure.
+        val latestSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
+        val latestOnTabSelected by rememberUpdatedState(onTabSelected)
         // Keep one state object for the whole lifetime of the bar: the drag effect below
         // captures it once, so recreating it when the lambda changes froze the highlight.
         var currentIndex by remember {
-            mutableIntStateOf(selectedTabIndex())
+            mutableIntStateOf(latestSelectedTabIndex().fastCoerceIn(0, tabsCount - 1))
         }
-        val dampedDragAnimation = remember(animationScope) {
+        val dampedDragAnimation = remember(animationScope, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
-                initialValue = selectedTabIndex().toFloat(),
+                initialValue = currentIndex.toFloat(),
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
@@ -113,6 +117,7 @@ fun LiquidBottomTabs(
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    val moved = targetIndex != currentIndex
                     currentIndex = targetIndex
                     animateToValue(targetIndex.toFloat())
                     animationScope.launch {
@@ -120,6 +125,9 @@ fun LiquidBottomTabs(
                             0f,
                             spring(1f, 300f, 0.5f)
                         )
+                    }
+                    if (moved && targetIndex != latestSelectedTabIndex()) {
+                        latestOnTabSelected(targetIndex)
                     }
                 },
                 onDrag = { _, dragAmount ->
@@ -134,18 +142,16 @@ fun LiquidBottomTabs(
                 }
             )
         }
-        LaunchedEffect(selectedTabIndex) {
-            snapshotFlow { selectedTabIndex() }
-                .collectLatest { index ->
-                    if (currentIndex != index) currentIndex = index
-                }
-        }
-        LaunchedEffect(dampedDragAnimation) {
-            snapshotFlow { currentIndex }
-                .drop(1)
-                .collectLatest { index ->
-                    dampedDragAnimation.animateToValue(index.toFloat())
-                    onTabSelected(index)
+        LaunchedEffect(dampedDragAnimation, tabsCount) {
+            snapshotFlow { latestSelectedTabIndex() }
+                .collectLatest { rawIndex ->
+                    val index = rawIndex.fastCoerceIn(0, tabsCount - 1)
+                    if (currentIndex != index ||
+                        dampedDragAnimation.targetValue.fastRoundToInt() != index
+                    ) {
+                        currentIndex = index
+                        dampedDragAnimation.animateToValue(index.toFloat())
+                    }
                 }
         }
 

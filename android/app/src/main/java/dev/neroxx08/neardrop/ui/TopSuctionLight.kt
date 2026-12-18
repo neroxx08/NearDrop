@@ -156,7 +156,9 @@ fun TopSuctionLight(
             }
             val fadeIn = (p / 0.14f).coerceAtMost(1f)
             val fadeOut = 1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
-            val twinkle = 0.75f + 0.25f * sin(t * full * (4f + 3f * star.brightness) + star.swayPhase)
+            // Integer twinkle rate so t wrapping from 1 to 0 stays continuous.
+            val twinkleRate = kotlin.math.round(4f + 3f * star.brightness)
+            val twinkle = 0.75f + 0.25f * sin(t * full * twinkleRate + star.swayPhase)
             val alpha = (fadeIn * fadeOut * twinkle * star.brightness * bright).coerceIn(0f, 1f)
             if (alpha <= 0.01f) continue
             val sway = sin(p * 5.5f + star.swayPhase) * star.sway.dp.toPx() * (1f - absorb) * 0.45f

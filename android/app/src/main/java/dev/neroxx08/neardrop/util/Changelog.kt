@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.3.2",
+            summary = "Fixes for Tap-to-share: a Cancel button, steady photo cards and a reliable Tap-to-share / Local switch.",
+            changes = listOf(
+                "In-app Tap-to-share: a new Cancel button at the top left closes the screen before sending.",
+                "Photo fan: fixed a small jump in the sway animation at the end of each loop, and the cards now resize smoothly when previews finish loading.",
+                "Fixed the Tap-to-share / Local switch: the selected tab and the mode now always stay in sync.",
+                "Star animation: fixed a small brightness jump when the star loop restarts.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.3.1",
             summary = "A cleaner Settings page, a fixed light mode, swipe actions on received files, and a full-screen arrival animation.",
             changes = listOf(
