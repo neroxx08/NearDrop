@@ -1,7 +1,6 @@
 package dev.neroxx08.neardrop.data
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,18 +12,7 @@ import dev.neroxx08.neardrop.util.LauncherIcon
 import dev.neroxx08.neardrop.util.hasPreciseHaptics
 import kotlin.math.roundToInt
 
-/** Dark / light mode: fixed dark, fixed light, or follow the phone. */
-enum class ThemeMode(val id: String, val label: String) {
-    Dark("dark", "Dark"),
-    Light("light", "Light"),
-    System("system", "System");
-
-    companion object {
-        fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: System
-    }
-}
-
-/** Tint of the liquid glass surfaces, in dark and light mode. Accent follows the theme. */
+/** Tint of the liquid glass surfaces in dark mode. Accent follows the theme. */
 enum class GlassTint(val id: String, val label: String, val dark: Color, val light: Color) {
     Smoke("smoke", "Smoke", Color(0xFF070C18), Color.White),
     Accent("accent", "Accent", Color(0xFF070C18), Color.White),
@@ -40,8 +28,8 @@ enum class GlassTint(val id: String, val label: String, val dark: Color, val lig
 }
 
 /**
- * App-wide settings shared by every screen: liquid glass, high refresh rate,
- * accent theme and dark/light mode. Stored in the same SharedPreferences file
+ * App-wide settings shared by every screen: liquid glass, high refresh rate
+ * and accent theme. Stored in the same SharedPreferences file
  * as the device settings.
  */
 object AppSettings {
@@ -93,13 +81,6 @@ object AppSettings {
     var appliedTheme by mutableStateOf(AppTheme.Ocean)
         private set
 
-    var themeMode by mutableStateOf(ThemeMode.System)
-        private set
-
-    /** Mode that is saved (the one shown right now can be a preview). */
-    var appliedThemeMode by mutableStateOf(ThemeMode.System)
-        private set
-
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
     var darkBackground by mutableStateOf(0f)
         private set
@@ -136,7 +117,7 @@ object AppSettings {
     var lastSeenVersion by mutableStateOf<String?>(null)
         private set
 
-    /** True when the app must use dark colours (mode resolved with the system). */
+    /** NearDrop always uses dark colours. */
     var isDark by mutableStateOf(true)
         private set
 
@@ -158,8 +139,6 @@ object AppSettings {
         setupDone = prefs.getBoolean(KEY_SETUP, hadExistingData)
         theme = AppTheme.fromId(prefs.getString(KEY_THEME, null))
         appliedTheme = theme
-        themeMode = ThemeMode.fromId(prefs.getString(KEY_MODE, null))
-        appliedThemeMode = themeMode
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
@@ -167,13 +146,7 @@ object AppSettings {
         animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
         animStars = prefs.getFloat(KEY_ANIM_STARS, 0.35f).coerceIn(0f, 1f)
         animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
-        val systemDark = (context.resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        isDark = when (themeMode) {
-            ThemeMode.Dark -> true
-            ThemeMode.Light -> false
-            ThemeMode.System -> systemDark
-        }
+        isDark = true
         loaded = true
         // Keep the alias that started this task enabled until the app stops.
         LauncherIcon.apply(context.applicationContext, appliedTheme, keepCurrent = true)
@@ -262,32 +235,17 @@ object AppSettings {
         if (next != theme) theme = next
     }
 
-    /** Shows a light/dark mode preview right away; nothing is saved yet. */
-    fun previewThemeMode(next: ThemeMode) {
-        if (next != themeMode) themeMode = next
-    }
-
     /** Drops a preview that was not applied and returns to the saved look. */
     fun cancelThemePreview() {
         if (theme != appliedTheme) theme = appliedTheme
-        if (themeMode != appliedThemeMode) themeMode = appliedThemeMode
     }
 
-    /** Saves the previewed color and mode. The launcher icon follows when the app stops. */
+    /** Saves the previewed color. The launcher icon follows when the app stops. */
     fun applyTheme(context: Context) {
-        val editor = prefs(context).edit()
-        var changed = false
         if (theme != appliedTheme) {
             appliedTheme = theme
-            editor.putString(KEY_THEME, appliedTheme.id)
-            changed = true
+            prefs(context).edit().putString(KEY_THEME, appliedTheme.id).apply()
         }
-        if (themeMode != appliedThemeMode) {
-            appliedThemeMode = themeMode
-            editor.putString(KEY_MODE, themeMode.id)
-            changed = true
-        }
-        if (changed) editor.apply()
     }
 
     /** Switches the launcher icon to the applied theme. Called when the app stops. */
@@ -300,18 +258,6 @@ object AppSettings {
         if (next == darkBackground) return
         darkBackground = next
         prefs(context).edit().putFloat(KEY_DARK_BG, next).apply()
-    }
-
-    fun setThemeMode(context: Context, next: ThemeMode) {
-        if (next == appliedThemeMode && next == themeMode) return
-        themeMode = next
-        appliedThemeMode = next
-        prefs(context).edit().putString(KEY_MODE, next.id).apply()
-    }
-
-    /** Called by the theme with the mode resolved against the system setting. */
-    fun setResolvedDark(dark: Boolean) {
-        isDark = dark
     }
 
     private fun prefs(context: Context) =

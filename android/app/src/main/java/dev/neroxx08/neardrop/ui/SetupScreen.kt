@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,28 +44,24 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
-import dev.neroxx08.neardrop.data.ThemeMode
 import dev.neroxx08.neardrop.ui.glass.BrandMark
 import dev.neroxx08.neardrop.ui.glass.GlassCard
 import dev.neroxx08.neardrop.ui.glass.GlassTextField
 import dev.neroxx08.neardrop.ui.glass.rememberEnter
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.applyHighRefreshRate
 import dev.neroxx08.neardrop.util.findActivity
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.roundToInt
 
 /**
- * First-run setup: phone name, accent color, light/dark mode and the main
- * options. Shown once on first launch, and again from Settings on demand.
+ * First-run setup: phone name, accent color and the main options. Shown once
+ * on first launch, and again from Settings on demand.
  */
 @Composable
 fun SetupScreen(
@@ -83,8 +78,6 @@ fun SetupScreen(
     val current = AppSettings.theme
     val themeIndex = themes.indexOf(current).coerceAtLeast(0)
     var sliderValue by remember { mutableFloatStateOf(themeIndex.toFloat()) }
-    val modes = ThemeMode.entries
-    val currentMode = AppSettings.themeMode
     val hapticsSupported = AppSettings.hapticsSupported
 
     fun close() {
@@ -226,66 +219,6 @@ fun SetupScreen(
                             ),
                             color = if (index == themeIndex) HaloGold else Starlight.copy(alpha = 0.45f),
                         )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            GlassCard(
-                backdrop = backdrop,
-                modifier = Modifier.rememberEnter(delayMillis = 160),
-                shape = RoundedCornerShape(24.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Column {
-                    Text("Mode", style = MaterialTheme.typography.titleMedium, color = Starlight)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = when (currentMode) {
-                            ThemeMode.Dark -> "Dark — always a black background."
-                            ThemeMode.Light -> "Light — always a white background."
-                            ThemeMode.System -> "System — follows your phone's dark or light mode."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.58f),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                LiquidBottomTabs(
-                    selectedTabIndex = { modes.indexOf(AppSettings.themeMode).coerceAtLeast(0) },
-                    onTabSelected = { index ->
-                        val picked = modes.getOrNull(index)
-                        if (picked != null && picked != AppSettings.themeMode) {
-                            haptics.select()
-                            AppSettings.setThemeMode(context, picked)
-                        }
-                    },
-                    backdrop = backdrop,
-                    tabsCount = modes.size,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    modes.forEach { mode ->
-                        val selected = mode == AppSettings.themeMode
-                        LiquidBottomTab(
-                            onClick = {
-                                if (mode != AppSettings.themeMode) {
-                                    haptics.select()
-                                    AppSettings.setThemeMode(context, mode)
-                                }
-                            },
-                        ) {
-                            val color = if (!AppSettings.liquidGlass && selected) TabAccent else Starlight
-                            Text(
-                                text = mode.label,
-                                style = TextStyle(
-                                    color = color,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
                     }
                 }
             }

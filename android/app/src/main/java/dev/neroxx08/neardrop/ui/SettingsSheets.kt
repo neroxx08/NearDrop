@@ -49,10 +49,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.data.ThemeMode
 import dev.neroxx08.neardrop.ui.glass.GlassCardTint
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
@@ -306,7 +303,7 @@ fun AboutSettingsSheet(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Choose your device, accent color, mode and options again.",
+            text = "Choose your device, accent color and options again.",
             style = MaterialTheme.typography.bodySmall,
             color = Starlight.copy(alpha = 0.55f),
         )

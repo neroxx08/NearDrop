@@ -73,11 +73,8 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.data.ThemeMode
 import dev.neroxx08.neardrop.ui.glass.GlassCard
 import dev.neroxx08.neardrop.ui.glass.GlassHeader
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
@@ -95,7 +92,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 
 /**
  * Settings, rebuilt from scratch on a black canvas with liquid glass cards.
- * Everything lives on this page, inside Personalization: accent color and mode
+ * Everything lives on this page, inside Personalization: accent color
  * (previewed live, saved with Apply changes), liquid glass on/off, Motion
  * (haptics and 120 Hz) and Send animation, then devices, permissions, updates
  * and about. A liquid search bar filters the page as you type.
@@ -117,8 +114,7 @@ fun SettingsTab(
     var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
     var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
     var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
-    val pending = AppSettings.theme != AppSettings.appliedTheme ||
-        AppSettings.themeMode != AppSettings.appliedThemeMode
+    val pending = AppSettings.theme != AppSettings.appliedTheme
 
     DisposableEffect(Unit) {
         onDispose { AppSettings.cancelThemePreview() }
@@ -128,9 +124,8 @@ fun SettingsTab(
 
     // ---- What each block answers to in the search bar ----
     val showAccent = matches(q, "Accent color", "ocean violet emerald sunset theme colour color")
-    val showMode = matches(q, "Mode dark light system", "theme appearance")
     val showGlass = matches(q, "Liquid glass", "blur lens transparency effects")
-    val lookVisible = showAccent || showMode || showGlass
+    val lookVisible = showAccent || showGlass
 
     val showSpeed = matches(q, "Speed", "send animation slow normal fast motion")
     val showStars = matches(q, "Stars", "send animation star count amount")
@@ -214,10 +209,6 @@ fun SettingsTab(
                     ) {
                         if (showAccent) {
                             AccentBlock(haptics = haptics)
-                            if (showMode || showGlass) SettingsDivider()
-                        }
-                        if (showMode) {
-                            ModeBlock(backdrop = backdrop, haptics = haptics)
                             if (showGlass) SettingsDivider()
                         }
                         if (showGlass) {
@@ -490,7 +481,7 @@ fun SettingsTab(
             }
         }
 
-        // Apply dock: slides up as soon as the accent color or the mode is previewed.
+        // Apply dock: slides up as soon as the accent color is previewed.
         AnimatedVisibility(
             visible = pending && openPanel == null,
             enter = fadeIn(tween(180)) +
@@ -796,70 +787,6 @@ private fun AccentBlock(haptics: Haptics) {
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (selected) HaloGold else Starlight.copy(alpha = 0.5f),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Dark / Light / System segmented liquid tabs; previews the mode until Apply. */
-@Composable
-private fun ModeBlock(backdrop: Backdrop, haptics: Haptics) {
-    val modes = ThemeMode.entries
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Text(
-            text = "Mode",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Starlight,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = when (AppSettings.themeMode) {
-                ThemeMode.Dark -> "Dark — always a black background."
-                ThemeMode.Light -> "Light — always a white background."
-                ThemeMode.System -> "System — follows your phone's dark or light mode."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Starlight.copy(alpha = 0.55f),
-        )
-        Spacer(Modifier.height(10.dp))
-        LiquidBottomTabs(
-            selectedTabIndex = { modes.indexOf(AppSettings.themeMode).coerceAtLeast(0) },
-            onTabSelected = { index ->
-                val picked = modes.getOrNull(index)
-                if (picked != null && picked != AppSettings.themeMode) {
-                    haptics.select()
-                    AppSettings.previewThemeMode(picked)
-                }
-            },
-            backdrop = backdrop,
-            tabsCount = modes.size,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            modes.forEach { mode ->
-                val selected = mode == AppSettings.themeMode
-                LiquidBottomTab(
-                    onClick = {
-                        if (mode != AppSettings.themeMode) {
-                            haptics.select()
-                            AppSettings.previewThemeMode(mode)
-                        }
-                    },
-                ) {
-                    val color = if (!AppSettings.liquidGlass && selected) TabAccent else Starlight
-                    Text(
-                        text = mode.label,
-                        style = TextStyle(
-                            color = color,
-                            fontSize = 14.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
                         maxLines = 1,
                     )
                 }

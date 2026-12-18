@@ -1,11 +1,9 @@
 package dev.neroxx08.neardrop.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
@@ -16,7 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.data.ThemeMode
 
 // Simple flat surfaces: pure black in dark mode, soft white in light mode.
 // The dark background follows the Background slider: AMOLED black at 0,
@@ -174,30 +171,18 @@ private val NearDropTypography = Typography(
 @Composable
 fun NearDropTheme(content: @Composable () -> Unit) {
     val theme = AppSettings.theme
-    val dark = when (AppSettings.themeMode) {
-        ThemeMode.Dark -> true
-        ThemeMode.Light -> false
-        ThemeMode.System -> isSystemInDarkTheme()
-    }
-    if (AppSettings.isDark != dark) {
-        AppSettings.setResolvedDark(dark)
-    }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
-        // Keep the window behind Compose light too, so no black area shows in light mode.
         window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(
-                if (dark) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F2F2F7"),
-            ),
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
         )
     }
-    val colors = if (dark) {
-        darkColorScheme(
+    val colors = darkColorScheme(
             primary = theme.accent2,
             onPrimary = Color(0xFF04070F),
             primaryContainer = Color(0xFF101827),
@@ -220,37 +205,9 @@ fun NearDropTheme(content: @Composable () -> Unit) {
             surfaceContainerHighest = Color(0xFF181818),
             surfaceContainerLow = Color(0xFF040404),
             surfaceContainerLowest = Color(0xFF000000),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-        )
-    } else {
-        lightColorScheme(
-            primary = theme.accent2Light,
-            onPrimary = Color.White,
-            primaryContainer = Color(0xFFDCE8FF),
-            onPrimaryContainer = Color(0xFF0B1B3A),
-            secondary = theme.accentLight,
-            onSecondary = Color.White,
-            secondaryContainer = Color(0xFFF2E6CF),
-            onSecondaryContainer = theme.accentLight,
-            tertiary = Color(0xFF15803D),
-            background = Color(0xFFF2F2F7),
-            onBackground = Color(0xFF111318),
-            surface = Color(0xFFF2F2F7),
-            onSurface = Color(0xFF111318),
-            surfaceVariant = Color(0xFFFFFFFF),
-            onSurfaceVariant = Color(0xFF5F6673),
-            outline = Color(0xFFDFE1E6),
-            outlineVariant = Color(0xFFE7E8EC),
-            surfaceContainer = Color(0xFFFFFFFF),
-            surfaceContainerHigh = Color(0xFFFFFFFF),
-            surfaceContainerHighest = Color(0xFFFFFFFF),
-            surfaceContainerLow = Color(0xFFFFFFFF),
-            surfaceContainerLowest = Color(0xFFFFFFFF),
-            error = Color(0xFFB3261E),
-            onError = Color.White,
-        )
-    }
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+    )
     MaterialTheme(
         colorScheme = colors,
         typography = NearDropTypography,

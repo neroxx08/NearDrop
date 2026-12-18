@@ -13,6 +13,14 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.3.3",
+            summary = "Dark mode only: light mode is removed, so NearDrop always stays dark.",
+            changes = listOf(
+                "Light mode is removed: NearDrop now always uses the dark theme.",
+                "The Dark / Light / System selector is removed from Settings and Setup.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.3.2",
             summary = "Fixes for Tap-to-share: a Cancel button, steady photo cards and a reliable Tap-to-share / Local switch.",
             changes = listOf(
