@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -43,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
-import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -62,27 +60,27 @@ import dev.neroxx08.neardrop.ui.glass.catalog.DampedDragAnimation
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.ui.theme.hsvColor
 import dev.neroxx08.neardrop.util.Haptics
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
 
 /**
- * Accent color selector shared by Settings and Setup: a liquid glass panel
- * filled with the palette and a round glass lens that slides over it. Picking
- * a color never changes the active theme by itself; the caller saves it for
- * the next app start.
+ * Accent color selector shared by Settings and Setup: a liquid glass spectrum
+ * panel with a round glass lens that slides over it. Any hue can be picked and
+ * the color applies right away; [onHueChange] receives `save = true` once at
+ * the end of a drag or on a tap so the choice is written to disk.
  */
 @Composable
 fun AccentColorPicker(
-    selected: AppTheme,
-    onSelect: (AppTheme) -> Unit,
+    hue: Float,
+    onHueChange: (hue: Float, save: Boolean) -> Unit,
     backdrop: Backdrop,
     haptics: Haptics,
     subtitle: String,
     modifier: Modifier = Modifier,
 ) {
-    val themes = AppTheme.entries
-    val selectedIndex = themes.indexOf(selected).coerceIn(0, themes.lastIndex)
-    val currentOnSelect by rememberUpdatedState(onSelect)
+    val selected = AppTheme.fromHue(hue)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -124,99 +122,82 @@ fun AccentColorPicker(
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         LiquidColorSlider(
-            selectedIndex = selectedIndex,
-            onSelectIndex = { index ->
-                val theme = themes.getOrNull(index) ?: return@LiquidColorSlider
-                if (theme != selected) {
-                    currentOnSelect(theme)
-                }
-            },
+            hue = hue,
+            onHueChange = onHueChange,
             backdrop = backdrop,
             haptics = haptics,
-        )
-        Spacer(Modifier.height(10.dp))
-        val saved = AppSettings.nextTheme
-        Text(
-            text = if (saved != AppSettings.theme) {
-                "Restart NearDrop to use ${saved.label}."
-            } else {
-                "${AppSettings.theme.label} is active."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (saved != AppSettings.theme) HaloGold else Starlight.copy(alpha = 0.45f),
         )
     }
 }
 
 /**
- * Horizontal color panel drawn as a capsule gradient, with a round liquid
- * glass lens that magnifies the color under it. Drag the lens or tap a color
- * to snap it to the nearest stop.
+ * Full-spectrum color panel drawn as a capsule gradient, with a round liquid
+ * glass lens that magnifies the color under it. The panel is as thin as the
+ * lens. Drag the lens or tap the spectrum to pick any hue right away.
  */
 @Composable
 private fun LiquidColorSlider(
-    selectedIndex: Int,
-    onSelectIndex: (Int) -> Unit,
+    hue: Float,
+    onHueChange: (hue: Float, save: Boolean) -> Unit,
     backdrop: Backdrop,
     haptics: Haptics,
     modifier: Modifier = Modifier,
 ) {
-    val themes = AppTheme.entries
-    val lastIndex = themes.lastIndex
     val glassEnabled = AppSettings.liquidGlass
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val panelBackdrop = rememberLayerBackdrop()
     val animationScope = rememberCoroutineScope()
-    val latestOnSelect by rememberUpdatedState(onSelectIndex)
-    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnHueChange by rememberUpdatedState(onHueChange)
+    val latestHue by rememberUpdatedState(hue)
     val latestHaptics by rememberUpdatedState(haptics)
 
-    var currentIndex by remember { mutableIntStateOf(selectedIndex) }
+    var currentHue by remember { mutableFloatStateOf(AppTheme.normalizeHue(hue)) }
+    var tickStep by remember { mutableFloatStateOf(currentHue / 30f) }
     var travelPx by remember { mutableFloatStateOf(1f) }
     var lensRadiusPx by remember { mutableFloatStateOf(1f) }
 
-    val damped = remember(animationScope, lastIndex) {
+    val damped = remember(animationScope) {
         DampedDragAnimation(
             animationScope = animationScope,
-            initialValue = currentIndex.toFloat(),
-            valueRange = 0f..lastIndex.toFloat(),
-            visibilityThreshold = 0.001f,
+            initialValue = AppTheme.normalizeHue(hue),
+            valueRange = 0f..360f,
+            visibilityThreshold = 0.01f,
             initialScale = 1f,
             pressedScale = 1.12f,
             onDragStarted = {},
             onDragStopped = {
-                val target = targetValue.fastRoundToInt().fastCoerceIn(0, lastIndex)
-                val changed = target != currentIndex
-                currentIndex = target
-                animateToValue(target.toFloat())
-                if (changed) {
-                    latestHaptics.select()
-                    latestOnSelect(target)
-                }
+                val finalHue = AppTheme.normalizeHue(targetValue)
+                currentHue = finalHue
+                latestHaptics.select()
+                latestOnHueChange(finalHue, true)
             },
             onDrag = { _, dragAmount ->
                 val travel = travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
-                val delta = dragAmount.x / travel * lastIndex * if (isLtr) 1f else -1f
-                val next = (targetValue + delta).fastCoerceIn(0f, lastIndex.toFloat())
+                val direction = if (isLtr) 1f else -1f
+                val next = (targetValue + dragAmount.x / travel * 360f * direction)
+                    .fastCoerceIn(0f, 360f)
                 updateValue(next)
-                val near = next.fastRoundToInt().fastCoerceIn(0, lastIndex)
-                if (near != currentIndex) {
-                    currentIndex = near
-                    latestHaptics.select()
-                    latestOnSelect(near)
+                currentHue = next
+                latestOnHueChange(next, false)
+                val step = (next / 30f).toInt()
+                if (step != tickStep.toInt()) {
+                    tickStep = step.toFloat()
+                    latestHaptics.tick()
+
                 }
             },
         )
     }
-    LaunchedEffect(damped, lastIndex) {
-        snapshotFlow { latestSelectedIndex }
-            .collectLatest { rawIndex ->
-                val index = rawIndex.fastCoerceIn(0, lastIndex)
-                if (currentIndex != index || damped.targetValue.fastRoundToInt() != index) {
-                    currentIndex = index
-                    damped.animateToValue(index.toFloat())
+    LaunchedEffect(damped) {
+        snapshotFlow { latestHue }
+            .collectLatest { rawHue ->
+                val target = AppTheme.normalizeHue(rawHue).fastCoerceIn(0f, 360f)
+                if (abs(target - currentHue) > 0.05f) {
+                    currentHue = target
+                    tickStep = target / 30f
+                    damped.animateToValue(target)
                 }
             }
     }
@@ -224,7 +205,7 @@ private fun LiquidColorSlider(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(84.dp),
+            .height(64.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         val density = LocalDensity.current
@@ -233,11 +214,12 @@ private fun LiquidColorSlider(
         if (lensRadiusPx != lensRadius) lensRadiusPx = lensRadius
         if (travelPx != travel) travelPx = travel
 
-        // Color panel: palette stops line up with where the lens center stops.
+        // Spectrum panel: the panel is as tall as the lens, and the hue stops
+        // line up with where the lens center sits for that hue.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(48.dp)
                 .layerBackdrop(panelBackdrop)
                 .clip(Capsule())
                 .drawBehind {
@@ -245,14 +227,16 @@ private fun LiquidColorSlider(
                     val h = size.height
                     val r = lensRadiusPx
                     val t = (w - 2f * r).coerceAtLeast(1f)
-                    val stops = themes.mapIndexed { index, theme ->
-                        val x = r + t * index / lastIndex.toFloat()
-                        (x / w).coerceIn(0f, 1f) to theme.tabAccent
+                    val stops = (0..36).map { i ->
+                        val deg = i * 10f
+                        val x = r + t * (deg / 360f)
+                        (x / w).coerceIn(0f, 1f) to hsvColor(deg, 0.72f, 0.95f)
                     }
+                    val first = hsvColor(0f, 0.72f, 0.95f)
                     val colorStops = buildList {
-                        if (stops.first().first > 0f) add(0f to themes.first().tabAccent)
+                        if (stops.first().first > 0f) add(0f to first)
                         addAll(stops)
-                        if (stops.last().first < 1f) add(1f to themes.last().tabAccent)
+                        if (stops.last().first < 1f) add(1f to first)
                     }.toTypedArray()
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
@@ -264,7 +248,7 @@ private fun LiquidColorSlider(
                         size = Size(w, h),
                         cornerRadius = CornerRadius(h / 2f, h / 2f),
                     )
-                    // Soft glass sheen over the colors.
+                    // Soft glass sheen over the spectrum.
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
@@ -285,37 +269,27 @@ private fun LiquidColorSlider(
                     color = Color.White.copy(alpha = 0.16f),
                     shape = Capsule(),
                 )
-                .pointerInput(animationScope, lastIndex) {
+                .pointerInput(animationScope) {
                     detectTapGestures { position ->
-                        val frac = if (isLtr) {
-                            (position.x - lensRadiusPx) / travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
-                        } else {
-                            1f - (position.x - lensRadiusPx) / travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
-                        }
-                        val target = (frac.fastCoerceIn(0f, 1f) * lastIndex)
-                            .fastRoundToInt()
-                            .fastCoerceIn(0, lastIndex)
-                        val changed = target != currentIndex
-                        currentIndex = target
-                        damped.animateToValue(target.toFloat())
-                        if (changed) {
-                            latestHaptics.select()
-                            latestOnSelect(target)
-                        }
+                        val travelNow = travelPx.fastCoerceIn(1f, Float.MAX_VALUE)
+                        val raw = (position.x - lensRadiusPx) / travelNow
+                        val frac = if (isLtr) raw else 1f - raw
+                        val target = (frac.fastCoerceIn(0f, 1f) * 360f)
+                        currentHue = target
+                        tickStep = target / 30f
+                        damped.animateToValue(target)
+                        latestHaptics.select()
+                        latestOnHueChange(target, true)
                     }
                 },
         )
 
-        // Round liquid glass lens that slides over the panel.
+        // Round liquid glass lens, as tall as the panel, that slides over it.
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    val progress = if (lastIndex > 0) {
-                        damped.value / lastIndex.toFloat()
-                    } else {
-                        0f
-                    }
-                    translationX = lensRadiusPx + travelPx * progress.fastCoerceIn(0f, 1f) - size.width / 2f
+                    val progress = (damped.value / 360f).fastCoerceIn(0f, 1f)
+                    translationX = lensRadiusPx + travelPx * progress - size.width / 2f
                 }
                 .then(damped.modifier)
                 .then(
@@ -373,7 +347,7 @@ private fun LiquidColorSlider(
                     } else {
                         Modifier
                             .drawBehind {
-                                drawCircle(color = themes[selectedIndex].tabAccent)
+                                drawCircle(color = hsvColor(currentHue, 0.72f, 0.95f))
                             }
                             .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
                     },

@@ -74,7 +74,6 @@ fun SetupScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     var deviceName by remember { mutableStateOf(store.thisDeviceName) }
-    var selectedTheme by remember { mutableStateOf(AppSettings.nextTheme) }
     val hapticsSupported = AppSettings.hapticsSupported
 
     fun close() {
@@ -152,11 +151,13 @@ fun SetupScreen(
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 AccentColorPicker(
-                    selected = selectedTheme,
-                    onSelect = { selectedTheme = it },
+                    hue = AppSettings.theme.hue,
+                    onHueChange = { hue, save ->
+                        AppSettings.setAccentHue(context, hue, save)
+                    },
                     backdrop = backdrop,
                     haptics = haptics,
-                    subtitle = "Slide the lens over the colors. It is used the next time you open NearDrop.",
+                    subtitle = "Slide the lens across the spectrum. The color applies right away.",
                 )
             }
 
@@ -228,7 +229,6 @@ fun SetupScreen(
             LiquidButton(
                 onClick = {
                     store.thisDeviceName = deviceName
-                    AppSettings.saveTheme(context, selectedTheme)
                     AppSettings.setSetupDone(context, true)
                     if (!canClose) AppSettings.markVersionSeen(context)
                     haptics.select()

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/nfc_service_description"
-    android:apduServiceBanner="@drawable/ic_launcher_foreground_ocean"
+    android:apduServiceBanner="@drawable/ic_launcher_foreground"
     android:requireDeviceUnlock="false">
     <aid-group
         android:description="@string/nfc_service_group"

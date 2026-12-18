@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +46,23 @@ val Ember = Color(0xFFCF8922)
 val ShareNight: Color get() = Night
 val WarmWhite: Color get() = if (AppSettings.isDark) Color(0xFFFFF7EA) else Color(0xFF15171C)
 
-/** Accent colours and launcher icon follow the picked colour. */
-enum class AppTheme(
-    val id: String,
+/** RGB colour from a hue (0..360), saturation (0..1) and value (0..1). */
+fun hsvColor(hue: Float, saturation: Float, value: Float, alpha: Float = 1f): Color {
+    val h = ((hue % 360f) + 360f) % 360f
+    val color = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(h, saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f)),
+        ),
+    )
+    return if (alpha >= 1f) color else color.copy(alpha = alpha)
+}
+
+fun hexColor(color: Color): String =
+    String.format(java.util.Locale.US, "#%06X", 0xFFFFFF and color.toArgb())
+
+/** Accent colours derived from one hue, so any color in the spectrum can be picked. */
+data class AppTheme(
+    val hue: Float,
     val label: String,
     val accent: Color,
     val accent2: Color,
@@ -57,98 +72,27 @@ enum class AppTheme(
     val tabAccent: Color,
     val tabAccentLight: Color,
 ) {
-    Ocean(
-        id = "ocean",
-        label = "Ocean",
-        accent = Color(0xFF9CE7FF),
-        accent2 = Color(0xFF7DD3FC),
-        accentLight = Color(0xFF0C4A6E),
-        accent2Light = Color(0xFF0369A1),
-        buttonTint = Color(0xFF0284C7),
-        tabAccent = Color(0xFF38BDF8),
-        tabAccentLight = Color(0xFF0369A1),
-    ),
-    Violet(
-        id = "violet",
-        label = "Violet",
-        accent = Color(0xFFE9B8FF),
-        accent2 = Color(0xFFC4B5FD),
-        accentLight = Color(0xFF6D28D9),
-        accent2Light = Color(0xFF7C3AED),
-        buttonTint = Color(0xFF7C3AED),
-        tabAccent = Color(0xFFA855F7),
-        tabAccentLight = Color(0xFF7C3AED),
-    ),
-    Emerald(
-        id = "emerald",
-        label = "Emerald",
-        accent = Color(0xFFA7F3D0),
-        accent2 = Color(0xFF6EE7B7),
-        accentLight = Color(0xFF047857),
-        accent2Light = Color(0xFF059669),
-        buttonTint = Color(0xFF059669),
-        tabAccent = Color(0xFF10B981),
-        tabAccentLight = Color(0xFF059669),
-    ),
-    Sunset(
-        id = "sunset",
-        label = "Sunset",
-        accent = Color(0xFFFFB38A),
-        accent2 = Color(0xFFFDBA74),
-        accentLight = Color(0xFFC2410C),
-        accent2Light = Color(0xFFEA580C),
-        buttonTint = Color(0xFFEA580C),
-        tabAccent = Color(0xFFF97316),
-        tabAccentLight = Color(0xFFEA580C),
-    ),
-    Rose(
-        id = "rose",
-        label = "Rose",
-        accent = Color(0xFFFFB8CC),
-        accent2 = Color(0xFFFDA4C6),
-        accentLight = Color(0xFF9D174D),
-        accent2Light = Color(0xFFBE185D),
-        buttonTint = Color(0xFFDB2777),
-        tabAccent = Color(0xFFF472B6),
-        tabAccentLight = Color(0xFFDB2777),
-    ),
-    Amber(
-        id = "amber",
-        label = "Amber",
-        accent = Color(0xFFFDE68A),
-        accent2 = Color(0xFFFCD34D),
-        accentLight = Color(0xFF92400E),
-        accent2Light = Color(0xFFB45309),
-        buttonTint = Color(0xFFD97706),
-        tabAccent = Color(0xFFF59E0B),
-        tabAccentLight = Color(0xFFD97706),
-    ),
-    Mint(
-        id = "mint",
-        label = "Mint",
-        accent = Color(0xFF99F6E4),
-        accent2 = Color(0xFF5EEAD4),
-        accentLight = Color(0xFF115E59),
-        accent2Light = Color(0xFF0F766E),
-        buttonTint = Color(0xFF0D9488),
-        tabAccent = Color(0xFF2DD4BF),
-        tabAccentLight = Color(0xFF0D9488),
-    ),
-    Indigo(
-        id = "indigo",
-        label = "Indigo",
-        accent = Color(0xFFC7D2FE),
-        accent2 = Color(0xFFA5B4FC),
-        accentLight = Color(0xFF3730A3),
-        accent2Light = Color(0xFF4338CA),
-        buttonTint = Color(0xFF4F46E5),
-        tabAccent = Color(0xFF6366F1),
-        tabAccentLight = Color(0xFF4F46E5),
-    ),
-    ;
-
     companion object {
-        fun fromId(id: String?): AppTheme = entries.firstOrNull { it.id == id } ?: Ocean
+        const val DEFAULT_HUE = 197f
+
+        fun normalizeHue(hue: Float): Float = hue.coerceIn(0f, 360f)
+
+        fun fromHue(hue: Float): AppTheme {
+            val h = normalizeHue(hue)
+            val h2 = (h + 8f) % 360f
+            val tab = hsvColor(h, 0.72f, 0.95f)
+            return AppTheme(
+                hue = h,
+                label = hexColor(tab),
+                accent = hsvColor(h, 0.34f, 1f),
+                accent2 = hsvColor(h2, 0.45f, 1f),
+                accentLight = hsvColor(h, 0.85f, 0.45f),
+                accent2Light = hsvColor(h2, 0.78f, 0.58f),
+                buttonTint = hsvColor(h, 0.86f, 0.80f),
+                tabAccent = tab,
+                tabAccentLight = hsvColor(h, 0.90f, 0.65f),
+            )
+        }
     }
 }
 

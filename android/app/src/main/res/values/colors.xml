@@ -1,12 +1,4 @@
 <resources>
     <color name="night">#000000</color>
-    <color name="ic_launcher_bg">#062A4A</color>
-    <color name="ic_launcher_bg_ocean">#062A4A</color>
-    <color name="ic_launcher_bg_violet">#2A0E4A</color>
-    <color name="ic_launcher_bg_emerald">#063A2B</color>
-    <color name="ic_launcher_bg_sunset">#4A1E0C</color>
-    <color name="ic_launcher_bg_rose">#4A0E28</color>
-    <color name="ic_launcher_bg_amber">#4A3306</color>
-    <color name="ic_launcher_bg_mint">#063A33</color>
-    <color name="ic_launcher_bg_indigo">#1E1B4B</color>
+    <color name="ic_launcher_bg">#0B0F17</color>
 </resources>

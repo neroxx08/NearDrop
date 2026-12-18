@@ -59,13 +59,6 @@ class MainActivity : ComponentActivity() {
         applyHighRefreshRate(this, AppSettings.highRefreshRate)
     }
 
-    override fun onStop() {
-        // Switching the launcher alias closes the task that started from the old
-        // alias, so do it once the app goes to the background.
-        AppSettings.syncLauncherIcon(applicationContext)
-        super.onStop()
-    }
-
     private fun handleOpenIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_RECEIVE, false) == true) {
             intent.removeExtra(EXTRA_OPEN_RECEIVE)

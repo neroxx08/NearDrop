@@ -12,8 +12,8 @@ android {
         applicationId = "dev.neroxx08.neardrop"
         minSdk = 28
         targetSdk = 35
-        versionCode = 41
-        versionName = "0.7.7"
+        versionCode = 42
+        versionName = "0.7.9"
     }
 
     buildTypes {

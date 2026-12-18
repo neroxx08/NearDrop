@@ -115,16 +115,13 @@ fun SettingsTab(
     var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
     var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
     var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
-    var selectedTheme by remember { mutableStateOf(AppSettings.nextTheme) }
-    val pending = selectedTheme != AppSettings.nextTheme
-
     val q = query.trim().lowercase()
 
     // ---- What each block answers to in the search bar ----
     val showAccent = matches(
         q,
         "Accent color",
-        "ocean violet emerald sunset rose amber mint indigo theme colour color palette slider",
+        "spectrum rainbow hue theme colour color slider",
     )
     val showGlass = matches(q, "Liquid glass", "blur lens transparency effects")
     val lookVisible = showAccent || showGlass
@@ -210,11 +207,13 @@ fun SettingsTab(
                 ) {
                     if (showAccent) {
                         AccentColorPicker(
-                            selected = selectedTheme,
-                            onSelect = { selectedTheme = it },
+                            hue = AppSettings.theme.hue,
+                            onHueChange = { hue, save ->
+                                AppSettings.setAccentHue(context, hue, save)
+                            },
                             backdrop = backdrop,
                             haptics = haptics,
-                            subtitle = "Slide the lens over the colors, then tap Apply changes. The color is used the next time you open NearDrop.",
+                            subtitle = "Slide the lens across the spectrum. The color applies right away.",
                         )
                         if (showGlass) SettingsDivider()
                     }
@@ -492,54 +491,6 @@ fun SettingsTab(
             }
         }
 
-        // Apply dock: slides up when a color is picked for the next app start.
-        AnimatedVisibility(
-            visible = pending && openPanel == null,
-            enter = fadeIn(tween(180)) +
-                slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { it } +
-                scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)),
-            exit = fadeOut(tween(140)) +
-                slideOutVertically(tween(170)) { it / 2 } +
-                scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Night.copy(alpha = 0.82f),
-                                Night,
-                            ),
-                        ),
-                    )
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp)
-                    .padding(top = 22.dp, bottom = 86.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                LiquidButton(
-                    onClick = {
-                        haptics.select()
-                        AppSettings.saveTheme(context, selectedTheme)
-                    },
-                    backdrop = backdrop,
-                    tint = AppSettings.theme.buttonTint,
-                    height = 54.dp,
-                    modifier = Modifier
-                        .widthIn(max = 380.dp)
-                        .fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Apply changes",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
-                }
-            }
-        }
     }
 }
 

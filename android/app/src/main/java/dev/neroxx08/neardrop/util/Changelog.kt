@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.9",
+            summary = "Any accent color, applied instantly, and an app logo that always stays white.",
+            changes = listOf(
+                "Accent color: the glass lens now slides across the full color spectrum, so you can pick any color.",
+                "The color panel is as thin as the round lens.",
+                "The picked color applies instantly: no Apply button and no restart.",
+                "The app logo is always white and no longer changes with the accent color.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.7",
             summary = "A new liquid glass accent color slider: a color panel with a round glass lens that slides over it.",
             changes = listOf(

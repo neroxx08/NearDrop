@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.Color
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.ui.theme.AppTheme
 import dev.neroxx08.neardrop.util.Changelog
-import dev.neroxx08.neardrop.util.LauncherIcon
 import dev.neroxx08.neardrop.util.hasPreciseHaptics
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Tint of the liquid glass surfaces in dark mode. Accent follows the theme. */
@@ -38,6 +38,7 @@ object AppSettings {
     private const val KEY_120 = "high_refresh_rate"
     private const val KEY_HAPTICS = "haptics"
     private const val KEY_THEME = "theme"
+    private const val KEY_ACCENT_HUE = "accent_hue"
     private const val KEY_MODE = "theme_mode"
     private const val KEY_SETUP = "setup_done"
     private const val KEY_DARK_BG = "dark_bg_level"
@@ -73,13 +74,12 @@ object AppSettings {
     /** Haptics actually play only when the phone supports them and they are on. */
     val hapticsActive: Boolean get() = hapticsSupported && haptics
 
-    /** Color in use for this app session. */
-    var theme by mutableStateOf(AppTheme.Ocean)
+    /** Active accent color. Changes apply right away. */
+    var theme by mutableStateOf(AppTheme.fromHue(AppTheme.DEFAULT_HUE))
         private set
 
-    /** Color saved for the next app start. */
-    var nextTheme by mutableStateOf(AppTheme.Ocean)
-        private set
+    /** Hue last written to disk, so drags only save once at the end. */
+    private var persistedHue = Float.NaN
 
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
     var darkBackground by mutableStateOf(0f)
@@ -137,8 +137,14 @@ object AppSettings {
             prefs.contains("phone_id") || prefs.contains("this_device_name") ||
             prefs.contains("devices") || prefs.contains("destination_id")
         setupDone = prefs.getBoolean(KEY_SETUP, hadExistingData)
-        theme = AppTheme.fromId(prefs.getString(KEY_THEME, null))
-        nextTheme = theme
+        val hasHue = prefs.contains(KEY_ACCENT_HUE)
+        val savedHue = if (hasHue) {
+            prefs.getFloat(KEY_ACCENT_HUE, AppTheme.DEFAULT_HUE)
+        } else {
+            legacyHue(prefs.getString(KEY_THEME, null))
+        }
+        theme = AppTheme.fromHue(savedHue)
+        persistedHue = if (hasHue) AppTheme.normalizeHue(savedHue) else Float.NaN
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
@@ -148,8 +154,6 @@ object AppSettings {
         animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
         isDark = true
         loaded = true
-        // Keep the alias that started this task enabled until the app stops.
-        LauncherIcon.apply(context.applicationContext, theme, keepCurrent = true)
     }
 
     fun setLiquidGlass(context: Context, enabled: Boolean) {
@@ -231,18 +235,31 @@ object AppSettings {
     }
 
     /**
-     * Saves [next] for the next app start. The current session keeps the
-     * color that was loaded at launch.
+     * Applies [hue] right away. Saves it to disk only when [persist] is true,
+     * so dragging updates the whole app live and writes once at the end.
      */
-    fun saveTheme(context: Context, next: AppTheme) {
-        if (next == nextTheme) return
-        nextTheme = next
-        prefs(context).edit().putString(KEY_THEME, next.id).apply()
+    fun setAccentHue(context: Context, hue: Float, persist: Boolean = true) {
+        val normalized = AppTheme.normalizeHue(hue)
+        if (abs(normalized - theme.hue) > 0.01f) {
+            theme = AppTheme.fromHue(normalized)
+        }
+        if (persist && (persistedHue.isNaN() || abs(normalized - persistedHue) > 0.01f)) {
+            persistedHue = normalized
+            prefs(context).edit().putFloat(KEY_ACCENT_HUE, normalized).apply()
+        }
     }
 
-    /** Switches the launcher icon to the active theme. Called when the app stops. */
-    fun syncLauncherIcon(context: Context) {
-        LauncherIcon.apply(context.applicationContext, theme)
+    /** Hue used before custom colors existed, from the old named themes. */
+    private fun legacyHue(id: String?): Float = when (id) {
+        "ocean" -> 197f
+        "violet" -> 272f
+        "emerald" -> 160f
+        "sunset" -> 26f
+        "rose" -> 334f
+        "amber" -> 38f
+        "mint" -> 173f
+        "indigo" -> 235f
+        else -> AppTheme.DEFAULT_HUE
     }
 
     fun setDarkBackground(context: Context, level: Float) {

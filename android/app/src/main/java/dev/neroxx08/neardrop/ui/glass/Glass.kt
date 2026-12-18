@@ -573,10 +573,10 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
     }
 }
 
-/** App mark: a halo ring with an up arrow, drawn in the live theme accent. */
+/** App mark: a halo ring with an up arrow, always drawn in white. */
 @Composable
 fun BrandMark(modifier: Modifier = Modifier) {
-    val accent = HaloGold
+    val accent = Color.White
     Canvas(modifier = modifier) {
         val c = center
         val r = size.minDimension * 0.34f
