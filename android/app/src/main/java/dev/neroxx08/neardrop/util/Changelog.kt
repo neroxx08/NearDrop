@@ -13,6 +13,13 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.6",
+            summary = "NearDrop 0.7.6: a maintenance release with the same features and a new version number.",
+            changes = listOf(
+                "Version 0.7.6 is out.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.4",
             summary = "A new accent color slider with more colors, a cleaner Settings page, and an update dot instead of the toast.",
             changes = listOf(
