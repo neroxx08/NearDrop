@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.4",
+            summary = "A new accent color slider with more colors, a cleaner Settings page, and an update dot instead of the toast.",
+            changes = listOf(
+                "Settings is reorganized into clear sections: Appearance, Send animation, Motion, Device and App.",
+                "Accent color: a liquid slider plus more colors. Rose, Amber, Mint and Indigo join Ocean, Violet, Emerald and Sunset.",
+                "Preview mode is removed: pick a color and tap Apply changes. The new color is used the next time you open NearDrop.",
+                "Updates: the startup toasts are removed. When an update is available, the Updates row shows a red dot and Update Available.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.3.3",
             summary = "Dark mode only: light mode is removed, so NearDrop always stays dark.",
             changes = listOf(

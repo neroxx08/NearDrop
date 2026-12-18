@@ -73,12 +73,12 @@ object AppSettings {
     /** Haptics actually play only when the phone supports them and they are on. */
     val hapticsActive: Boolean get() = hapticsSupported && haptics
 
-    /** Color shown right now (a preview until it is applied). */
+    /** Color in use for this app session. */
     var theme by mutableStateOf(AppTheme.Ocean)
         private set
 
-    /** Color that is saved. */
-    var appliedTheme by mutableStateOf(AppTheme.Ocean)
+    /** Color saved for the next app start. */
+    var nextTheme by mutableStateOf(AppTheme.Ocean)
         private set
 
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
@@ -138,7 +138,7 @@ object AppSettings {
             prefs.contains("devices") || prefs.contains("destination_id")
         setupDone = prefs.getBoolean(KEY_SETUP, hadExistingData)
         theme = AppTheme.fromId(prefs.getString(KEY_THEME, null))
-        appliedTheme = theme
+        nextTheme = theme
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
@@ -149,7 +149,7 @@ object AppSettings {
         isDark = true
         loaded = true
         // Keep the alias that started this task enabled until the app stops.
-        LauncherIcon.apply(context.applicationContext, appliedTheme, keepCurrent = true)
+        LauncherIcon.apply(context.applicationContext, theme, keepCurrent = true)
     }
 
     fun setLiquidGlass(context: Context, enabled: Boolean) {
@@ -230,27 +230,19 @@ object AppSettings {
         prefs(context).edit().putString(KEY_LAST_SEEN, version).apply()
     }
 
-    /** Shows a color preview right away; nothing is saved yet. */
-    fun previewTheme(next: AppTheme) {
-        if (next != theme) theme = next
+    /**
+     * Saves [next] for the next app start. The current session keeps the
+     * color that was loaded at launch.
+     */
+    fun saveTheme(context: Context, next: AppTheme) {
+        if (next == nextTheme) return
+        nextTheme = next
+        prefs(context).edit().putString(KEY_THEME, next.id).apply()
     }
 
-    /** Drops a preview that was not applied and returns to the saved look. */
-    fun cancelThemePreview() {
-        if (theme != appliedTheme) theme = appliedTheme
-    }
-
-    /** Saves the previewed color. The launcher icon follows when the app stops. */
-    fun applyTheme(context: Context) {
-        if (theme != appliedTheme) {
-            appliedTheme = theme
-            prefs(context).edit().putString(KEY_THEME, appliedTheme.id).apply()
-        }
-    }
-
-    /** Switches the launcher icon to the applied theme. Called when the app stops. */
+    /** Switches the launcher icon to the active theme. Called when the app stops. */
     fun syncLauncherIcon(context: Context) {
-        LauncherIcon.apply(context.applicationContext, appliedTheme)
+        LauncherIcon.apply(context.applicationContext, theme)
     }
 
     fun setDarkBackground(context: Context, level: Float) {

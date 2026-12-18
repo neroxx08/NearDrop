@@ -42,7 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +80,7 @@ import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
 import dev.neroxx08.neardrop.ui.glass.liquidGlass
 import dev.neroxx08.neardrop.ui.glass.rememberEnter
 import dev.neroxx08.neardrop.ui.theme.AppTheme
+import dev.neroxx08.neardrop.ui.theme.Danger
 import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Night
 import dev.neroxx08.neardrop.ui.theme.Starlight
@@ -92,10 +92,10 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 
 /**
  * Settings, rebuilt from scratch on a black canvas with liquid glass cards.
- * Everything lives on this page, inside Personalization: accent color
- * (previewed live, saved with Apply changes), liquid glass on/off, Motion
- * (haptics and 120 Hz) and Send animation, then devices, permissions, updates
- * and about. A liquid search bar filters the page as you type.
+ * Sections: Appearance (accent color saved for the next app start, liquid
+ * glass), Send animation, Motion (haptics and 120 Hz), Device (devices and
+ * permissions) and App (updates and about). A liquid search bar filters the
+ * page as you type.
  */
 @Composable
 fun SettingsTab(
@@ -104,6 +104,7 @@ fun SettingsTab(
     onOpenPanel: (SettingsPanel?) -> Unit,
     onOpenDevices: () -> Unit = {},
     onPreviewAnimation: () -> Unit = {},
+    availableUpdateVersion: String? = null,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -114,16 +115,17 @@ fun SettingsTab(
     var starsValue by remember { mutableFloatStateOf(AppSettings.animStars) }
     var suctionValue by remember { mutableFloatStateOf(AppSettings.animSuction) }
     var hapticStrength by remember { mutableFloatStateOf(AppSettings.hapticStrength) }
-    val pending = AppSettings.theme != AppSettings.appliedTheme
-
-    DisposableEffect(Unit) {
-        onDispose { AppSettings.cancelThemePreview() }
-    }
+    var selectedTheme by remember { mutableStateOf(AppSettings.nextTheme) }
+    val pending = selectedTheme != AppSettings.nextTheme
 
     val q = query.trim().lowercase()
 
     // ---- What each block answers to in the search bar ----
-    val showAccent = matches(q, "Accent color", "ocean violet emerald sunset theme colour color")
+    val showAccent = matches(
+        q,
+        "Accent color",
+        "ocean violet emerald sunset rose amber mint indigo theme colour color palette slider",
+    )
     val showGlass = matches(q, "Liquid glass", "blur lens transparency effects")
     val lookVisible = showAccent || showGlass
 
@@ -142,7 +144,7 @@ fun SettingsTab(
     val showPermissions = matches(q, "Permissions", "background nfc clipboard wifi notifications battery install")
     val deviceVisible = showDevices || showPermissions
 
-    val showUpdates = matches(q, "Updates", "update version what's new changelog release")
+    val showUpdates = matches(q, "Updates", "update available version what's new changelog release")
     val showAbout = matches(q, "About", "version credits setup info")
     val appVisible = showUpdates || showAbout
 
@@ -198,38 +200,42 @@ fun SettingsTab(
                 }
             }
 
-            if (lookVisible || animVisible || motionVisible) {
-                SettingsSectionLabel("Personalization")
-                if (lookVisible) {
-                    GlassCard(
-                        backdrop = backdrop,
-                        shape = RoundedCornerShape(28.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        modifier = Modifier.rememberEnter(delayMillis = 60),
-                    ) {
-                        if (showAccent) {
-                            AccentBlock(haptics = haptics)
-                            if (showGlass) SettingsDivider()
-                        }
-                        if (showGlass) {
-                            SettingsToggleRow(
-                                title = "Liquid glass",
-                                subtitle = "Blur, lens and reflections across the app",
-                                selected = AppSettings.liquidGlass,
-                                backdrop = backdrop,
-                                onSelect = { enabled ->
-                                    if (enabled) haptics.select() else haptics.tick()
-                                    AppSettings.setLiquidGlass(context, enabled)
-                                },
-                            )
-                        }
+            if (lookVisible) {
+                SettingsSectionLabel("Appearance", Modifier.rememberEnter(delayMillis = 60))
+                GlassCard(
+                    backdrop = backdrop,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.rememberEnter(delayMillis = 60),
+                ) {
+                    if (showAccent) {
+                        AccentColorPicker(
+                            selected = selectedTheme,
+                            onSelect = { selectedTheme = it },
+                            backdrop = backdrop,
+                            haptics = haptics,
+                            subtitle = "Slide to pick a color, then tap Apply changes. The color is used the next time you open NearDrop.",
+                        )
+                        if (showGlass) SettingsDivider()
                     }
-                    if (animVisible || motionVisible) Spacer(Modifier.height(16.dp))
+                    if (showGlass) {
+                        SettingsToggleRow(
+                            title = "Liquid glass",
+                            subtitle = "Blur, lens and reflections across the app",
+                            selected = AppSettings.liquidGlass,
+                            backdrop = backdrop,
+                            onSelect = { enabled ->
+                                if (enabled) haptics.select() else haptics.tick()
+                                AppSettings.setLiquidGlass(context, enabled)
+                            },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(18.dp))
             }
 
             if (animVisible) {
-                SettingsSubLabel("Send animation", Modifier.rememberEnter(delayMillis = 70))
+                SettingsSectionLabel("Send animation", Modifier.rememberEnter(delayMillis = 80))
                 GlassCard(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
@@ -327,7 +333,7 @@ fun SettingsTab(
             }
 
             if (motionVisible) {
-                SettingsSubLabel("Motion", Modifier.rememberEnter(delayMillis = 100))
+                SettingsSectionLabel("Motion", Modifier.rememberEnter(delayMillis = 100))
                 GlassCard(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(28.dp),
@@ -453,9 +459,14 @@ fun SettingsTab(
                     if (showUpdates) {
                         SettingsOpenRow(
                             title = "Updates",
-                            subtitle = "Updates and what's new",
+                            subtitle = if (availableUpdateVersion != null) {
+                                "Update Available"
+                            } else {
+                                "Updates and what's new"
+                            },
                             glyph = GLYPH_UPDATES,
                             haptics = haptics,
+                            dot = availableUpdateVersion != null,
                             onClick = {
                                 keyboard?.hide()
                                 focus.clearFocus()
@@ -481,7 +492,7 @@ fun SettingsTab(
             }
         }
 
-        // Apply dock: slides up as soon as the accent color is previewed.
+        // Apply dock: slides up when a color is picked for the next app start.
         AnimatedVisibility(
             visible = pending && openPanel == null,
             enter = fadeIn(tween(180)) +
@@ -512,7 +523,7 @@ fun SettingsTab(
                 LiquidButton(
                     onClick = {
                         haptics.select()
-                        AppSettings.applyTheme(context)
+                        AppSettings.saveTheme(context, selectedTheme)
                     },
                     backdrop = backdrop,
                     tint = AppSettings.theme.buttonTint,
@@ -648,7 +659,7 @@ private fun LiquidSearchBar(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+private fun SettingsSectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall.copy(
@@ -657,21 +668,7 @@ private fun SettingsSectionLabel(text: String) {
             fontSize = 11.sp,
         ),
         color = HaloGold.copy(alpha = 0.9f),
-        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
-    )
-}
-
-/** Smaller heading for a group inside Personalization (Motion, Send animation). */
-@Composable
-private fun SettingsSubLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-        ),
-        color = Starlight.copy(alpha = 0.78f),
-        modifier = modifier.padding(start = 8.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 6.dp, bottom = 8.dp),
     )
 }
 
@@ -684,115 +681,6 @@ private fun SettingsDivider() {
             .height(1.dp)
             .background(Starlight.copy(alpha = 0.07f)),
     )
-}
-
-/** Four liquid swatches for the accent color; tapping previews the color live. */
-@Composable
-private fun AccentBlock(haptics: Haptics) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Accent color",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Starlight,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Tap a color to preview it, then Apply changes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.55f),
-                )
-            }
-            Text(
-                text = AppSettings.theme.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = HaloGold,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            AppTheme.entries.forEach { theme ->
-                val selected = theme == AppSettings.theme
-                val scale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 1f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-                    label = "swatch-scale-${theme.id}",
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            if (theme != AppSettings.theme) {
-                                haptics.select()
-                                AppSettings.previewTheme(theme)
-                            }
-                        }
-                        .padding(vertical = 4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(theme.tabAccent, theme.buttonTint)),
-                            )
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) Starlight else Color.White.copy(alpha = 0.18f),
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (selected) {
-                            Canvas(modifier = Modifier.size(18.dp)) {
-                                val path = Path().apply {
-                                    moveTo(size.width * 0.14f, size.height * 0.52f)
-                                    lineTo(size.width * 0.40f, size.height * 0.78f)
-                                    lineTo(size.width * 0.88f, size.height * 0.24f)
-                                }
-                                drawPath(
-                                    path = path,
-                                    color = Color.White,
-                                    style = Stroke(
-                                        width = size.minDimension * 0.14f,
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = theme.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (selected) HaloGold else Starlight.copy(alpha = 0.5f),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -840,6 +728,7 @@ private fun SettingsOpenRow(
     glyph: Int,
     haptics: Haptics,
     onClick: () -> Unit,
+    dot: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -857,16 +746,27 @@ private fun SettingsOpenRow(
         SettingsRowGlyph(glyph)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Starlight,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Starlight,
+                )
+                if (dot) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF453A)),
+                    )
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.55f),
+                color = if (dot) Danger else Starlight.copy(alpha = 0.55f),
             )
         }
         Spacer(Modifier.width(8.dp))

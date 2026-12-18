@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft glow around the ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"
+        android:strokeColor="#40C7D2FE"
+        android:strokeWidth="10" />
+    <!-- Halo ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"
+        android:strokeColor="#C7D2FE"
+        android:strokeWidth="3.6" />
+    <!-- Up arrow -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,63 L54,45 M45.5,53.5 L54,45 L62.5,53.5"
+        android:strokeColor="#C7D2FE"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.6" />
+</vector>

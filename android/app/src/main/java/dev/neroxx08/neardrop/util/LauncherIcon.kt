@@ -23,6 +23,10 @@ object LauncherIcon {
         AppTheme.Violet -> "IconViolet"
         AppTheme.Emerald -> "IconEmerald"
         AppTheme.Sunset -> "IconSunset"
+        AppTheme.Rose -> "IconRose"
+        AppTheme.Amber -> "IconAmber"
+        AppTheme.Mint -> "IconMint"
+        AppTheme.Indigo -> "IconIndigo"
     }
 
     private fun isEnabled(pm: PackageManager, component: ComponentName): Boolean =

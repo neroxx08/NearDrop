@@ -74,22 +74,14 @@ fun SetupScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     var deviceName by remember { mutableStateOf(store.thisDeviceName) }
-    val themes = AppTheme.entries
-    val current = AppSettings.theme
-    val themeIndex = themes.indexOf(current).coerceAtLeast(0)
-    var sliderValue by remember { mutableFloatStateOf(themeIndex.toFloat()) }
+    var selectedTheme by remember { mutableStateOf(AppSettings.nextTheme) }
     val hapticsSupported = AppSettings.hapticsSupported
 
     fun close() {
-        AppSettings.cancelThemePreview()
         onClose()
     }
 
     BackHandler(enabled = canClose) { close() }
-
-    DisposableEffect(Unit) {
-        onDispose { AppSettings.cancelThemePreview() }
-    }
 
     Box(
         modifier = Modifier
@@ -157,70 +149,15 @@ fun SetupScreen(
                 backdrop = backdrop,
                 modifier = Modifier.rememberEnter(delayMillis = 110),
                 shape = RoundedCornerShape(24.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Accent color", style = MaterialTheme.typography.titleMedium, color = Starlight)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${current.label} — pick your color.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.58f),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        themes.forEach { theme ->
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(theme.tabAccent)
-                                    .border(
-                                        1.dp,
-                                        if (theme == current) Starlight else Starlight.copy(alpha = 0.2f),
-                                        CircleShape,
-                                    ),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                LiquidSlider(
-                    value = { sliderValue },
-                    onValueChange = { raw ->
-                        val index = raw.roundToInt().coerceIn(0, themes.lastIndex)
-                        sliderValue = index.toFloat()
-                        val picked = themes[index]
-                        if (picked != AppSettings.theme) {
-                            haptics.select()
-                            AppSettings.previewTheme(picked)
-                        }
-                    },
-                    valueRange = 0f..themes.lastIndex.toFloat(),
-                    visibilityThreshold = 0.01f,
+                AccentColorPicker(
+                    selected = selectedTheme,
+                    onSelect = { selectedTheme = it },
                     backdrop = backdrop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    steps = themes.lastIndex,
+                    haptics = haptics,
+                    subtitle = "Slide to pick a color. It is used the next time you open NearDrop.",
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    themes.forEachIndexed { index, theme ->
-                        Text(
-                            text = theme.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (index == themeIndex) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (index == themeIndex) HaloGold else Starlight.copy(alpha = 0.45f),
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -291,7 +228,7 @@ fun SetupScreen(
             LiquidButton(
                 onClick = {
                     store.thisDeviceName = deviceName
-                    AppSettings.applyTheme(context)
+                    AppSettings.saveTheme(context, selectedTheme)
                     AppSettings.setSetupDone(context, true)
                     if (!canClose) AppSettings.markVersionSeen(context)
                     haptics.select()

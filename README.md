@@ -53,7 +53,7 @@ The project has two parts:
 
 | What | File | Notes |
 | --- | --- | --- |
-| **Android 9+** | `NearDrop-android-0.7.3.3.apk` | Latest Android release |
+| **Android 9+** | `NearDrop-android-0.7.4.apk` | Latest Android release |
 | **PC** — Fedora · Niri · DMS | `NearDrop-pc-0.4.0.tar.gz` | Service, command line tool, DMS widget and installer |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.

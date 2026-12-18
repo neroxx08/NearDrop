@@ -2,7 +2,6 @@ package dev.neroxx08.neardrop.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -197,8 +196,7 @@ fun AppScreen(
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
-    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
-    var updateToastDone by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
 
     // Arrival feedback lives here, not in the Receive tab: switching tabs must
     // never replay the vibration or the animation for an old file.
@@ -256,16 +254,14 @@ fun AppScreen(
         }
     }
 
-    // Check GitHub once at app open: a small toast says it is checking, and the
-    // update toast appears if a newer release exists.
+    // Check GitHub once at app open: no toast, Settings shows a red dot when a
+    // newer release exists.
     LaunchedEffect(Unit) {
         while (showSetup || showWhatsNew) delay(200)
         delay(600)
-        Toast.makeText(context.applicationContext, "Verifying for updates…", Toast.LENGTH_SHORT).show()
         val result = AppUpdater.checkForUpdates(BuildConfig.VERSION_NAME)
         if (result is UpdateState.Available) {
-            pendingUpdate = result.info
-            Toast.makeText(context.applicationContext, "Update Available", Toast.LENGTH_SHORT).show()
+            availableUpdate = result.info
         }
     }
 
@@ -404,6 +400,7 @@ fun AppScreen(
                                     .putExtra(ShareActivity.EXTRA_DEMO, true),
                             )
                         },
+                        availableUpdateVersion = availableUpdate?.version,
                     )
                 }
             }
@@ -629,39 +626,6 @@ fun AppScreen(
                             AppSettings.markVersionSeen(context)
                             showWhatsNew = false
                         },
-                    )
-                }
-            }
-
-            // Small liquid toast when a newer release is on GitHub; hidden while another overlay is open.
-            val updateInfo = pendingUpdate
-            AnimatedVisibility(
-                visible = updateInfo != null && !updateToastDone && !overlayOpen,
-                enter = slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.70f, stiffness = 360f),
-                    initialOffsetY = { -it },
-                ) + fadeIn(tween(220)) +
-                    scaleIn(initialScale = 0.90f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 320f)),
-                exit = slideOutVertically(
-                    animationSpec = tween(240, easing = FastOutSlowInEasing),
-                    targetOffsetY = { -it },
-                ) + fadeOut(tween(170)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp)
-                    .padding(top = 8.dp),
-            ) {
-                if (updateInfo != null) {
-                    UpdateAvailableToast(
-                        info = updateInfo,
-                        backdrop = backdrop,
-                        haptics = haptics,
-                        onOpen = {
-                            updateToastDone = true
-                            settingsPanel = SettingsPanel.Updates
-                        },
-                        onTimeout = { updateToastDone = true },
                     )
                 }
             }
