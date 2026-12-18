@@ -156,7 +156,7 @@ fun SetupScreen(
                     onSelect = { selectedTheme = it },
                     backdrop = backdrop,
                     haptics = haptics,
-                    subtitle = "Slide to pick a color. It is used the next time you open NearDrop.",
+                    subtitle = "Slide the lens over the colors. It is used the next time you open NearDrop.",
                 )
             }
 

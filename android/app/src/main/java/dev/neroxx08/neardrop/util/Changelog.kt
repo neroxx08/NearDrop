@@ -13,6 +13,14 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.7.7",
+            summary = "A new liquid glass accent color slider: a color panel with a round glass lens that slides over it.",
+            changes = listOf(
+                "Accent color: the slider is now a liquid glass panel of colors with a round lens that magnifies the color under it.",
+                "Drag the lens or tap a color on the panel; the color still applies the next time you open NearDrop.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.7.6",
             summary = "NearDrop 0.7.6: a maintenance release with the same features and a new version number.",
             changes = listOf(

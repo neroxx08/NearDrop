@@ -214,7 +214,7 @@ fun SettingsTab(
                             onSelect = { selectedTheme = it },
                             backdrop = backdrop,
                             haptics = haptics,
-                            subtitle = "Slide to pick a color, then tap Apply changes. The color is used the next time you open NearDrop.",
+                            subtitle = "Slide the lens over the colors, then tap Apply changes. The color is used the next time you open NearDrop.",
                         )
                         if (showGlass) SettingsDivider()
                     }
