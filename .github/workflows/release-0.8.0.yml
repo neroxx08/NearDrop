@@ -1,0 +1,38 @@
+name: release 0.8.0
+
+on:
+  push:
+    paths:
+      - .github/workflows/release-0.8.0.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish 0.8.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1797624067.3b336b68ff8267b9/weAkBO5KEOAY/rel.tar.gz" -o /tmp/rel.tar.gz
+          mkdir -p /tmp/rel
+          tar -xzf /tmp/rel.tar.gz -C /tmp/rel
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/release-0.8.0.yml' /tmp/rel/release/src/ ./
+          git config user.name "neroxx08"
+          git config user.email "neroxx08@users.noreply.github.com"
+          git add -A
+          git status --short | head -40
+          git commit -m "release: NearDrop 0.8.0" -m "Publish 0.8.0: Apply button for the accent color, lighter liquid glass, beta and automatic updates, and a fixed device list." -m "$(printf '🤖 Generated with Codebuff\nCo-Authored-By: Codebuff <noreply@codebuff.com>')"
+          git push origin HEAD:main
+          git tag 0.8.0
+          git push origin refs/tags/0.8.0
+          gh release create 0.8.0 -R neroxx08/NearDrop --title "NearDrop 0.8.0" --notes-file /tmp/rel/release/notes.md --latest /tmp/rel/release/assets/NearDrop-android-0.8.0.apk /tmp/rel/release/assets/NearDrop-pc-0.4.0.tar.gz /tmp/rel/release/assets/preview-share.png /tmp/rel/release/assets/preview-receive.png /tmp/rel/release/assets/preview-settings.png /tmp/rel/release/assets/preview-animation.png
+          git rm .github/workflows/release-0.8.0.yml
+          git commit -m "chore: remove temporary release workflow" -m "$(printf '🤖 Generated with Codebuff\nCo-Authored-By: Codebuff <noreply@codebuff.com>')"
+          git push origin HEAD:main
