@@ -13,28 +13,29 @@ NearDrop shares files, photos and clipboard text between your phone and your PC 
 | Platform | Version | Download | Requirements |
 | --- | --- | --- | --- |
 | **Android** | **0.8.0** | [`NearDrop-android-0.8.0.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.8.0.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **0.4.0** | [`NearDrop-pc-0.4.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-pc-0.4.0.tar.gz) | Python 3 and systemd user services; the DMS widget needs DMS (DankMaterialShell) on Wayland |
+| **Linux (PC)** | **0.4.0** | [`NearDrop-pc-0.4.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-pc-0.4.0.tar.gz) | Python 3 and systemd user services |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
 
 ## Linux compatibility check
 
-| Distro | Service + CLI | Installer | DMS widget | Status |
-| --- | --- | --- | --- | --- |
-| **Fedora Workstation** (Niri + DMS) | Works | Works | Works | Main target |
-| **Ubuntu 24.04** | Tested: discovery, pairing, transfer, receive | Tested: files copied | Needs DMS | Service and installer work |
-| **Debian, Arch, openSUSE, others** | Not tested | Not tested | Needs DMS | Expected to work; not officially tested |
+| Distro | Service + CLI | Installer | Status |
+| --- | --- | --- | --- |
+| **Fedora Workstation** | Works | Works | Main target |
+| **Ubuntu 24.04** | Tested: discovery, pairing, transfer, receive | Tested: files copied | Service and installer work |
+| **Debian, Arch, openSUSE, others** | Not tested | Not tested | Expected to work; not officially tested |
 
-- The service uses only the Python 3 standard library. DMS and Niri are needed only for the desktop widget; without DMS, notifications use `notify-send`.
-- On Ubuntu 24.04, the installer copies the service, CLI, systemd unit and DMS plugin. The firewall step only handles `firewalld`. If `ufw` is active, open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
-- Ubuntu 24.04 was tested with the service and installer only: not with the Android app over Wi-Fi, and not with the DMS widget.
+- **The DMS desktop widget is not available yet.** It worked badly in testing, so it is not supported for now and does not ship as a working feature. The PC side is the background service and `neardropctl` (status, pair code, rename, unpair).
+- The service uses only the Python 3 standard library. Desktop notifications use `notify-send`.
+- On Ubuntu 24.04, the installer copies the service, CLI and systemd unit. The firewall step only handles `firewalld`. If `ufw` is active, open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
+- Ubuntu 24.04 was tested with the service and installer only: not with the Android app over Wi-Fi.
 
 NearDrop was called SimpleDrop before 0.4.0. The old SimpleDrop releases stay on the [Releases](https://github.com/neroxx08/NearDrop/releases) page with an `Archive` title prefix.
 
 The project has two parts:
 
 - **NearDrop for Android** — a Liquid Glass app with three tabs: Send, Receive and Settings. Pick one or multiple files, switch between Tap-to-share (NFC) and Local (Wi-Fi or a paired PC) with the liquid tabs at the bottom, then tap Share. Devices and pairing live in Settings; Clipboard is hidden for now.
-- **NearDrop for PC** — a small service and a desktop widget. It targets Fedora with Niri and DMS; the service also runs on other Linux distros (see the compatibility check above). Support for all Linux distros is the next step.
+- **NearDrop for PC** — a small background service and `neardropctl`. It targets Fedora; the service also runs on other Linux distros (see the compatibility check above). The DMS desktop widget is not available yet (it worked badly in testing). Support for all Linux distros is the next step.
 
 <table>
   <tr>
@@ -69,7 +70,7 @@ The project has two parts:
 - **Extra settings**: Liquid glass on/off, 120 Hz and haptics.
 - **Setup screen** on first launch: device name, accent color, mode and options. You can reopen it from Settings.
 - **Built-in updates**: check GitHub releases, download the APK with a progress bar, then read What's new after the update.
-- **DMS widget (PC)**: hidden when idle; it appears during a transfer with a progress ring, percent and speed, and opens a control center with Live, Pair and Files tabs. One notification per batch.
+- **PC service (no widget yet)**: the background service and `neardropctl` handle pairing, receiving, status and the firewall check. The DMS desktop widget worked badly in testing, so it is not supported yet.
 
 ## Android
 
@@ -87,7 +88,7 @@ Optional: enable **NearDrop clipboard sync** in Android's accessibility settings
 
 ## PC (Linux)
 
-**Requirements:** Linux with Python 3 and systemd user services, `curl`, and DMS (DankMaterialShell) on Niri or another Wayland compositor for the widget. See the [Linux compatibility check](#linux-compatibility-check) above. For the shared clipboard, install `wl-clipboard` (`sudo dnf install wl-clipboard` on Fedora, `sudo apt install wl-clipboard` on Ubuntu). `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active. On other firewalls (for example `ufw`), open those two ports yourself. Upgrading from SimpleDrop: run `./install.sh install`; it removes the old SimpleDrop service, binaries and DMS plugin. Old config and received files are kept.
+**Requirements:** Linux with Python 3 and systemd user services, and `curl`. See the [Linux compatibility check](#linux-compatibility-check) above. For the shared clipboard, install `wl-clipboard` (`sudo dnf install wl-clipboard` on Fedora, `sudo apt install wl-clipboard` on Ubuntu). `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active. On other firewalls (for example `ufw`), open those two ports yourself. The DMS desktop widget is not available yet. Upgrading from SimpleDrop: run `./install.sh install`; it removes the old SimpleDrop service and binaries. Old config and received files are kept.
 
 ```bash
 tar -xzf NearDrop-pc-0.4.0.tar.gz
@@ -95,7 +96,7 @@ cd NearDrop-pc-0.4.0
 ./install.sh
 ```
 
-With no argument, `./install.sh` opens a menu: install or update, status, full check, restart the service, logs, reinstall the DMS plugin, open the firewall, uninstall. The same actions work as commands:
+With no argument, `./install.sh` opens a menu: install or update, status, full check, restart the service, logs, open the firewall, uninstall. The same actions work as commands:
 
 ```bash
 ./install.sh install      # install or update everything
@@ -104,8 +105,6 @@ With no argument, `./install.sh` opens a menu: install or update, status, full c
 ./install.sh doctor       # full check: versions, service, plugin, firewall
 ./install.sh uninstall    # remove NearDrop (keeps settings and files)
 ```
-
-Then in DMS: **Settings → Plugins → Scan for Plugins**, enable **NearDrop**, and add it to your DankBar.
 
 - **Received files**: in your Pictures folder under `NearDrop` (run `neardropctl status` to see the exact path).
 - **Config and paired phones**: `~/.config/neardrop/config.json` (mode 600).
@@ -117,10 +116,10 @@ More PC details are in `pc/README.md`, inside the release archive.
 ## Pair and send
 
 1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
-2. On the PC, get the 6-digit code: run `neardropctl code`, or open the Pair tab in the NearDrop widget during or right after a transfer.
+2. On the PC, get the 6-digit code: run `neardropctl code` or `neardropctl status`.
 3. On the phone: **Settings → Devices → Pair a PC**, pick your PC in the list (or open **Enter the PC address manually** and type its IP address), and enter the code.
 4. Share files from any app to NearDrop and swipe up, or open NearDrop → **Send**, tap **Pick one or multiple files**, keep **Local** selected and tap **Share**. In the send flow, choose PC or Android, pick the exact device and tap **Send to <device>**.
-5. Files arrive on the PC, the DMS capsule shows progress, and one notification appears for the whole batch.
+5. Files arrive on the PC, `neardropctl status` shows the recent files, and one notification appears for the whole batch.
 
 Phone to phone (both Android 9+ with NFC, same Wi-Fi): keep NearDrop open on the **Receive** tab of the receiving phone, open the share sheet on the sending phone, pick NearDrop, then hold the two phones together. The sending phone shows a glowing tap burst, the photos fly into the top light by themselves, and they appear on the receiving phone a moment later. NFC is only used to pass the address and one-time session key; the files travel over Wi-Fi.
 
@@ -135,7 +134,7 @@ If the PC does not show up on the phone, check that both devices are on the same
 - **Transfers**: HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
 - **Phone to phone (Android)**: while NearDrop is open, the phone runs a small HTTP server on a random port and answers NFC readers through host card emulation (custom AID `NEARDROP-ANDROID`). The sending phone reads the receiver's name, Wi-Fi address, port and one-time session token from the NFC payload, then uploads each file to `POST /v1/transfer` with that token.
 - **Clipboard**: `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC reads and writes the clipboard with `wl-clipboard` (with a fallback to `dms cl copy` for writing). The last 20 clips stay in memory.
-- **Widget**: a local admin API (`/v1/admin/status`, `/v1/admin/pill` and others) drives the DMS capsule and its popout.
+- **Admin API**: a local API (`/v1/admin/status` and others) returns the service state for `neardropctl` and the future desktop widget.
 
 ## Privacy
 
@@ -151,7 +150,8 @@ Versions use the form `0.X.Y-revZ`. Small updates bump the revision (`rev1`, `re
 
 ## Roadmap
 
-- [x] Android app and Linux companion (Fedora, Niri + DMS)
+- [x] Android app and Linux companion (Fedora)
+- [ ] DMS desktop widget: not supported yet (worked badly in testing)
 - [x] Rename to NearDrop (0.4.0)
 - [x] Linux service checked on Ubuntu 24.04
 - [ ] Linux for all distros: portable PC side and official packages
