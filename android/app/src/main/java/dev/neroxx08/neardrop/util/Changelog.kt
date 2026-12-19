@@ -13,6 +13,18 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.0.1",
+            summary = "NearDrop 1.0.1 adds the Ready to receive signal on the PC and sending files from the PC to the phone. On the PC everything now lives in the DMS widget.",
+            changes = listOf(
+                "Send → Local: picking a PC immediately shows “Ready to receive…” on the PC overlay, and it fades out when you pick another device, start the send or close the app (2 s heartbeat, 6 s timeout).",
+                "PC → phone: the NearDrop DMS widget Send tab finds nearby Android phones on the Wi-Fi, lets you pick files (picker or drag & drop) and sends them to this phone with a starry animation. Accepting incoming PC files needs no setup.",
+                "On the PC, the separate GTK settings window is removed: Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, appearance and in-app updates) are in the DMS widget; neardropctl stays as the CLI fallback.",
+                "PC appearance can be changed from the widget: dark/light/system theme, accent colour, animation speed and star density, shared with the receive overlay.",
+                "Version 1.0.1 (versionCode 51).",
+                "Everything from 1.0.0 is kept: Ready to send with star suction and liquid Send, liquid Profiles tabs, refresh rate picker and Preview Send button.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.0.0",
             summary = "NearDrop 1.0.0 restarts releases on a clean base: one release for Android (android-v) and one for Linux (linux-v). In-app updates keep working with the new Android tag.",
             changes = listOf(

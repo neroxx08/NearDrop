@@ -9,7 +9,6 @@
 #   ./install.sh doctor          full check (versions, service, plugin, firewall...)
 #   ./install.sh restart         restart neardropd
 #   ./install.sh logs            show the last service logs
-#   ./install.sh ui              open the NearDrop PC settings window (native window)
 #   ./install.sh plugin          reinstall the DMS plugin only
 #   ./install.sh firewall        open ports 8787/tcp and 8787/udp in firewalld
 #   ./install.sh uninstall       remove NearDrop (keeps config and received files)
@@ -151,12 +150,8 @@ require_sources() {
     for f in \
         "$SCRIPT_DIR/neardropd" \
         "$SCRIPT_DIR/neardropctl" \
-        "$SCRIPT_DIR/neardrop-ui" \
-        "$SCRIPT_DIR/neardrop-app" \
         "$SCRIPT_DIR/neardrop-overlay" \
         "$SCRIPT_DIR/systemd/neardropd.service" \
-        "$SCRIPT_DIR/assets/neardrop.svg" \
-        "$SCRIPT_DIR/assets/neardrop.desktop" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml"; do
@@ -243,17 +238,17 @@ run_pkg_install() {
 
 ensure_gtk_deps() {
     if gtk_available; then
-        ok "GTK3 + PyGObject ready for the PC app"
+        ok "GTK3 + PyGObject ready for the receive overlay"
         return 0
     fi
     if [ "${NEARDROP_GTK_AUTO_INSTALL:-1}" = "0" ]; then
-        warn "GTK3 / PyGObject missing; the PC app window will not start."
+        warn "GTK3 / PyGObject missing; the receive overlay will not start."
         warn "Install python3-gi, python3-gi-cairo and gir1.2-gtk-3.0 (Debian/Ubuntu) or python3-gobject, gtk3 and python3-cairo (Fedora)."
         return 1
     fi
     local hint=""
     if command -v apt-get >/dev/null 2>&1; then
-        step "Installing the PC app dependencies: python3-gi python3-gi-cairo gir1.2-gtk-3.0"
+        step "Installing GTK3 / PyGObject for the receive overlay: python3-gi python3-gi-cairo gir1.2-gtk-3.0"
         hint="sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0"
         if run_pkg_install apt-get update -qq >/dev/null 2>&1 \
             && run_pkg_install apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 >/dev/null 2>&1 \
@@ -262,21 +257,21 @@ ensure_gtk_deps() {
             return 0
         fi
     elif command -v dnf >/dev/null 2>&1; then
-        step "Installing the PC app dependencies: python3-gobject gtk3 python3-cairo"
+        step "Installing GTK3 / PyGObject for the receive overlay: python3-gobject gtk3 python3-cairo"
         hint="sudo dnf install -y python3-gobject gtk3 python3-cairo"
         if run_pkg_install dnf install -y python3-gobject gtk3 python3-cairo >/dev/null 2>&1 && gtk_available; then
             ok "GTK3 + PyGObject installed"
             return 0
         fi
     elif command -v pacman >/dev/null 2>&1; then
-        step "Installing the PC app dependencies: python-gobject gtk3 python-cairo"
+        step "Installing GTK3 / PyGObject for the receive overlay: python-gobject gtk3 python-cairo"
         hint="sudo pacman -S --noconfirm python-gobject gtk3 python-cairo"
         if run_pkg_install pacman -S --noconfirm python-gobject gtk3 python-cairo >/dev/null 2>&1 && gtk_available; then
             ok "GTK3 + PyGObject installed"
             return 0
         fi
     elif command -v zypper >/dev/null 2>&1; then
-        step "Installing the PC app dependencies: python3-gobject gtk3 python3-cairo"
+        step "Installing GTK3 / PyGObject for the receive overlay: python3-gobject gtk3 python3-cairo"
         hint="sudo zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0"
         if run_pkg_install zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0 >/dev/null 2>&1 && gtk_available; then
             ok "GTK3 + PyGObject installed"
@@ -285,7 +280,7 @@ ensure_gtk_deps() {
     else
         hint="install GTK3 and PyGObject (python3-gi, gir1.2-gtk-3.0) with your package manager"
     fi
-    warn "GTK3 / PyGObject could not be installed automatically; the PC app window will not start."
+    warn "GTK3 / PyGObject could not be installed automatically; the receive overlay will not start."
     warn "Install them with: $hint"
     warn "Then run: ./install.sh update"
     return 1
@@ -295,31 +290,27 @@ install_binaries() {
     install -d -m 0755 "$BIN_DIR"
     install -m 0755 "$SCRIPT_DIR/neardropd" "$BIN_DIR/neardropd"
     install -m 0755 "$SCRIPT_DIR/neardropctl" "$BIN_DIR/neardropctl"
-    install -m 0755 "$SCRIPT_DIR/neardrop-ui" "$BIN_DIR/neardrop-ui"
-    install -m 0755 "$SCRIPT_DIR/neardrop-app" "$BIN_DIR/neardrop-app"
     install -m 0755 "$SCRIPT_DIR/neardrop-overlay" "$BIN_DIR/neardrop-overlay"
+    # 1.0.1 removes the separate GTK settings app: everything lives in the DMS widget.
+    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui"
     install -d -m 0755 "$UNIT_DIR"
     install -m 0644 "$SCRIPT_DIR/systemd/neardropd.service" "$UNIT_DIR/$SERVICE_NAME.service"
-    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-ui, neardrop-app, neardrop-overlay)"
+    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-overlay)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
 }
 
 install_ui() {
-    # Remove the old browser web UI files installed by 0.7.0 and older.
+    # Remove the old browser web UI, the separate GTK settings app and its menu entry.
     rm -rf "$LEGACY_UI_DIR"
-    ok "Native PC settings window installed: $BIN_DIR/neardrop-app (GTK3)"
-    ok "Receive overlay installed: $BIN_DIR/neardrop-overlay (GTK3, borderless on Wayland)"
-    install -d -m 0755 "$ICON_DIR" "$APPS_DIR"
-    install -m 0644 "$SCRIPT_DIR/assets/neardrop.svg" "$ICON_DIR/neardrop.svg"
-    sed "s|^Exec=.*|Exec=$BIN_DIR/neardrop-ui|" "$SCRIPT_DIR/assets/neardrop.desktop" > "$APPS_DIR/neardrop.desktop"
-    chmod 0644 "$APPS_DIR/neardrop.desktop"
+    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$APPS_DIR/neardrop.desktop" "$ICON_DIR/neardrop.svg"
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database -q "$APPS_DIR" >/dev/null 2>&1 || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
     fi
-    ok "Menu entry installed: NearDrop (icon + ~/.local/share/applications/neardrop.desktop)"
+    ok "Receive overlay installed: $BIN_DIR/neardrop-overlay (GTK3, borderless on Wayland)"
+    ok "Settings live in the NearDrop DMS widget (no separate PC window)"
 }
 
 install_plugin() {
@@ -409,7 +400,7 @@ print_after_install() {
     echo "  Check versions : neardropctl status   (or: ./install.sh status)"
     echo "  Pair code      : neardropctl code"
     echo "  Service logs   : journalctl --user -u $SERVICE_NAME -f"
-    echo "  Open PC settings: neardrop-ui   (native window; or: ./install.sh ui)"
+    echo "  Open NearDrop   : DMS bar widget (click the NearDrop pill)"
     echo "  DMS plugin     : DMS Settings -> Plugins -> Scan for Plugins, enable NearDrop"
     code="$(service_json | python3 -c '
 import json, sys
@@ -472,24 +463,6 @@ action_plugin() {
     ok "If DMS does not show NearDrop: DMS Settings -> Plugins -> Scan for Plugins."
 }
 
-action_ui() {
-    local launcher="$BIN_DIR/neardrop-ui"
-    if [ ! -x "$launcher" ]; then
-        launcher="$SCRIPT_DIR/neardrop-ui"
-    fi
-    if [ ! -x "$launcher" ]; then
-        warn "neardrop-ui not found: run ./install.sh install first."
-        return 1
-    fi
-    if ! gtk_available; then
-        warn "GTK3 / PyGObject are missing: run ./install.sh update to install them."
-        return 1
-    fi
-    step "Opening the NearDrop PC settings"
-    NEARDROP_PORT="$(config_port)" NEARDROP_CONFIG_DIR="$NEARDROP_CONFIG_DIR" "$launcher" || \
-        warn "Could not open the PC app. Check that GTK3 and PyGObject are installed (python3-gi, gir1.2-gtk-3.0)."
-}
-
 action_firewall() {
     setup_firewall
 }
@@ -527,11 +500,6 @@ action_status() {
         echo "  DMS plugin       : $(plugin_version "$dir" || echo missing)  ($dir)"
     done < <(plugin_targets)
     [ "$plugin_ok" -eq 1 ] || echo "  DMS plugin       : not found"
-    if [ -x "$BIN_DIR/neardrop-app" ]; then
-        echo "  PC settings      : installed  ($BIN_DIR/neardrop-app, native GTK3)"
-    else
-        echo "  PC settings      : not installed"
-    fi
     if [ -x "$BIN_DIR/neardrop-overlay" ]; then
         echo "  Overlay          : installed  ($BIN_DIR/neardrop-overlay)"
     else
@@ -540,17 +508,12 @@ action_status() {
     if gtk_available; then
         echo "  GTK3 / PyGObject : ready"
     else
-        echo "  GTK3 / PyGObject : missing (PC settings window cannot start)"
+        echo "  GTK3 / PyGObject : missing (overlay cannot start)"
     fi
     if layer_shell_available; then
         echo "  Layer shell      : ready (borderless dimmed overlay)"
     else
         echo "  Layer shell      : not installed (overlay falls back to a fullscreen window)"
-    fi
-    if [ -x "$BIN_DIR/neardrop-ui" ]; then
-        echo "  Launcher         : $BIN_DIR/neardrop-ui"
-    else
-        echo "  Launcher         : not installed"
     fi
     echo
     if [ -n "$svc" ] && [ -n "$src" ] && [ "$svc" != "$src" ]; then
@@ -598,12 +561,6 @@ action_doctor() {
         problems=$((problems + 1))
     fi
 
-    if [ -x "$BIN_DIR/neardrop-app" ]; then
-        ok "Native PC settings window found: $BIN_DIR/neardrop-app"
-    else
-        fail "PC settings window missing: $BIN_DIR/neardrop-app -> ./install.sh update"
-        problems=$((problems + 1))
-    fi
     if [ -x "$BIN_DIR/neardrop-overlay" ]; then
         ok "Receive overlay found: $BIN_DIR/neardrop-overlay"
     else
@@ -621,19 +578,6 @@ action_doctor() {
     else
         warn "gtk-layer-shell not installed: the overlay falls back to a fullscreen window (install gtk-layer-shell)"
     fi
-    if [ -x "$BIN_DIR/neardrop-ui" ]; then
-        ok "Launcher found: $BIN_DIR/neardrop-ui"
-    else
-        fail "Launcher missing: $BIN_DIR/neardrop-ui -> ./install.sh update"
-        problems=$((problems + 1))
-    fi
-    if [ -f "$APPS_DIR/neardrop.desktop" ] && [ -f "$ICON_DIR/neardrop.svg" ]; then
-        ok "Menu entry and icon installed (applications/neardrop.desktop, hicolor neardrop.svg)"
-    else
-        warn "Menu entry or icon missing -> ./install.sh update"
-        problems=$((problems + 1))
-    fi
-
     if service_active; then
         svc="$(service_version)"
         if [ -n "$svc" ] && [ "$svc" = "$src" ]; then
@@ -733,11 +677,10 @@ NearDrop installer and manager (source version $(source_version))
 
 Usage: ./install.sh [action]
 
-  install     install or update everything (programs, PC settings, overlay, service, DMS plugin)
+  install     install or update everything (programs, overlay, service, DMS plugin)
   update      update to the version in this folder and restart the service
-  ui          open the NearDrop PC settings window (native GTK3 window)
   status      show the version of this folder, the installed files and the running service
-  doctor      full check: versions, service, PC settings, overlay, GTK3, plugin, firewall
+  doctor      full check: versions, service, overlay, GTK3, plugin, firewall
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
   plugin      reinstall the DMS plugin only
@@ -760,18 +703,17 @@ show_menu() {
     echo "  3) Full check (doctor)"
     echo "  4) Restart the service"
     echo "  5) Show service logs"
-    echo "  6) Open the NearDrop PC settings window"
-    echo "  7) Reinstall the DMS plugin"
-    echo "  8) Open the firewall (8787 tcp/udp)"
-    echo "  9) Uninstall (keeps settings and files)"
-    echo " 10) Quit"
+    echo "  6) Reinstall the DMS plugin"
+    echo "  7) Open the firewall (8787 tcp/udp)"
+    echo "  8) Uninstall (keeps settings and files)"
+    echo "  9) Quit"
 }
 
 interactive_menu() {
     local choice confirm
     while true; do
         show_menu
-        printf "\nChoose an action [1-10]: "
+        printf "\nChoose an action [1-9]: "
         IFS= read -r choice || exit 0
         echo
         case "$choice" in
@@ -780,10 +722,9 @@ interactive_menu() {
             3) action_doctor; pause ;;
             4) action_restart; pause ;;
             5) action_logs; pause ;;
-            6) action_ui; pause ;;
-            7) action_plugin; pause ;;
-            8) action_firewall; pause ;;
-            9)
+            6) action_plugin; pause ;;
+            7) action_firewall; pause ;;
+            8)
                 read -r -p "Remove NearDrop (settings and received files are kept)? [y/N] " confirm
                 case "$confirm" in
                     y|Y|yes|YES) action_uninstall ;;
@@ -791,7 +732,7 @@ interactive_menu() {
                 esac
                 pause
                 ;;
-            10|q|Q) exit 0 ;;
+            9|q|Q) exit 0 ;;
             *) echo "Invalid choice: $choice"; pause ;;
         esac
     done
@@ -805,7 +746,6 @@ main() {
         doctor|check) action_doctor ;;
         restart) action_restart ;;
         logs|log) action_logs ;;
-        ui|app|open) action_ui ;;
         plugin|reload-plugin) action_plugin ;;
         firewall) action_firewall ;;
         uninstall|remove) action_uninstall ;;

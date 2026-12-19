@@ -309,6 +309,37 @@ object NearDropClient {
         val history: List<ClipEntry>,
     )
 
+    /**
+     * Tells the PC that this phone is getting ready to send files to it, so the
+     * PC can show "Ready to receive…" on its overlay. Best-effort heartbeat.
+     */
+    fun prepare(device: Device, deviceId: String, active: Boolean) {
+        val host = device.host
+        val token = device.token
+        if (host.isNullOrBlank() || token.isNullOrBlank()) return
+        val body = JSONObject().put("active", active).toString()
+        val connection = try {
+            (URL("http://$host:${device.port}/v1/prepare").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 900
+                readTimeout = 1400
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("X-NearDrop-Device", deviceId)
+                setRequestProperty("X-NearDrop-Token", token)
+            }
+        } catch (_: Throwable) {
+            return
+        }
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            connection.responseCode
+        } catch (_: Throwable) {
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun fetchClipboard(device: Device, deviceId: String): ClipboardSnapshot {
         val host = device.host
         val token = device.token

@@ -44,13 +44,19 @@ try:
 except Exception:
     GtkLayerShell = None
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 APP_NAME = "NearDrop"
 OVERLAY_HOLD = 2.8
 OVERLAY_IDLE_CLOSE = 3.5
-FADE_IN = 0.22
-FADE_OUT = 0.26
+FADE_IN = 0.26
+FADE_OUT = 0.30
 
+ACCENTS = {
+    "ocean": (76, 197, 242),
+    "violet": (150, 120, 255),
+    "emerald": (61, 220, 132),
+    "sunset": (255, 138, 101),
+}
 ACCENT = (76 / 255, 197 / 255, 242 / 255)
 GOLD = (245 / 255, 205 / 255, 130 / 255)
 STARLIGHT = (0.95, 0.97, 1.0)
@@ -187,13 +193,18 @@ def load_pixbuf_scaled(path, width, height):
 # ---------------------------------------------------------------------------
 
 class OverlayWindow(Gtk.Window):
-    def __init__(self, after_seq=0, since=0.0, port=None, expected_count=1, from_name=""):
+    def __init__(self, after_seq=0, since=0.0, port=None, expected_count=1, from_name="", waiting=False):
         super().__init__(title=f"{APP_NAME} receive")
         self.port = port or config_port()
         self.after_seq = int(after_seq or 0)
         self.since = float(since or time.time())
         self.expected_count = max(1, int(expected_count or 1))
         self.from_name = from_name or ""
+        self.waiting = bool(waiting)
+        self.prepare_name = ""
+        self.anim_speed = 1.0
+        self.star_scale = 1.0
+        self.accent_name = "ocean"
         self.stop_event = threading.Event()
         self.alive = True
         self._pending = None
@@ -269,7 +280,7 @@ class OverlayWindow(Gtk.Window):
                 random.random() < 0.34,
                 0.35 + random.random() * 0.55,
             )
-            for _ in range(132)
+            for _ in range(200)
         ]
         # Bursts: pixel-space particles rising from the bottom light line.
         self.bursts = []
@@ -377,10 +388,56 @@ class OverlayWindow(Gtk.Window):
         if status is not None:
             self._apply_status(status)
 
+    def _apply_appearance(self, cfg):
+        global ACCENT
+        if not isinstance(cfg, dict):
+            return
+        name = cfg.get("accent")
+        if name in ACCENTS and name != self.accent_name:
+            self.accent_name = name
+            rgb = ACCENTS[name]
+            new_accent = tuple(value / 255 for value in rgb)
+            if new_accent != ACCENT:
+                ACCENT = new_accent
+                self._bg_surface = None
+        try:
+            self.anim_speed = max(0.4, min(2.0, float(cfg.get("speed", 1.0))))
+        except (TypeError, ValueError):
+            self.anim_speed = 1.0
+        try:
+            self.star_scale = max(0.2, min(1.5, float(cfg.get("stars", 1.0))))
+        except (TypeError, ValueError):
+            self.star_scale = 1.0
+
     def _apply_status(self, status):
         self.status = status
+        self._apply_appearance(status.get("appearance"))
         now = self._anim_time
         self.transfer = status.get("transfer") or {}
+        if self.waiting:
+            prepare = status.get("prepare") or {}
+            self.prepare_name = str(prepare.get("name") or "")
+            last_done = status.get("last_done") or {}
+            seq = int(last_done.get("seq") or 0)
+            recent_now = status.get("recent") or []
+            recent_new = any(
+                item.get("path") and item.get("path") not in self.seen_paths
+                and float(item.get("at") or 0) + 0.001 >= self.since
+                for item in recent_now
+            )
+            if self.transfer.get("active") or recent_new:
+                self.waiting = False
+                self.closing = False
+                self.close_at = 0.0
+                if not self.from_name:
+                    self.from_name = self.transfer.get("from") or self.prepare_name or ""
+            elif not prepare.get("active"):
+                self._begin_close()
+                return
+            else:
+                if seq > self.after_seq:
+                    self.after_seq = seq
+                return
         if self.transfer.get("active"):
             overall = self.transfer.get("overall_percent")
             if not isinstance(overall, (int, float)):
@@ -497,11 +554,12 @@ class OverlayWindow(Gtk.Window):
             self.bursts = alive
 
         # Done hold then fade out.
-        if self.done and not self.closing and now - self.done_at >= OVERLAY_HOLD:
+        if self.done and not self.waiting and not self.closing and now - self.done_at >= OVERLAY_HOLD:
             self._begin_close()
-        # Never received anything: close quickly.
+        # Never received anything (not in waiting mode): close quickly.
         if (
-            not self.done
+            not self.waiting
+            and not self.done
             and not self.files
             and not self.transfer.get("active")
             and not self.closing
@@ -635,12 +693,14 @@ class OverlayWindow(Gtk.Window):
         band_h = max(120.0, min(190.0, h * 0.22))
         sin = math.sin
         cr.set_line_cap(0)
-        for x0, phase0, radius, speed, twinkle, seed, gold, alpha0 in self._stars:
-            phase = (phase0 + now * speed) % 1.0
-            x = x0 * w + sin(now * 0.8 + seed * 12.0) * 14.0 * phase
+        anim_now = now * self.anim_speed
+        star_count = max(8, min(len(self._stars), int(132 * self.star_scale)))
+        for x0, phase0, radius, speed, twinkle, seed, gold, alpha0 in self._stars[:star_count]:
+            phase = (phase0 + anim_now * speed) % 1.0
+            x = x0 * w + sin(anim_now * 0.8 + seed * 12.0) * 14.0 * phase
             y = core_y - phase * band_h * 1.05
             base = (sin(phase * math.pi) ** 0.7) * alpha0
-            tw = 0.65 + 0.35 * sin(now * twinkle + seed * 9.0)
+            tw = 0.65 + 0.35 * sin(anim_now * twinkle + seed * 9.0)
             alpha = base * tw * fade
             if gold:
                 cr.set_source_rgba(GOLD[0], GOLD[1], GOLD[2], alpha)
@@ -671,6 +731,30 @@ class OverlayWindow(Gtk.Window):
         # ---- Header -------------------------------------------------------
         transfer = self.transfer or {}
         from_name = self.from_name or transfer.get("from") or "your phone"
+        if self.waiting:
+            who = self.prepare_name
+            subtitle = (
+                f"{who} can send files to this PC"
+                if who else "Choose files on your phone and tap Send"
+            )
+            self._text(cr, widget, "NEARDROP", 0, 44, "Sans Bold 11", GOLD,
+                       alpha=0.9 * fade, width=w, align="center")
+            self._text(cr, widget, "Ready to receive…", 40, 68, "Sans Bold 34", STARLIGHT,
+                       alpha=fade, width=w - 80, align="center", ellipsize=True)
+            self._text(cr, widget, subtitle, 60, 122, "Sans 15", MUTED,
+                       alpha=fade, width=w - 120, align="center", ellipsize=True)
+            # Soft pulsing dots under the title.
+            pulse = 0.5 + 0.5 * math.sin(now * 2.4)
+            dot_y = 178.0
+            for i in range(3):
+                wave = 0.5 + 0.5 * math.sin(now * 3.0 - i * 0.8)
+                cr.set_source_rgba(
+                    GOLD[0], GOLD[1], GOLD[2],
+                    (0.25 + 0.65 * wave * (0.6 + 0.4 * pulse)) * fade,
+                )
+                cr.arc(w / 2 - 18 + i * 18, dot_y, 4.0, 0, TAU)
+                cr.fill()
+            return False
         if self.done:
             count = len(self.files) or int(
                 (self.status or {}).get("last_done", {}).get("count") or 1
@@ -878,6 +962,7 @@ def main():
     parser.add_argument("--port", type=int, default=None, help="service port")
     parser.add_argument("--count", type=int, default=1, help="expected file count")
     parser.add_argument("--from-name", default="", help="sender name")
+    parser.add_argument("--waiting", action="store_true", help="show Ready to receive until files arrive")
     args = parser.parse_args()
     if args.version:
         print(f"NearDrop overlay {VERSION}")
@@ -892,6 +977,7 @@ def main():
         port=args.port,
         expected_count=args.count,
         from_name=args.from_name or "",
+        waiting=args.waiting,
     )
     window.connect("destroy", lambda *_: Gtk.main_quit())
     try:

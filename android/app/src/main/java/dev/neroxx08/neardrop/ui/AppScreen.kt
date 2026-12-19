@@ -132,6 +132,7 @@ import dev.neroxx08.neardrop.util.UpdateInfo
 import dev.neroxx08.neardrop.util.UpdateState
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -185,6 +186,7 @@ fun AppScreen(
     var sendFiles by remember { mutableStateOf<List<Uri>?>(null) }
     var pickedFiles by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var sendMode by remember { mutableStateOf(SendMode.Local) }
+    var prepareArmed by remember { mutableStateOf(true) }
     var shareBurst by remember { mutableStateOf(false) }
     var burstUp by remember { mutableStateOf(false) }
     var burstDestination by remember { mutableStateOf<String?>(null) }
@@ -216,6 +218,33 @@ fun AppScreen(
         appLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // "Ready to receive…" on the PC: while this phone is on Send -> Local with
+    // a PC selected, send a heartbeat every 2 s; stop when the PC is
+    // deselected, another target is used, the app is paused or the send starts.
+    LaunchedEffect(tab, sendMode) {
+        if (tab == TAB_SEND && sendMode == SendMode.Local) prepareArmed = true
+    }
+    val prepareOn = tab == TAB_SEND && sendMode == SendMode.Local && destination != null &&
+        prepareArmed && appResumed && sendFiles == null && !shareBurst && flowAndroid == null &&
+        !showLocalDevices && !showWhatsNew && !showDevices && settingsPanel == null &&
+        !showPair && renameTarget == null && deleteTarget == null
+    val prepareDevice = destination
+    LaunchedEffect(prepareOn, prepareDevice?.id, prepareDevice?.host, prepareDevice?.port, prepareDevice?.token) {
+        val dev = prepareDevice
+        if (!prepareOn || dev == null) return@LaunchedEffect
+        val phoneId = store.phoneId
+        withContext(Dispatchers.IO) { NearDropClient.prepare(dev, phoneId, true) }
+        try {
+            while (true) {
+                delay(2000)
+                withContext(Dispatchers.IO) { NearDropClient.prepare(dev, phoneId, true) }
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { NearDropClient.prepare(dev, phoneId, false) }
+        }
+    }
+
     val receivedList = AndroidReceiver.received
     var lastReceivedCount by remember { mutableIntStateOf(receivedList.size) }
     var freshReceivedId by remember { mutableStateOf<String?>(null) }
@@ -336,6 +365,7 @@ fun AppScreen(
 
     fun startLocalSend(choice: LocalChoice) {
         if (pickedFiles.isEmpty() || shareBurst) return
+        prepareArmed = false
         val filesToShare = pickedFiles
         val targetName = when (choice) {
             is LocalChoice.Pc -> choice.device.name
@@ -590,6 +620,7 @@ fun AppScreen(
                     onDismiss = { showPair = false },
                     onPaired = { device ->
                         chooseDestination(device)
+                        prepareArmed = true
                         showPair = false
                     },
                 )
@@ -623,6 +654,13 @@ fun AppScreen(
                     onDismiss = { showLocalDevices = false },
                     onPick = { choice ->
                         showLocalDevices = false
+                        when (choice) {
+                            is LocalChoice.Pc -> {
+                                chooseDestination(choice.device)
+                                prepareArmed = true
+                            }
+                            is LocalChoice.Android -> prepareArmed = false
+                        }
                         startLocalSend(choice)
                     },
                 )

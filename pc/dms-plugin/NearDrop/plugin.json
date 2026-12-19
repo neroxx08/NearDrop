@@ -1,13 +1,20 @@
 {
     "id": "nearDrop",
     "name": "NearDrop",
-    "description": "Send files from your Android phone to this PC over Wi-Fi. Shows live transfer progress, pairing code, paired phones and recent files from the bar. Settings live in the NearDrop PC settings window.",
-    "version": "1.0.0",
+    "description": "Send files between Android and this PC over Wi-Fi. The DMS widget shows live transfer progress, pairing code, paired phones, nearby Android phones for PC \u2192 phone sending with drag & drop, all PC settings and appearance, and in-app updates.",
+    "version": "1.0.1",
     "author": "neroxx08",
     "type": "widget",
-    "capabilities": ["dankbar-widget"],
+    "capabilities": [
+        "dankbar-widget"
+    ],
     "component": "./NearDropWidget.qml",
     "settings": "./NearDropSettings.qml",
     "icon": "send",
-    "permissions": ["settings_read", "settings_write", "process", "network"]
+    "permissions": [
+        "settings_read",
+        "settings_write",
+        "process",
+        "network"
+    ]
 }

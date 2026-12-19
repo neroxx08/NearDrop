@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Bar widget for the NearDrop PC service. The pill shows a live ring while files arrive; click it to see the transfer, recent files, pairing code and paired phones. PC name, save folder and phones are in the NearDrop settings window."
+        text: "Bar widget for the NearDrop PC service. The pill shows a live ring while files arrive; click it to open Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, updates and appearance)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -33,7 +33,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Open the NearDrop settings window with: neardropctl ui"
+        text: "The CLI fallback is neardropctl (status, code, folder, check-update)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

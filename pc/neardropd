@@ -14,6 +14,7 @@ Only the Python standard library is used. No root needed.
 
 import base64
 import hmac
+import http.client
 import json
 import mimetypes
 import os
@@ -24,12 +25,17 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
@@ -37,6 +43,43 @@ MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 RECENT_KEEP = 20
 # After the done animation the bar pill collapses again.
 DONE_PILL_HOLD = 4.5
+
+# Appearance settings shown by the DMS widget and used by the overlay.
+ACCENTS = {
+    "ocean": (76, 197, 242),
+    "violet": (150, 120, 255),
+    "emerald": (61, 220, 132),
+    "sunset": (255, 138, 101),
+}
+THEMES = ("dark", "light", "system")
+DEFAULT_APPEARANCE = {"theme": "dark", "accent": "ocean", "speed": 1.0, "stars": 1.0}
+
+# Update check (Linux releases, linux-v tags).
+UPDATE_RELEASES_URL = "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=20"
+UPDATE_DOWNLOAD_PREFIX = "https://github.com/neroxx08/NearDrop/releases/download/"
+UPDATE_CHECK_INTERVAL = 24 * 3600
+UPDATE_LOCK = threading.Lock()
+UPDATE_STATE = {
+    "checked_at": 0.0,
+    "checking": False,
+    "latest": "",
+    "available": False,
+    "size": 0,
+    "asset_name": "",
+    "asset_url": "",
+    "error": "",
+    "installing_until": 0.0,
+}
+
+# "Ready to receive…" presence announced by Android when this PC is picked.
+PREPARE_LOCK = threading.Lock()
+PREPARE = {"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0}
+PREPARE_TIMEOUT = 6.0
+WAITING_OVERLAY = {"proc": None, "since": 0.0}
+
+# Nearby Android receivers and PC -> phone send job.
+NEARBY_CACHE = {"at": 0.0, "devices": []}
+SEND_JOB = {"active": False}
 
 CONFIG_DIR = os.environ.get("NEARDROP_CONFIG_DIR") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
@@ -108,7 +151,28 @@ def load_state():
     state.setdefault("receive_dir", default_receive_dir())
     state.setdefault("devices", [])
     state.setdefault("recent", [])
+    appearance = state.get("appearance")
+    if not isinstance(appearance, dict):
+        appearance = {}
+    clean = dict(DEFAULT_APPEARANCE)
+    if appearance.get("theme") in THEMES:
+        clean["theme"] = appearance["theme"]
+    if appearance.get("accent") in ACCENTS:
+        clean["accent"] = appearance["accent"]
+    for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5)):
+        try:
+            clean[key] = max(low, min(high, float(appearance.get(key, clean[key]))))
+        except (TypeError, ValueError):
+            pass
+    state["appearance"] = clean
     return state
+
+
+def appearance():
+    with LOCK:
+        cfg = dict(DEFAULT_APPEARANCE)
+        cfg.update(STATE.get("appearance") or {})
+    return cfg
 
 
 def save_state():
@@ -481,6 +545,9 @@ def _launch_overlay(batch_id, total, from_name, now):
     if not overlay:
         log("receive overlay skipped: neardrop-overlay is not installed")
         return
+    if _waiting_overlay_alive():
+        log("receive overlay already open in waiting mode; it switches to receiving")
+        return
     try:
         with LOCK:
             for old_id, started in list(OVERLAY_LAUNCHED.items()):
@@ -573,6 +640,551 @@ def pill_presence_loop(stop_event):
         stop_event.wait(0.3)
 
 
+# --------------------------------------------------------------------------
+# "Ready to receive…" presence (sent by Android when this PC is picked)
+# --------------------------------------------------------------------------
+
+def prepare_public():
+    now = time.time()
+    with PREPARE_LOCK:
+        if PREPARE["active"] and now > float(PREPARE.get("until") or 0):
+            PREPARE.update({"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0})
+        return {
+            "active": bool(PREPARE["active"]),
+            "device_id": PREPARE.get("device_id", ""),
+            "name": PREPARE.get("name", ""),
+            "since": PREPARE.get("since", 0.0),
+        }
+
+
+def clear_prepare():
+    with PREPARE_LOCK:
+        PREPARE.update({"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0})
+
+
+def _waiting_overlay_alive():
+    proc = WAITING_OVERLAY.get("proc")
+    return proc is not None and proc.poll() is None
+
+
+def _launch_waiting_overlay():
+    overlay = overlay_binary()
+    if not overlay:
+        log("waiting overlay skipped: neardrop-overlay is not installed")
+        return
+    if _waiting_overlay_alive():
+        return
+    try:
+        proc = subprocess.Popen(
+            [overlay, "--waiting", "--port", str(listening_port())],
+            env=_desktop_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        WAITING_OVERLAY["proc"] = proc
+        WAITING_OVERLAY["since"] = time.time()
+        log("waiting overlay launched (Ready to receive…)")
+    except Exception as exc:
+        log(f"cannot launch waiting overlay: {exc}")
+
+
+# --------------------------------------------------------------------------
+# In-app updates (Linux releases, linux-v tags)
+# --------------------------------------------------------------------------
+
+def parse_version(value):
+    text = str(value or "").strip().lower()
+    for prefix in ("linux-v", "pc-v", "android-v", "v"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    core = text.split("-", 1)[0]
+    parts = core.split(".")
+    if not parts or not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def is_newer_version(latest, current):
+    a = parse_version(latest)
+    b = parse_version(current)
+    if a is None or b is None:
+        return False
+    size = max(len(a), len(b))
+    return a + (0,) * (size - len(a)) > b + (0,) * (size - len(b))
+
+
+def update_api_url():
+    return os.environ.get("NEARDROP_UPDATE_API") or UPDATE_RELEASES_URL
+
+
+def update_asset_url_allowed(url):
+    url = str(url or "")
+    if url.startswith(UPDATE_DOWNLOAD_PREFIX):
+        return True
+    test_api = os.environ.get("NEARDROP_UPDATE_API")
+    if test_api:
+        api = urllib.parse.urlparse(test_api)
+        target = urllib.parse.urlparse(url)
+        return (
+            target.scheme == api.scheme
+            and target.netloc == api.netloc
+            and target.path.startswith("/")
+        )
+    return False
+
+
+def fetch_latest_linux_release(timeout=12.0):
+    req = urllib.request.Request(
+        update_api_url(),
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"NearDrop-PC/{VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            releases = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"GitHub returned {exc.code}")
+    except Exception as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise RuntimeError(str(reason))
+    if not isinstance(releases, list):
+        raise RuntimeError("Could not read the release list")
+    best = None
+    for rel in releases:
+        if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
+            continue
+        tag = str(rel.get("tag_name") or "").strip()
+        lower = tag.lower()
+        if not (lower.startswith("linux-v") or lower.startswith("pc-v")):
+            continue
+        version = tag[len("linux-v"):] if lower.startswith("linux-v") else tag[len("pc-v"):]
+        version = version.strip().lstrip("vV")
+        if parse_version(version) is None:
+            continue
+        asset = None
+        for item in rel.get("assets") or []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "")
+            url = str(item.get("browser_download_url") or "")
+            if name.lower().endswith(".tar.gz") and update_asset_url_allowed(url):
+                asset = {"name": name, "url": url, "size": int(item.get("size") or 0)}
+                break
+        if asset is None:
+            continue
+        entry = {"version": version, "tag": tag, "asset": asset}
+        if best is None or parse_version(version) > parse_version(best["version"]):
+            best = entry
+    return best
+
+
+def update_public_state():
+    now = time.time()
+    with UPDATE_LOCK:
+        return {
+            "current": VERSION,
+            "available": bool(UPDATE_STATE["available"]),
+            "latest": UPDATE_STATE["latest"],
+            "size": int(UPDATE_STATE["size"] or 0),
+            "checked_at": UPDATE_STATE["checked_at"],
+            "checking": bool(UPDATE_STATE["checking"]),
+            "installing": now < float(UPDATE_STATE["installing_until"] or 0),
+            "error": UPDATE_STATE["error"],
+        }
+
+
+def check_update(force=False):
+    now = time.time()
+    skip = False
+    with UPDATE_LOCK:
+        if (
+            not force
+            and UPDATE_STATE["checked_at"]
+            and now - UPDATE_STATE["checked_at"] < UPDATE_CHECK_INTERVAL
+        ):
+            skip = True
+        elif UPDATE_STATE["checking"]:
+            skip = True
+        else:
+            if force:
+                UPDATE_STATE["checked_at"] = 0.0
+            UPDATE_STATE["checking"] = True
+            UPDATE_STATE["error"] = ""
+    if skip:
+        return update_public_state()
+    error = ""
+    release = None
+    try:
+        release = fetch_latest_linux_release()
+    except Exception as exc:
+        error = str(exc) or "network error"
+    with UPDATE_LOCK:
+        UPDATE_STATE["checking"] = False
+        UPDATE_STATE["checked_at"] = time.time()
+        if release is None:
+            UPDATE_STATE["available"] = False
+            if error:
+                UPDATE_STATE["error"] = error
+        else:
+            UPDATE_STATE.update(
+                {
+                    "latest": release["version"],
+                    "available": is_newer_version(release["version"], VERSION),
+                    "size": release["asset"]["size"],
+                    "asset_name": release["asset"]["name"],
+                    "asset_url": release["asset"]["url"],
+                    "error": "",
+                }
+            )
+    state = update_public_state()
+    if state["available"]:
+        log(f"update available: NearDrop {state['latest']}")
+    elif state["error"]:
+        log(f"update check failed: {state['error']}")
+    return state
+
+
+def update_auto_loop(stop_event):
+    if stop_event.wait(2.0):
+        return
+    while not stop_event.is_set():
+        try:
+            check_update(False)
+        except Exception as exc:
+            log(f"update check error: {exc}")
+        if stop_event.wait(1800):
+            break
+
+
+def _download_and_extract_update(asset_url, asset_name, dest_dir):
+    if not update_asset_url_allowed(asset_url):
+        raise RuntimeError("unexpected download URL")
+    archive = os.path.join(dest_dir, os.path.basename(asset_name) or "update.tar.gz")
+    req = urllib.request.Request(asset_url, headers={"User-Agent": f"NearDrop-PC/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response, open(archive, "wb") as out:
+            shutil.copyfileobj(response, out, 64 * 1024)
+    except Exception as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise RuntimeError(f"download failed: {reason}")
+    root = os.path.realpath(dest_dir)
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members = tar.getmembers()
+            if not members:
+                raise RuntimeError("empty update archive")
+            for member in members:
+                if not (member.isfile() or member.isdir()):
+                    raise RuntimeError("unexpected file in update archive")
+                name = member.name.replace("\\", "/")
+                if name.startswith("/") or ".." in name.split("/"):
+                    raise RuntimeError("unsafe path in update archive")
+                target = os.path.realpath(os.path.join(root, name))
+                if target != root and not target.startswith(root + os.sep):
+                    raise RuntimeError("unsafe path in update archive")
+            for member in members:
+                target = os.path.realpath(os.path.join(root, member.name.replace("\\", "/")))
+                if target == root:
+                    continue
+                if member.isdir():
+                    os.makedirs(target, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                source = tar.extractfile(member)
+                if source is None:
+                    continue
+                with source, open(target, "wb") as out:
+                    shutil.copyfileobj(source, out)
+                os.chmod(target, member.mode & 0o777)
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f"could not extract update: {exc}")
+    for entry in sorted(os.listdir(root)):
+        candidate = os.path.join(root, entry, "install.sh")
+        if os.path.isfile(candidate):
+            return candidate
+    candidate = os.path.join(root, "install.sh")
+    if os.path.isfile(candidate):
+        return candidate
+    raise RuntimeError("install.sh is missing in the update archive")
+
+
+# --------------------------------------------------------------------------
+# Nearby Android receivers and PC -> phone send
+# --------------------------------------------------------------------------
+
+def _discover_port():
+    try:
+        return int(os.environ.get("NEARDROP_DISCOVER_PORT") or DEFAULT_PORT)
+    except ValueError:
+        return DEFAULT_PORT
+
+
+def _broadcast_targets():
+    targets = set()
+    try:
+        targets.add(socket.inet_ntoa(b"\xff\xff\xff\xff"))
+    except Exception:
+        pass
+    for addr in local_ipv4_addresses():
+        parts = addr.split(".")
+        if len(parts) == 4:
+            targets.add(".".join(parts[:3] + ["255"]))
+    return sorted(targets)
+
+
+def _discover_android(timeout=1.1):
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    except Exception:
+        return []
+    sock.settimeout(0.2)
+    found = {}
+    message = UDP_DISCOVER.encode("utf-8")
+    port = _discover_port()
+    local_set = set(local_ipv4_addresses())
+    deadline = time.time() + max(0.2, timeout)
+    next_send = 0.0
+    try:
+        while time.time() < deadline:
+            now = time.time()
+            if now >= next_send:
+                for target in _broadcast_targets():
+                    try:
+                        sock.sendto(message, (target, port))
+                    except OSError:
+                        pass
+                next_send = now + 0.5
+            try:
+                data, address = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            text = data.decode("utf-8", errors="ignore").strip()
+            if not text.startswith(UDP_HELLO_PREFIX):
+                continue
+            try:
+                payload = json.loads(text[len(UDP_HELLO_PREFIX):])
+            except Exception:
+                continue
+            if payload.get("kind") != "android":
+                continue
+            host = address[0]
+            if host in local_set:
+                continue
+            token = str(payload.get("token") or "")
+            phone_id = str(payload.get("id") or "")
+            name = str(payload.get("name") or "Android")
+            try:
+                phone_port = int(payload.get("port") or 0)
+            except (TypeError, ValueError):
+                phone_port = 0
+            if not token or phone_port <= 0 or not phone_id:
+                continue
+            found[phone_id] = {
+                "id": phone_id,
+                "name": name,
+                "host": host,
+                "port": phone_port,
+                "token": token,
+            }
+    finally:
+        sock.close()
+    return sorted(found.values(), key=lambda item: item["name"].lower())
+
+
+def nearby_devices(refresh=False):
+    now = time.time()
+    with LOCK:
+        cached = NEARBY_CACHE["devices"]
+        at = NEARBY_CACHE["at"]
+    if not refresh and at and now - at < 1.5:
+        return cached
+    devices = _discover_android()
+    with LOCK:
+        NEARBY_CACHE["devices"] = devices
+        NEARBY_CACHE["at"] = time.time()
+    return devices
+
+
+def send_public():
+    with LOCK:
+        return dict(SEND_JOB)
+
+
+def _send_worker(device, paths):
+    total_bytes = 0
+    for path in paths:
+        try:
+            total_bytes += os.path.getsize(path)
+        except OSError:
+            pass
+    batch_id = "pc-" + secrets.token_hex(8)
+    sent_total = 0
+    last_t = time.time()
+    last_b = 0
+    with LOCK:
+        SEND_JOB.clear()
+        SEND_JOB.update(
+            {
+                "active": True,
+                "done": False,
+                "error": "",
+                "file": "",
+                "index": 0,
+                "total": len(paths),
+                "sent": 0,
+                "total_bytes": total_bytes,
+                "percent": 0.0,
+                "speed": 0.0,
+                "from": STATE.get("name") or "PC",
+                "to": device.get("name") or "Android",
+                "started": time.time(),
+                "finished_at": 0.0,
+            }
+        )
+    error = ""
+    try:
+        for index, path in enumerate(paths, 1):
+            size = os.path.getsize(path)
+            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            name = os.path.basename(path)
+            with LOCK:
+                SEND_JOB.update({"file": name, "index": index, "file_bytes": size})
+            conn = http.client.HTTPConnection(device["host"], int(device["port"]), timeout=30)
+            try:
+                conn.putrequest("POST", "/v1/transfer")
+                conn.putheader("Content-Type", "application/octet-stream")
+                conn.putheader("Content-Length", str(size))
+                conn.putheader("X-NearDrop-Token", str(device.get("token") or ""))
+                conn.putheader("X-NearDrop-Device", str(STATE.get("id") or "pc"))
+                conn.putheader("X-NearDrop-Name", base64.b64encode(name.encode("utf-8")).decode("ascii"))
+                conn.putheader("X-NearDrop-Mime", mime)
+                conn.putheader(
+                    "X-NearDrop-From",
+                    base64.b64encode(str(STATE.get("name") or "PC").encode("utf-8")).decode("ascii"),
+                )
+                conn.putheader("X-NearDrop-Batch", batch_id)
+                conn.putheader("X-NearDrop-Batch-Index", str(index))
+                conn.putheader("X-NearDrop-Batch-Total", str(len(paths)))
+                if total_bytes > 0:
+                    conn.putheader("X-NearDrop-Batch-Bytes", str(total_bytes))
+                conn.endheaders()
+                with open(path, "rb") as handle:
+                    while True:
+                        chunk = handle.read(64 * 1024)
+                        if not chunk:
+                            break
+                        conn.send(chunk)
+                        sent_total += len(chunk)
+                        now = time.time()
+                        with LOCK:
+                            SEND_JOB["sent"] = sent_total
+                            if total_bytes > 0:
+                                SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / total_bytes))
+                            dt = now - last_t
+                            if dt >= 0.08:
+                                instant = (sent_total - last_b) / dt
+                                previous = float(SEND_JOB.get("speed") or 0)
+                                SEND_JOB["speed"] = instant if previous <= 0 else 0.35 * instant + 0.65 * previous
+                                last_t = now
+                                last_b = sent_total
+                response = conn.getresponse()
+                response.read()
+                if response.status != 200:
+                    error = "pairing" if response.status in (401, 403) else f"phone answered {response.status}"
+                    break
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            with LOCK:
+                SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / max(1, total_bytes)))
+    except Exception as exc:
+        error = str(exc) or "could not reach the phone"
+    with LOCK:
+        SEND_JOB["active"] = False
+        SEND_JOB["finished_at"] = time.time()
+        if error:
+            SEND_JOB["error"] = error
+            SEND_JOB["done"] = False
+        else:
+            SEND_JOB["done"] = True
+            SEND_JOB["percent"] = 100.0
+    if error:
+        log(f"send to {device.get('name')} failed: {error}")
+    else:
+        log(f"sent {len(paths)} file(s) to {device.get('name')}")
+
+
+def _pick_paths(kind):
+    """kind is 'files' or 'folder'. Returns a list of chosen paths."""
+    env = _desktop_env()
+    title = "Choose files to send" if kind == "files" else "Choose save folder"
+    if shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", f"--title={title}"]
+        if kind == "folder":
+            cmd.append("--directory")
+        else:
+            cmd += ["--multiple", "--separator=\n"]
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=180)
+        except Exception as exc:
+            raise RuntimeError(str(exc))
+        if proc.returncode != 0:
+            return []
+        parts = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        return parts[:1] if kind == "folder" else parts
+    if shutil.which("kdialog"):
+        if kind == "folder":
+            cmd = ["kdialog", "--getexistingdirectory", os.path.expanduser("~")]
+        else:
+            cmd = ["kdialog", "--getopenfilename", os.path.expanduser("~"), "*", "--multiple", "--separate-output"]
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=180)
+        except Exception as exc:
+            raise RuntimeError(str(exc))
+        if proc.returncode != 0:
+            return []
+        return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    script = r'''
+import sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+kind = sys.argv[1] if len(sys.argv) > 1 else "files"
+dialog = Gtk.FileChooserDialog(
+    title="Choose files to send" if kind == "files" else "Choose save folder",
+    action=Gtk.FileChooserAction.OPEN if kind == "files" else Gtk.FileChooserAction.SELECT_FOLDER,
+)
+dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+dialog.add_button("Select", Gtk.ResponseType.ACCEPT)
+dialog.set_select_multiple(kind == "files")
+if dialog.run() == Gtk.ResponseType.ACCEPT:
+    for name in dialog.get_filenames():
+        print(name)
+dialog.destroy()
+'''
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", script, kind], env=env, capture_output=True, text=True, timeout=180
+        )
+    except Exception as exc:
+        raise RuntimeError(str(exc))
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or "file picker failed").strip().splitlines()[-1])
+    parts = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return parts[:1] if kind == "folder" else parts
+
+
 def admin_status():
     with LOCK:
         devices = [
@@ -599,6 +1211,10 @@ def admin_status():
         "last_done": dict(LAST_DONE),
         "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
         "recent_dir": receive_dir(),
+        "appearance": appearance(),
+        "update": update_public_state(),
+        "prepare": prepare_public(),
+        "send": send_public(),
     }
 
 
@@ -689,12 +1305,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(404, {"ok": False, "show": False})
         if path == "/v1/admin/file":
             return self._serve_receive_file(query)
+        if path == "/v1/admin/nearby":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            refresh = (parse_qs(query).get("refresh") or ["0"])[0] in ("1", "true", "yes")
+            return self._send_json(200, {"ok": True, "devices": nearby_devices(refresh=refresh)})
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path == "/v1/pair":
             return self._handle_pair()
+        if path == "/v1/prepare":
+            return self._handle_prepare()
         if path == "/v1/transfer":
             return self._handle_transfer()
         if path.startswith("/v1/admin/"):
@@ -702,6 +1325,39 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             return self._handle_admin(path)
         return self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def _handle_prepare(self):
+        device = self._auth_device()
+        if device is None:
+            self.close_connection = True
+            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+        data = self._read_json()
+        active = bool(data.get("active"))
+        now = time.time()
+        launch = False
+        with PREPARE_LOCK:
+            was = (
+                PREPARE["active"]
+                and now <= float(PREPARE.get("until") or 0)
+                and PREPARE.get("device_id") == device.get("id")
+            )
+            if active:
+                PREPARE.update(
+                    {
+                        "active": True,
+                        "device_id": device.get("id") or "",
+                        "name": device.get("name") or "Phone",
+                        "since": PREPARE.get("since", 0.0) if was else now,
+                        "until": now + PREPARE_TIMEOUT,
+                    }
+                )
+                launch = not was
+            elif PREPARE.get("device_id") == device.get("id") or not PREPARE["active"]:
+                PREPARE.update({"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0})
+        if launch:
+            threading.Thread(target=_launch_waiting_overlay, daemon=True).start()
+            log(f"device {device.get('name')!r} is ready to send to this PC")
+        return self._send_json(200, {"ok": True, "active": active})
 
     def _handle_pair(self):
         data = self._read_json()
@@ -847,6 +1503,7 @@ class Handler(BaseHTTPRequestHandler):
             batch = _new_batch(batch_id, batch_total, from_name, now)
             bytes_before = batch["bytes"]
         if new_batch:
+            clear_prepare()
             threading.Thread(
                 target=_launch_overlay,
                 args=(batch_id, batch_total, from_name, now),
@@ -1020,6 +1677,127 @@ class Handler(BaseHTTPRequestHandler):
             if not opened:
                 return self._send_json(500, {"ok": False, "error": "no_desktop_opener"})
             return self._send_json(200, {"ok": True})
+        if path == "/v1/admin/appearance":
+            current = appearance()
+            if data.get("theme") in THEMES:
+                current["theme"] = data["theme"]
+            if data.get("accent") in ACCENTS:
+                current["accent"] = data["accent"]
+            for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5)):
+                if key in data:
+                    try:
+                        current[key] = max(low, min(high, float(data[key])))
+                    except (TypeError, ValueError):
+                        pass
+            with LOCK:
+                STATE["appearance"] = current
+                save_state()
+            return self._send_json(200, {"ok": True, "appearance": current})
+        if path == "/v1/admin/pick_files":
+            try:
+                paths = _pick_paths("files")
+            except RuntimeError as exc:
+                return self._send_json(500, {"ok": False, "error": str(exc)})
+            paths = [expand_path(p) for p in paths if os.path.isfile(expand_path(p))]
+            return self._send_json(200, {"ok": True, "cancelled": not paths, "paths": paths})
+        if path == "/v1/admin/pick_folder":
+            try:
+                paths = _pick_paths("folder")
+            except RuntimeError as exc:
+                return self._send_json(500, {"ok": False, "error": str(exc)})
+            if not paths:
+                return self._send_json(200, {"ok": True, "cancelled": True})
+            target = expand_path(paths[0])
+            try:
+                os.makedirs(target, exist_ok=True)
+            except OSError as exc:
+                log(f"cannot create save folder {target}: {exc}")
+                return self._send_json(500, {"ok": False, "error": "receive_dir_failed"})
+            if not os.path.isdir(target) or not os.access(target, os.W_OK):
+                return self._send_json(400, {"ok": False, "error": "folder_not_writable"})
+            with LOCK:
+                STATE["receive_dir"] = target
+                save_state()
+            log(f"save folder set to {target!r}")
+            return self._send_json(200, {"ok": True, "cancelled": False, "receive_dir": target})
+        if path == "/v1/admin/send":
+            raw_files = data.get("files") or data.get("paths") or []
+            device = data.get("device") or {}
+            if not isinstance(raw_files, list) or not isinstance(device, dict):
+                return self._send_json(400, {"ok": False, "error": "bad_request"})
+            paths = [expand_path(str(p)) for p in raw_files if str(p).strip()]
+            if not paths or len(paths) > 100:
+                return self._send_json(400, {"ok": False, "error": "bad_files"})
+            for item in paths:
+                if not os.path.isfile(item):
+                    return self._send_json(400, {"ok": False, "error": "file_not_found"})
+            host = str(device.get("host") or "").strip()
+            token = str(device.get("token") or "").strip()
+            try:
+                phone_port = int(device.get("port") or 0)
+            except (TypeError, ValueError):
+                phone_port = 0
+            if not host or not token or phone_port <= 0:
+                return self._send_json(400, {"ok": False, "error": "bad_device"})
+            with LOCK:
+                if SEND_JOB.get("active"):
+                    return self._send_json(409, {"ok": False, "error": "already_sending"})
+            target = {
+                "id": str(device.get("id") or ""),
+                "name": str(device.get("name") or "Android"),
+                "host": host,
+                "port": phone_port,
+                "token": token,
+            }
+            threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
+            return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
+        if path == "/v1/admin/update/check":
+            state = check_update(True)
+            return self._send_json(200, {"ok": True, "update": state})
+        if path == "/v1/admin/update/install":
+            now = time.time()
+            with UPDATE_LOCK:
+                if now < float(UPDATE_STATE.get("installing_until") or 0):
+                    return self._send_json(409, {"ok": False, "error": "already_installing"})
+                available = bool(UPDATE_STATE["available"])
+                url = str(UPDATE_STATE.get("asset_url") or "")
+                asset_name = str(UPDATE_STATE.get("asset_name") or "")
+                latest = str(UPDATE_STATE.get("latest") or "")
+                if not available or not url:
+                    return self._send_json(400, {"ok": False, "error": "no_update"})
+                UPDATE_STATE["installing_until"] = now + 180
+            tmp_dir = tempfile.mkdtemp(prefix="neardrop-update-")
+            try:
+                installer = _download_and_extract_update(url, asset_name, tmp_dir)
+            except RuntimeError as exc:
+                with UPDATE_LOCK:
+                    UPDATE_STATE["installing_until"] = 0.0
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                return self._send_json(500, {"ok": False, "error": str(exc)})
+            env = os.environ.copy()
+            env.setdefault("NEARDROP_PORT", str(listening_port()))
+            try:
+                subprocess.Popen(
+                    [
+                        "/bin/bash",
+                        "-c",
+                        '"/bin/bash" install.sh update; rc=$?; cd /; [ -n "$1" ] && rm -rf -- "$1"; exit $rc',
+                        "neardrop-update",
+                        tmp_dir,
+                    ],
+                    cwd=os.path.dirname(installer),
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except Exception as exc:
+                with UPDATE_LOCK:
+                    UPDATE_STATE["installing_until"] = 0.0
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                return self._send_json(500, {"ok": False, "error": str(exc)})
+            log(f"installing update {latest} from {asset_name}")
+            return self._send_json(200, {"ok": True, "started": True, "version": latest})
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
 
@@ -1079,6 +1857,7 @@ def main():
     stop = threading.Event()
     threading.Thread(target=udp_loop, args=(port, stop), daemon=True).start()
     threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=update_auto_loop, args=(stop,), daemon=True).start()
 
     def on_signal(signum, frame):
         stop.set()
