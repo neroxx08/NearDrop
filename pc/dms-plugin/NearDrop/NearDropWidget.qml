@@ -135,7 +135,6 @@ PluginComponent {
         }
         return null;
     }
-    readonly property bool receiving: root.online && root.transfer.active === true
     readonly property var recentList: root.recent.slice(0, 6)
     readonly property string pillDoneText: {
         const n = root.lastDone.count || 1;
