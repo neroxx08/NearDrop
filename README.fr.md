@@ -167,4 +167,4 @@ Les versions suivent la forme `0.X.Y-revZ`. Les petites mises à jour incrément
 
 ---
 
-Fait par [neroxx08](https://github.com/neroxx08/NearDrop/releases) · [Releases](https://github.com/neroxx08/NearDrop/releases) · [Issues](https://github.com/neroxx08/NearDrop/issues)
+Fait par [neroxx08](https://github.com/neroxx08) · [Releases](https://github.com/neroxx08/NearDrop/releases) · [Issues](https://github.com/neroxx08/NearDrop/issues)
