@@ -1,0 +1,67 @@
+name: Release NearDrop Linux 1.0.2 (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.0.2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          curl -fsSL -A "$UA" "https://tmpfiles.org/wfAbsvoGYoc3/rel102.tar.gz" -o /tmp/page.html
+          URL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+wfAbsvoGYoc3/rel102\.tar\.gz' /tmp/page.html | head -1)
+          [ -n "$URL" ] || { echo "download url not found"; exit 1; }
+          curl -fsSL -A "$UA" "$URL" -o /tmp/rel102.tar.gz
+          echo "f226d362e87d081811e563b964ef517ab7dd859c569834f752f49530da2579e0  /tmp/rel102.tar.gz" | sha256sum -c -
+          rm -rf /tmp/rel && mkdir -p /tmp/rel && tar -xzf /tmp/rel102.tar.gz -C /tmp/rel
+          echo "89a21cefa65c4b5a65fbcb1dbac7f906c3ade0985c8804f66ac6ddbdfa003026  /tmp/rel/assets/NearDrop-linux-1.0.2.tar.gz" | sha256sum -c -
+          grep -n 'VERSION = "1.0.2"' /tmp/rel/src/pc/neardropd /tmp/rel/src/pc/neardropctl /tmp/rel/src/pc/neardrop-overlay
+          grep -n '"version": "1.0.2"' /tmp/rel/src/pc/dms-plugin/NearDrop/plugin.json
+          ls -la /tmp/rel /tmp/rel/assets
+      - name: Sync source and commit
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.kotlin' --exclude='.gradle' --exclude='local.properties' --exclude='__pycache__' --exclude='android/app/build' --exclude='android/build' /tmp/rel/src/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no source changes"; else
+            git commit -m "fix: rewrite NearDrop widget and release Linux 1.0.2" -m "Rebuild NearDropWidget.qml from scratch to fix the blank/broken popout, invalid rgba colours and off-centre ring; bump PC and widget versions to 1.0.2 with detailed release notes." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            git push origin HEAD:main
+          fi
+      - name: Publish linux-v1.0.2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release delete linux-v1.0.2 --yes --cleanup-tag || true
+          git fetch --tags --prune
+          git push origin ":refs/tags/linux-v1.0.2" || true
+          gh release create linux-v1.0.2 \
+            /tmp/rel/assets/NearDrop-linux-1.0.2.tar.gz \
+            /tmp/rel/assets/preview-linux-waiting.png \
+            /tmp/rel/assets/preview-linux-overlay.png \
+            --title "NearDrop Linux 1.0.2" \
+            --notes-file /tmp/rel/notes-linux.md \
+            --latest
+      - name: Remove this temporary workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/release-1.0.2.yml
+          git commit -m "chore: remove temporary release workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
