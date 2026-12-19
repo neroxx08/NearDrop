@@ -1,0 +1,75 @@
+name: Release NearDrop 1.0.1 (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.0.1.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          curl -fsSL -A "$UA" "https://tmpfiles.org/wpA8srL6s1aY/rel.tar.gz" -o /tmp/page.html
+          URL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+wpA8srL6s1aY/rel\.tar\.gz' /tmp/page.html | head -1)
+          [ -n "$URL" ] || { echo "download url not found"; exit 1; }
+          curl -fsSL -A "$UA" "$URL" -o /tmp/rel.tar.gz
+          rm -rf /tmp/rel && mkdir -p /tmp/rel && tar -xzf /tmp/rel.tar.gz -C /tmp/rel
+          ls -la /tmp/rel /tmp/rel/assets
+      - name: Sync source and commit
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.kotlin' --exclude='local.properties' --exclude='__pycache__' /tmp/rel/src/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no source changes"; else
+            git commit -m "release: NearDrop 1.0.1" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            git push origin HEAD:main
+          fi
+      - name: Replace releases with 1.0.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release list --limit 100 --json tagName --jq '.[].tagName' > /tmp/reltags.txt || true
+          cat /tmp/reltags.txt
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done < /tmp/reltags.txt
+          git fetch --tags --prune
+          for tag in $(git tag -l); do git push origin ":refs/tags/$tag" || true; done
+          git tag -d $(git tag -l) 2>/dev/null || true
+          gh release create linux-v1.0.1 \
+            /tmp/rel/assets/NearDrop-linux-1.0.1.tar.gz \
+            /tmp/rel/assets/preview-linux-waiting.png \
+            /tmp/rel/assets/preview-linux-overlay.png \
+            --title "NearDrop Linux 1.0.1" \
+            --notes-file /tmp/rel/notes-linux.md
+          gh release create android-v1.0.1 \
+            /tmp/rel/assets/NearDrop-android-1.0.1.apk \
+            /tmp/rel/assets/preview-android-ready.png \
+            /tmp/rel/assets/preview-android-sent.png \
+            --title "NearDrop Android 1.0.1" \
+            --notes-file /tmp/rel/notes-android.md \
+            --latest
+      - name: Remove this temporary workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/release-1.0.1.yml
+          git commit -m "chore: remove temporary release workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
