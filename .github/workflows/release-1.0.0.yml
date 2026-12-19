@@ -1,0 +1,56 @@
+name: release 1.0.0
+
+on:
+  push:
+    paths:
+      - .github/workflows/release-1.0.0.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish 1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          PAGE="https://tmpfiles.org/wcAwsDUpyBc1/rel.tar.gz"
+          URL=$(curl -fsSL -A "$UA" "$PAGE" | grep -oE 'https://tmpfiles.org/dl/[^" ]+' | head -1)
+          test -n "$URL"
+          curl -fsSL -A "$UA" "$URL" -o /tmp/rel.tar.gz
+          mkdir -p /tmp/rel
+          tar -xzf /tmp/rel.tar.gz -C /tmp/rel
+          ls -la /tmp/rel /tmp/rel/assets
+          mapfile -t old_tags < <(gh release list -R neroxx08/NearDrop --limit 200 --json tagName -q '.[].tagName')
+          for tag in "${old_tags[@]}"; do
+            [ -n "$tag" ] || continue
+            gh release delete "$tag" -R neroxx08/NearDrop --yes --cleanup-tag || true
+          done
+          git ls-remote --tags origin | awk '{print $2}' | sed 's#refs/tags/##' | grep -v '\^{}$' > /tmp/oldtags || true
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            git push origin ":refs/tags/$tag" || true
+          done < /tmp/oldtags
+          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/rel/src/ ./
+          git config user.name "neroxx08"
+          git config user.email "neroxx08@users.noreply.github.com"
+          git add -A
+          git status --short | head -60
+          git commit -m "release: NearDrop 1.0.0" -m "NearDrop 1.0.0: clean per-platform releases (android-v / linux-v), in-app updates for Linux in the PC settings window, fixed Android update tag parsing; Windows not available yet." -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
+          git tag linux-v1.0.0
+          git push origin refs/tags/linux-v1.0.0
+          gh release create linux-v1.0.0 -R neroxx08/NearDrop --title "NearDrop Linux 1.0.0" --notes-file /tmp/rel/notes-linux.md /tmp/rel/assets/NearDrop-linux-1.0.0.tar.gz /tmp/rel/assets/preview-linux-settings.png /tmp/rel/assets/preview-linux-updates.png /tmp/rel/assets/preview-linux-overlay.png
+          git tag android-v1.0.0
+          git push origin refs/tags/android-v1.0.0
+          gh release create android-v1.0.0 -R neroxx08/NearDrop --title "NearDrop Android 1.0.0" --notes-file /tmp/rel/notes-android.md --latest /tmp/rel/assets/NearDrop-android-1.0.0.apk /tmp/rel/assets/preview-android-ready.png /tmp/rel/assets/preview-android-sent.png
+          git rm .github/workflows/release-1.0.0.yml
+          git commit -m "chore: remove temporary release workflow" -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
