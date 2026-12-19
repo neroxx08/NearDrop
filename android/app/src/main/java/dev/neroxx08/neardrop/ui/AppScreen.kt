@@ -1324,9 +1324,7 @@ private fun SendTab(
                 // Official Material 3 Expressive SplitButtonLayout: Pick Files + more actions.
                 Box {
                     SplitButtonLayout(
-                        modifier = Modifier
-                            .widthIn(max = 340.dp)
-                            .fillMaxWidth(),
+                        modifier = Modifier.widthIn(max = 340.dp),
                         leadingButton = {
                             SplitButtonDefaults.LeadingButton(
                                 onClick = {
@@ -1551,19 +1549,18 @@ private fun SendEmptyHero(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier.size(116.dp),
+                modifier = Modifier.size(108.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .size(108.dp)
                         .clip(MaterialShapes.Sunny.toShape())
-                        .background(primaryContainer.copy(alpha = 0.55f)),
+                        .background(primaryContainer.copy(alpha = 0.45f)),
                 )
                 Box(
                     modifier = Modifier
                         .size(74.dp)
-                        .align(Alignment.BottomEnd)
                         .clip(MaterialShapes.Cookie9Sided.toShape())
                         .background(secondaryContainer),
                     contentAlignment = Alignment.Center,
@@ -1572,10 +1569,9 @@ private fun SendEmptyHero(
                         imageVector = if (isTap) Icons.Rounded.Nfc else Icons.Rounded.Wifi,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
-                BrandMark(size = 58.dp)
             }
             Spacer(Modifier.height(16.dp))
             Text(
