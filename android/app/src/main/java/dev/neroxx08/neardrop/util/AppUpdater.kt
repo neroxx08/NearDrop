@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +26,10 @@ data class UpdateInfo(
     val apkUrl: String?,
     val pageUrl: String,
     val prerelease: Boolean = false,
+    /** APK of the standard NearDrop app. */
+    val fullApkUrl: String? = null,
+    /** APK of NearDrop Lite. */
+    val liteApkUrl: String? = null,
 )
 
 sealed interface UpdateState {
@@ -109,17 +114,28 @@ object AppUpdater {
         if (json.optBoolean("draft", false)) return null
         val version = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
         if (version.isBlank()) return null
-        var apkUrl: String? = null
+        var anyApk: String? = null
+        var fullApk: String? = null
+        var liteApk: String? = null
         val assets = json.optJSONArray("assets")
         if (assets != null) {
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
                 val name = asset.optString("name")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                    if (apkUrl != null) break
+                if (!name.endsWith(".apk", ignoreCase = true)) continue
+                val url = asset.optString("browser_download_url").takeIf { it.isNotBlank() } ?: continue
+                if (anyApk == null) anyApk = url
+                if (name.contains("lite", ignoreCase = true)) {
+                    if (liteApk == null) liteApk = url
+                } else if (fullApk == null) {
+                    fullApk = url
                 }
             }
+        }
+        val apkUrl = if (BuildConfig.IS_LITE) {
+            liteApk ?: fullApk ?: anyApk
+        } else {
+            fullApk ?: liteApk ?: anyApk
         }
         val flagged = json.optBoolean("prerelease", false)
         val parsed = parseVersion(version)
@@ -129,6 +145,8 @@ object AppUpdater {
             apkUrl = apkUrl,
             pageUrl = json.optString("html_url"),
             prerelease = flagged || parsed?.prerelease != null,
+            fullApkUrl = fullApk,
+            liteApkUrl = liteApk,
         )
     }
 
@@ -224,12 +242,14 @@ object AppUpdater {
     suspend fun downloadApk(
         context: Context,
         url: String,
+        fileName: String = "NearDrop-update.apk",
         onProgress: (Float) -> Unit = {},
     ): File = downloadMutex.withLock {
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val target = File(dir, "NearDrop-update.apk")
-            val temp = File(dir, "NearDrop-update.apk.part")
+            val safeName = fileName.replace('/', '_').replace('\\', '_')
+            val target = File(dir, safeName)
+            val temp = File(dir, "$safeName.part")
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
@@ -335,5 +355,39 @@ object AppUpdater {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /** True when the app [packageName] is installed on this phone. */
+    fun isPackageInstalled(context: Context, packageName: String): Boolean = runCatching {
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
+    }.getOrDefault(false)
+
+    /** Opens the installed app [packageName]. Returns false when it cannot be opened. */
+    fun launchApp(context: Context, packageName: String): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /** Opens the system uninstall confirmation for this app. */
+    fun requestUninstallSelf(context: Context): Boolean = runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
+
+    /** Opens Android's "install unknown apps" screen for this app. */
+    fun openInstallPermissionSettings(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 }

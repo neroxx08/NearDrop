@@ -196,6 +196,7 @@ fun AppScreen(
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
+    var showLiteSwitch by remember { mutableStateOf(false) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
 
@@ -367,12 +368,14 @@ fun AppScreen(
     }
 
     val overlayOpen = showSetup || showWhatsNew || showDevices || sendFiles != null ||
-        showLocalDevices || settingsPanel != null || showPair ||
+        showLocalDevices || settingsPanel != null || showPair || showLiteSwitch ||
         renameTarget != null || deleteTarget != null
 
     LiquidBackdrop { backdrop ->
         Box(modifier = Modifier.fillMaxSize()) {
-            BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
+            BackHandler(enabled = settingsPanel != null || showLiteSwitch) {
+                if (showLiteSwitch) showLiteSwitch = false else settingsPanel = null
+            }
 
             AnimatedContent(
                 targetState = tab,
@@ -553,7 +556,19 @@ fun AppScreen(
                         backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                     )
+                    SettingsPanel.Performance -> PerformanceSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                        onOpenLiteSwitch = {
+                            settingsPanel = null
+                            showLiteSwitch = true
+                        },
+                    )
                 }
+            }
+
+            if (showLiteSwitch) {
+                LiteSwitchDialog(onDismiss = { showLiteSwitch = false })
             }
 
             if (showPair) {
@@ -637,6 +652,11 @@ fun AppScreen(
                         canClose = AppSettings.setupDone,
                         onClose = { showSetup = false },
                         onDone = { showSetup = false },
+                        onChangeSettings = {
+                            showSetup = false
+                            tab = TAB_SETTINGS
+                        },
+                        onOpenLiteSwitch = { showLiteSwitch = true },
                     )
                 }
             }

@@ -124,6 +124,18 @@ fun SettingsTab(
         hapticStrength = AppSettings.hapticStrength
     }
     val q = query.trim().lowercase()
+    var perfWarned by remember { mutableStateOf(false) }
+    var pendingPerf by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guardPerf(apply: () -> Unit) {
+        if (perfWarned) {
+            apply()
+        } else {
+            pendingPerf = {
+                perfWarned = true
+                apply()
+            }
+        }
+    }
 
     // ---- What each block answers to in the search bar ----
     val showAccent = matches(
@@ -147,7 +159,8 @@ fun SettingsTab(
 
     val showDevices = matches(q, "Devices", "phone name paired pcs pair pairing computer")
     val showPermissions = matches(q, "Permissions", "background nfc clipboard wifi notifications battery install")
-    val deviceVisible = showDevices || showPermissions
+    val showPerformance = matches(q, "Performance", "auto tune profile lite low-end lag hardware detection")
+    val deviceVisible = showDevices || showPermissions || showPerformance
 
     val showUpdates = matches(q, "Updates", "update available version what's new changelog release")
     val showAbout = matches(q, "About", "version credits setup info")
@@ -233,7 +246,7 @@ fun SettingsTab(
                             backdrop = backdrop,
                             onSelect = { enabled ->
                                 if (enabled) haptics.select() else haptics.tick()
-                                AppSettings.setLiquidGlass(context, enabled)
+                                guardPerf { AppSettings.setLiquidGlass(context, enabled) }
                             },
                         )
                     }
@@ -262,8 +275,10 @@ fun SettingsTab(
                             subtitle = "How fast the photo is pulled into the light.",
                             value = { speedValue },
                             onValueChange = { v ->
-                                speedValue = v
-                                AppSettings.setAnimSpeed(context, v)
+                                guardPerf {
+                                    speedValue = v
+                                    AppSettings.setAnimSpeed(context, v)
+                                }
                             },
                             startLabel = "Slow",
                             endLabel = "Fast",
@@ -278,8 +293,10 @@ fun SettingsTab(
                             subtitle = "How many stars are pulled up across the whole width.",
                             value = { starsValue },
                             onValueChange = { v ->
-                                starsValue = v
-                                AppSettings.setAnimStars(context, v)
+                                guardPerf {
+                                    starsValue = v
+                                    AppSettings.setAnimStars(context, v)
+                                }
                             },
                             startLabel = "Few",
                             endLabel = "Many",
@@ -300,8 +317,10 @@ fun SettingsTab(
                             subtitle = "How hard the light pulls the stars and the photo.",
                             value = { suctionValue },
                             onValueChange = { v ->
-                                suctionValue = v
-                                AppSettings.setAnimSuction(context, v)
+                                guardPerf {
+                                    suctionValue = v
+                                    AppSettings.setAnimSuction(context, v)
+                                }
                             },
                             startLabel = "Gentle",
                             endLabel = "Strong",
@@ -413,8 +432,10 @@ fun SettingsTab(
                             backdrop = backdrop,
                             onSelect = { enabled ->
                                 if (enabled) haptics.select() else haptics.tick()
-                                AppSettings.setHighRefreshRate(context, enabled)
-                                applyHighRefreshRate(context.findActivity(), enabled)
+                                guardPerf {
+                                    AppSettings.setHighRefreshRate(context, enabled)
+                                    applyHighRefreshRate(context.findActivity(), enabled)
+                                }
                             },
                         )
                     }
@@ -454,6 +475,20 @@ fun SettingsTab(
                                 keyboard?.hide()
                                 focus.clearFocus()
                                 onOpenPanel(SettingsPanel.Permissions)
+                            },
+                        )
+                    }
+                    if (showPerformance) {
+                        if (showDevices || showPermissions) SettingsDivider()
+                        SettingsOpenRow(
+                            title = "Performance",
+                            subtitle = "Auto-tuned for this phone, or switch to NearDrop Lite",
+                            glyph = GLYPH_PERFORMANCE,
+                            haptics = haptics,
+                            onClick = {
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                onOpenPanel(SettingsPanel.Performance)
                             },
                         )
                     }
@@ -504,7 +539,17 @@ fun SettingsTab(
                 }
             }
         }
+    }
 
+    pendingPerf?.let { action ->
+        PerformanceWarningDialog(
+            onConfirm = {
+                val run = pendingPerf
+                pendingPerf = null
+                run?.invoke()
+            },
+            onDismiss = { pendingPerf = null },
+        )
     }
 }
 
@@ -514,6 +559,7 @@ private const val GLYPH_UPDATES = 4
 private const val GLYPH_ABOUT = 5
 private const val GLYPH_PERMISSIONS = 6
 private const val GLYPH_GLASS = 7
+private const val GLYPH_PERFORMANCE = 8
 
 /** True when [query] is empty or matches one of the keys. */
 private fun matches(query: String, vararg keys: String): Boolean {

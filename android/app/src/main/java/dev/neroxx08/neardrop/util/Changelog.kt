@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.8.6",
+            summary = "NearDrop tunes itself for your phone, warns before settings that can lag, and comes with a NearDrop Lite app for low-end phones.",
+            changes = listOf(
+                "Auto setup: NearDrop checks RAM, GPU, CPU cores and screen refresh rate at first start and picks a High, Balanced or Low-end profile. No settings to choose.",
+                "Simplified setup screen: shows what was detected and what NearDrop applied, with Continue and Change Settings.",
+                "Lag warning: NearDrop asks before you change Liquid glass, Send animation sliders or 120 Hz, and before opening settings from setup.",
+                "NearDrop Lite: a separate app with every feature, without liquid glass or animations, auto-tuned for low-end phones. The setup suggests it on low-end devices.",
+                "Lite icon: the same white NearDrop icon with a lightning badge.",
+                "Switch between NearDrop and NearDrop Lite from Settings or Performance: downloads the other app, installs it, copies your phone name, paired PCs and preferences, opens it and offers to uninstall the old app.",
+                "Settings: new Performance section with the detected hardware, the applied profile, Auto-configure again and the Lite switch.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.8.0",
             summary = "Faster liquid glass, an Apply button for the accent color, beta and automatic updates, and a fixed device list.",
             changes = listOf(

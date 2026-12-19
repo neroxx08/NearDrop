@@ -72,7 +72,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** Menus opened from the Settings grid tiles. */
-enum class SettingsPanel { Updates, About, Permissions }
+enum class SettingsPanel { Updates, About, Permissions, Performance }
 
 /** Updates sheet: checks GitHub, downloads and installs updates, opens What's new. */
 @Composable

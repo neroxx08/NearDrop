@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Same white halo ring and up arrow as the main app, scaled slightly to make room for the Lite badge -->
+    <group
+        android:scaleX="0.80"
+        android:scaleY="0.80"
+        android:pivotX="54"
+        android:pivotY="54"
+        android:translateX="-7"
+        android:translateY="-7">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"
+            android:strokeColor="#40FFFFFF"
+            android:strokeWidth="10" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.6" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,63 L54,45 M45.5,53.5 L54,45 L62.5,53.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.6" />
+    </group>
+    <!-- Lite badge: white disc with a dark lightning bolt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,60a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z" />
+    <path
+        android:fillColor="#0B0F17"
+        android:pathData="M71.6,63.6 L65.8,72.4 L69.4,72.4 L68.2,76.6 L74.4,67.6 L70.6,67.6 Z" />
+</vector>

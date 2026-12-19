@@ -33,6 +33,24 @@ import kotlinx.coroutines.withContext
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.IS_LITE) {
+            val action = intent.action
+            val liteUris = intent.sharedUris()
+            val liteText = intent.sharedText()
+            if (liteUris.isEmpty() && liteText.isNullOrBlank()) {
+                finish()
+                return
+            }
+            val forward = Intent(this, MainActivity::class.java).apply {
+                this.action = action
+                clipData = intent.clipData
+                putExtras(intent)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            startActivity(forward)
+            finish()
+            return
+        }
         AppSettings.load(applicationContext)
         applyHighRefreshRate(this, AppSettings.highRefreshRate)
         val transparent = android.graphics.Color.TRANSPARENT
@@ -129,7 +147,7 @@ class ShareActivity : ComponentActivity() {
     }
 }
 
-private fun Intent.sharedUris(): List<Uri> {
+internal fun Intent.sharedUris(): List<Uri> {
     val result = mutableListOf<Uri>()
     when (action) {
         Intent.ACTION_SEND -> {
@@ -154,7 +172,7 @@ private fun Intent.sharedUris(): List<Uri> {
     return result.distinct()
 }
 
-private fun Intent.sharedText(): String? {
+internal fun Intent.sharedText(): String? {
     val candidates = mutableListOf<CharSequence?>()
     when (action) {
         Intent.ACTION_PROCESS_TEXT -> {

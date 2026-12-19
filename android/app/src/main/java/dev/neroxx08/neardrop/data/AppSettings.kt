@@ -53,6 +53,7 @@ object AppSettings {
     private const val KEY_UPDATE_AUTO = "update_auto"
     private const val KEY_PENDING_PATH = "pending_update_path"
     private const val KEY_PENDING_VERSION = "pending_update_version"
+    private const val KEY_AUTO_PROFILE = "auto_profile_done"
 
     var liquidGlass by mutableStateOf(true)
         private set
@@ -73,6 +74,10 @@ object AppSettings {
 
     /** False until the first-run setup screen has been completed. */
     var setupDone by mutableStateOf(false)
+        private set
+
+    /** True once the hardware profile was applied automatically at first start. */
+    var autoProfileDone by mutableStateOf(false)
         private set
 
     /** Haptics actually play only when the phone supports them and they are on. */
@@ -170,6 +175,7 @@ object AppSettings {
         updateAuto = prefs.getBoolean(KEY_UPDATE_AUTO, false)
         pendingUpdatePath = prefs.getString(KEY_PENDING_PATH, null)
         pendingUpdateVersion = prefs.getString(KEY_PENDING_VERSION, null)
+        autoProfileDone = prefs.getBoolean(KEY_AUTO_PROFILE, false)
         isDark = true
         loaded = true
     }
@@ -266,6 +272,11 @@ object AppSettings {
     fun setSetupDone(context: Context, done: Boolean) {
         setupDone = done
         prefs(context).edit().putBoolean(KEY_SETUP, done).apply()
+    }
+
+    fun setAutoProfileDone(context: Context, done: Boolean) {
+        autoProfileDone = done
+        prefs(context).edit().putBoolean(KEY_AUTO_PROFILE, done).apply()
     }
 
     /**
