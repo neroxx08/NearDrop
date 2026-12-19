@@ -1,0 +1,67 @@
+name: Update NearDrop Android 1.0.3 release (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/release-android-103-fix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          curl -fsSL -A "$UA" "https://tmpfiles.org/wWA8sqtccCoe/bundle.tar.gz" -o /tmp/page.html
+          URL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+/wWA8sqtccCoe/bundle\.tar\.gz' /tmp/page.html | head -1)
+          [ -n "$URL" ] || { echo "download url not found"; exit 1; }
+          curl -fsSL -A "$UA" "$URL" -o /tmp/bundle.tar.gz
+          echo "20813c0eb37e2f6d83ea9a602332a3b4a16c88e007aa60197545db6a65179195  /tmp/bundle.tar.gz" | sha256sum -c -
+          rm -rf /tmp/rel && mkdir -p /tmp/rel && tar -xzf /tmp/bundle.tar.gz -C /tmp/rel
+          echo "899a661fbeadfada27c796ba4410c45b4562090996925f7dae10ddbb056a72b4  /tmp/rel/assets/NearDrop-android-1.0.3.apk" | sha256sum -c -
+          ls -la /tmp/rel /tmp/rel/assets
+          test -f /tmp/rel/notes-android.md
+      - name: Sync source and commit
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.kotlin' --exclude='.gradle' --exclude='local.properties' --exclude='__pycache__' --exclude='android/app/build' --exclude='android/build' /tmp/rel/src/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no source changes"; else
+            git commit -m "fix(android): center Pick Files button and clean Send hero icons" -m "Center the Pick Files split button under the title and replace the overlapping Send empty-state glyphs with one clean Wi-Fi / NFC icon in MaterialShapes." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            git push origin HEAD:main
+          fi
+      - name: Republish Android 1.0.3 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release delete android-v1.0.3 --yes --cleanup-tag || true
+          gh release create android-v1.0.3 \
+            /tmp/rel/assets/NearDrop-android-1.0.3.apk \
+            /tmp/rel/assets/preview-android-send.png \
+            /tmp/rel/assets/preview-android-receive.png \
+            /tmp/rel/assets/preview-android-settings.png \
+            /tmp/rel/assets/preview-android-whatsnew.png \
+            --title "NearDrop Android 1.0.3" \
+            --notes-file /tmp/rel/notes-android.md \
+            --latest=false
+          gh release list
+      - name: Remove this temporary workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/release-android-103-fix.yml
+          git commit -m "chore: remove temporary release workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
