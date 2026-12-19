@@ -1,0 +1,32 @@
+name: Delete old android-v1.0.3 tag (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/cleanup-old-tag.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete old tag
+        run: |
+          set -euo pipefail
+          git push origin :refs/tags/android-v1.0.3 || true
+          git ls-remote --tags origin
+      - name: Remove this temporary workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          git rm .github/workflows/cleanup-old-tag.yml
+          git commit -m "chore: remove temporary tag cleanup workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
