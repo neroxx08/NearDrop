@@ -4,8 +4,12 @@
 set -euo pipefail
 
 systemctl --user disable --now neardropd.service 2>/dev/null || true
-rm -f "$HOME/.local/bin/neardropd" "$HOME/.local/bin/neardropctl" \
-    "$HOME/.config/systemd/user/neardropd.service"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+rm -f "$HOME/.local/bin/neardropd" "$HOME/.local/bin/neardropctl" "$HOME/.local/bin/neardrop-ui" \
+    "$HOME/.config/systemd/user/neardropd.service" \
+    "$DATA_HOME/applications/neardrop.desktop" \
+    "$DATA_HOME/icons/hicolor/scalable/apps/neardrop.svg"
+rm -rf "$DATA_HOME/neardrop/ui"
 rm -rf "$HOME/.config/dms/plugins/NearDrop" \
     "$HOME/.config/DankMaterialShell/plugins/NearDrop"
 systemctl --user daemon-reload

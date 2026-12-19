@@ -1,88 +1,150 @@
 # NearDrop for Linux (PC)
 
-Current PC version: **0.4.0**. The PC side is a background service and command line tool. The DMS desktop widget is not available yet: it worked badly in testing and is not supported for now. The service and installer work on Fedora Workstation and were checked on Ubuntu 24.04.
+Current PC version: **0.7.0**. The PC side is a background service, a command
+line tool, a full PC app interface (dark glass, transfer animations, clipboard,
+pairing, devices and settings) and a rewritten DMS/Dux bar plugin. It works on
+Fedora Workstation (Niri + DankMaterialShell / Dux Shell) and was checked on
+Ubuntu 24.04.
 
 This folder holds the PC side of NearDrop:
 
 - `neardropd`: a small service (Python 3, standard library only) that runs on
   your PC and receives photos and files from the NearDrop Android app over
-  your local Wi-Fi. It also shares the PC clipboard with the phone (`wl-paste`
-  / `wl-copy` from `wl-clipboard`, with a fallback to `dms cl copy` to write).
+  your local Wi-Fi. It also serves the PC app on `http://127.0.0.1:8787/ui`
+  (loopback only) and shares the PC clipboard with the phone (`wl-paste` /
+  `wl-copy` from `wl-clipboard`, with a fallback to `dms cl copy` to write).
 - `neardropctl`: a command line helper to show the status, the pair code,
-  rename the PC or unpair a phone.
-- `dms-plugin/NearDrop`: experimental DMS widget files kept for a future
-  rework. The widget worked badly in testing and is not supported yet; use
-  `neardropctl` for now.
+  rename the PC, unpair a phone or open the PC app (`neardropctl ui`).
+- `neardrop-ui`: launcher for the PC app. It opens `http://127.0.0.1:8787/ui`
+  in a small desktop window with `chromium --app=...` when Chromium is
+  installed, otherwise in your default browser (`xdg-open`).
+- `ui/`: the PC app interface (vanilla HTML/CSS/JS, no dependency, no build
+  step). Served by `neardropd`, so it works offline.
+- `dms-plugin/NearDrop`: bar widget and control popout for DankMaterialShell /
+  Dux Shell, with a settings page (`NearDropSettings.qml`).
+- `assets/`: menu entry (`neardrop.desktop`) and icon (`neardrop.svg`).
 - `install.sh` / `uninstall.sh`: install or remove everything for your user
   (no root needed, except for the firewalld rule).
+
+## What is new in 0.7.0
+
+### PC app (dark glass + transfer animations)
+
+Open it with `neardrop-ui`, `./install.sh ui`, the **NearDrop** entry in your
+application menu, or `http://127.0.0.1:8787/ui` in a browser. The page is only
+served on loopback (`127.0.0.1`).
+
+- **Receive** — a hero ring shows the live percentage, file counter and the
+  current file. Stars and particles are pulled into the ring, file cards fly
+  into the light, and a green burst ring + check marks the received batch.
+  Below: recent files as cards with thumbnails for images; click a card to open
+  it, or **Open folder** for the receive folder. A **Preview animation** button
+  replays the whole transfer effect at any time.
+- **Clipboard** — shows the current shared text and the last 20 clips (kept in
+  memory while the service runs), lets you send text to the phone and copy any
+  history entry back.
+- **Devices** — six-box pairing code with **Copy code** / **New code**, PC
+  rename, address and port, receive folder, and paired phones with **Unpair**.
+- **Settings** — notifier status with a test notification, receive folder,
+  DMS plugin install hint, background service command and version footer.
+- **Look** — dark navy glass style with a light halo at the top, a field of
+  stars, the same sky-blue accent as the Android app, a floating glass tab bar
+  and toast notifications. Glass is made with CSS blur, gradients and
+  translucency (not real liquid-glass refraction); if your browser has no
+  backdrop blur it still falls back to plain translucent panels.
+- Respects `prefers-reduced-motion`: animations are shortened and the star
+  canvas stays quiet.
+
+### DMS / Dux plugin (`dms-plugin/NearDrop`)
+
+- **Bar pill (always visible)** — send icon and `NearDrop` at rest, a live
+  progress ring + percentage while files arrive, then a green check with
+  `Received` for a few seconds after a batch. A vertical bar variant is
+  included too.
+- **Popout** — three tabs:
+  - **Receive**: animated progress ring, speed, received/total size, file
+    counter, done state with stats, **Show in folder**, **Open PC app**, and
+    the recent files list (click to open).
+  - **Devices**: pairing code in six boxes, copy/new code, PC info, rename
+    field, paired phones with **Unpair**.
+  - **Settings**: service version, notifier, clipboard tools, open full PC app,
+    open folder, test notification and a short tip.
+- **Settings page** — `NearDropSettings.qml` exposes the local service port
+  (default `8787`, stored with plugin key `port`).
+- **No curl dependency** — the widget polls `http://127.0.0.1:<port>/v1/admin/status`
+  with `XMLHttpRequest`: every 320 ms while a transfer is live, every 1500 ms
+  otherwise. UI state is animated with QML properties; the canvas rings only
+  repaint when the percentage changes.
+- Installed for DMS 2 / Dux Shell in `~/.config/dms/plugins/NearDrop` and for
+  DMS 1 in `~/.config/DankMaterialShell/plugins/NearDrop` (whichever folders
+  exist; DMS 2 layout by default).
+
+Honest note: the QML was syntax-checked with `qmllint` and reviewed against
+the DMS plugin API, but it has not been loaded inside a live DMS/Dux session on
+this machine. If your DMS version uses other property names, the widget may
+need a small fix; the PC app and `neardropctl` do not depend on it.
 
 ## How it works
 
 1. Both devices are on the same Wi-Fi network (LAN).
 2. The phone finds the PC by UDP broadcast on port 8787, or you type the PC's
    IP address in the app.
-3. You pair once: `neardropctl code` (or `neardropctl status`) shows a
-   6-digit code, you type it in the app. The PC gives the phone a secret token
-   and picks a new code.
+3. You pair once: the PC app's **Devices** tab, the DMS popout,
+   `neardropctl code` or `neardropctl status` shows a 6-digit code; you type it
+   in the Android app. The PC gives the phone a secret token and picks a new
+   code.
 4. When you swipe up in the share screen, the app uploads the files over HTTP
    to the PC, one file after the other (never in parallel). The PC saves them in
    `~/Pictures/NearDrop` (or `~/Images/NearDrop` on recent Fedora).
-5. While files arrive, `neardropctl status` and the service log show the
-   progress. When the last file of the batch is saved, it appears in the
-   recent files list.
+5. While files arrive, the PC app, the DMS pill and `neardropctl status` show
+   the live progress. When the last file of the batch is saved, it appears in
+   the recent files list.
 6. You get ONE desktop notification for the whole batch, not one per file.
-7. The Android app (0.8.0) uses Liquid Glass with three tabs: **Send**
-   (pick one or multiple files, Tap-to-share over NFC or Local over Wi-Fi,
-   live progress and history), **Receive** (NFC and Wi-Fi receiving) and
-   **Settings** (appearance, devices and pairing, permissions, updates, about).
-   Clipboard is hidden in the app for now.
-8. Shared clipboard: the daemon exposes `GET /v1/clip` and `POST /v1/clip`
+7. Shared clipboard: the daemon exposes `GET /v1/clip` and `POST /v1/clip`
    (authenticated with the paired phone token). It keeps the latest 20 clips in
-   memory only. On the phone, the optional **NearDrop clipboard sync**
-   accessibility service copies text both ways in the background while the
-   screen is on; clips flagged as passwords/OTP by apps are ignored.
-9. NearDrop appears in every share menu: any file type (`*/*`), multiple
-   files, text shared from other apps, and the text selection menu
-   (`PROCESS_TEXT`). Text shares go to the PC clipboard.
-
-Wi-Fi Direct is possible with your Wi-Fi card (it supports P2P client, GO and
-device modes), but NetworkManager does not manage P2P links well. The LAN mode
-works on every Wi-Fi network and is used first.
-
-Note: the DMS desktop widget is not available yet. It worked badly in testing,
-so it is not supported for now; the service and `neardropctl` are the
-supported way to use the PC side.
+   memory only. The PC app can set and copy clips too. On the phone, the
+   optional **NearDrop clipboard sync** accessibility service copies text both
+   ways while the screen is on.
+8. NearDrop appears in every Android share menu: any file type (`*/*`),
+   multiple files, text shared from other apps, and the text selection menu.
 
 ## Install and update
 
-Requirements: Linux with Python 3 and systemd user services, and `curl`. The
-service uses only the Python standard library. Tested on Fedora Workstation and
-Ubuntu 24.04 (service: discovery, pairing, transfer and receive; installer:
-file copy). On distros that do not use `firewalld` (for example Ubuntu with
-`ufw`), open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
+Requirements: Linux with Python 3, systemd user services, `curl` (used by the
+installer health checks). Optional: Chromium (or Brave/Chrome/Edge) for the
+dedicated app window, `wl-clipboard` for the shared clipboard (`sudo dnf
+install wl-clipboard`), `notify-send` when DMS notifications are not
+available. The service and UI use only the Python standard library and plain
+web files. Tested on Fedora Workstation and Ubuntu 24.04 (service: discovery,
+pairing, transfer, receive, UI and installer file copy).
 
 Unpack the release archive, then run the manager:
 
 ```bash
-tar -xzf NearDrop-pc-0.4.0.tar.gz
-cd NearDrop-pc-0.4.0
+tar -xzf NearDrop-pc-0.7.0.tar.gz
+cd NearDrop-pc-0.7.0
 ./install.sh
 ```
 
-Coming from SimpleDrop: `./install.sh install` removes the old SimpleDrop service and binaries first. Old config and received files are kept.
+Coming from SimpleDrop: `./install.sh install` removes the old SimpleDrop
+service and binaries first. Old config and received files are kept.
+Coming from NearDrop PC 0.4.0: `./install.sh update` replaces the binaries,
+installs the PC app, launcher, icon, menu entry and the new DMS plugin, then
+restarts the service. Your settings and received files are kept.
 
 With no argument, `./install.sh` opens a menu:
 
 ```
-1) Install / update   -> NearDrop 0.4.0 (keeps settings and files)
+1) Install / update   -> NearDrop 0.7.0 (keeps settings and files)
 2) Status and versions
 3) Full check (doctor)
 4) Restart the service
 5) Show service logs
-6) Reinstall the DMS plugin (not supported yet)
-7) Open the firewall (8787 tcp/udp)
-8) Uninstall (keeps settings and files)
-9) Quit
+6) Open the NearDrop PC app
+7) Reinstall the DMS plugin
+8) Open the firewall (8787 tcp/udp)
+9) Uninstall (keeps settings and files)
+10) Quit
 ```
 
 The same actions exist as commands for scripts:
@@ -90,8 +152,9 @@ The same actions exist as commands for scripts:
 ```bash
 ./install.sh install      # install or update everything
 ./install.sh update       # update to this folder's version and restart the service
+./install.sh ui           # open the NearDrop PC app
 ./install.sh status       # versions: folder, installed files, running service, plugin
-./install.sh doctor       # full check: versions, service, plugin, firewall
+./install.sh doctor       # full check: versions, service, PC app, plugin, firewall
 ./install.sh restart
 ./install.sh logs
 ./install.sh plugin
@@ -101,90 +164,92 @@ The same actions exist as commands for scripts:
 
 The installer puts:
 
-- `~/.local/bin/neardropd` and `~/.local/bin/neardropctl`
+- `~/.local/bin/neardropd`, `~/.local/bin/neardropctl`, `~/.local/bin/neardrop-ui`
+- `~/.local/share/neardrop/ui/` (the PC app files)
+- `~/.local/share/applications/neardrop.desktop` and
+  `~/.local/share/icons/hicolor/scalable/apps/neardrop.svg` (menu entry + icon)
 - `~/.config/systemd/user/neardropd.service` (enabled and started)
-- copies the experimental DMS plugin files to `~/.config/dms/plugins/NearDrop`
-  and/or `~/.config/DankMaterialShell/plugins/NearDrop` (not supported yet)
+- the DMS plugin (`plugin.json`, `NearDropWidget.qml`, `NearDropSettings.qml`)
+  in `~/.config/dms/plugins/NearDrop` and/or
+  `~/.config/DankMaterialShell/plugins/NearDrop`
 - opens ports `8787/tcp` and `8787/udp` in firewalld if it is active
 
-The DMS desktop widget is not available yet. Use `neardropctl` to show the
-status, the pair code and the recent files.
+After installing the plugin, open DMS Settings → Plugins → Scan for Plugins
+and enable **NearDrop** in your bar (or reload DMS if it was already listed).
+
+## Open the PC app
+
+```bash
+neardrop-ui                 # desktop window with Chromium, else default browser
+neardropctl ui              # same
+./install.sh ui             # same, from the unpacked archive
+http://127.0.0.1:8787/ui    # directly in any browser
+```
+
+The launcher finds `chromium`, `chromium-browser`, `google-chrome`,
+`google-chrome-stable`, `brave-browser` or `microsoft-edge` and starts it with
+`--app=http://127.0.0.1:<port>/ui --class=NearDrop`. To force another browser
+command, set `NEARDROP_UI_BROWSER=firefox` (it will still be passed
+`--app=...`; omit the variable to use `xdg-open` instead).
 
 ## Check the version
 
 On the PC:
 
 ```bash
-neardropctl status          # first line: NearDrop 0.4.0 - <name> (neardropctl 0.4.0)
+neardropctl status          # first line: NearDrop 0.7.0 - <name> (neardropctl 0.7.0)
 neardropctl version         # client and running service versions
 neardropd --version         # version of the installed binary
-./install.sh status           # folder, installed files, running service and plugin
-./install.sh doctor           # tells you if an old service still runs
+./install.sh status         # folder, installed files, running service, PC app and plugin
+./install.sh doctor         # tells you if an old service still runs or a file is missing
 ```
 
-On the phone: open the NearDrop app, the footer shows
-`NearDrop V0.8.0 for Android`.
+On the phone: open the NearDrop app, the version is shown in **About** or the
+footer (`NearDrop V0.9.0 for Android`).
 
 NearDrop 0.4.0 renamed the protocol strings to `NEARDROP_*` and the HTTP
 headers to `X-NearDrop-*`. Android and PC must both run 0.4.0 or newer to talk
-to each other; an old SimpleDrop install cannot connect to NearDrop.
+to each other; an old SimpleDrop install cannot connect to NearDrop. PC 0.7.0
+keeps the same protocol and works with Android 0.8.x and 0.9.0.
 
 ## Shared clipboard
 
-The Android Clipboard tab is hidden for now (0.8.0) and will come back later.
-The PC side stays ready.
-
-- PC → phone: copy text on the PC (or run `printf 'hello' | wl-copy`). On the
-  phone open **NearDrop → Clipboard** and tap **Copy to phone**, or enable
-  **NearDrop clipboard sync** under **Enable auto sync** to get it
-  automatically in the background.
-- Phone → PC: copy text on the phone, then tap **Send phone clipboard to PC**
-  in the Clipboard tab (or let auto sync send it). The text is written to the
-  PC clipboard with `wl-copy`.
+- PC → phone: copy text on the PC (or paste it in the PC app's **Clipboard**
+  tab and press **Set clipboard**). On the phone, auto sync or the clipboard
+  action picks it up.
+- Phone → PC: copy text on the phone and send it to the PC (auto sync or the
+  clipboard action). The text is written to the PC clipboard with `wl-copy`
+  and appears in the PC app's **Clipboard** tab.
 - The daemon needs `wl-clipboard` for reading and writing the PC clipboard
   (`sudo dnf install wl-clipboard`). Without it, writing falls back to
-  `dms cl copy` and reading the PC clipboard is disabled.
+  `dms cl copy`; the PC app still stores clips in memory and shows the tools
+  status in **Clipboard** and **Settings**.
 - History: `GET /v1/clip` returns the current text plus the last 20 clips
   (in memory, cleared on service restart).
 
-## Android app (0.8.0)
-
-- Liquid Glass interface with light and dark themes and accent colors.
-- Three tabs: Send, Receive and Settings. Devices and pairing live in Settings.
-- Send with Tap-to-share (NFC) or Local (Wi-Fi or paired PC), one or multiple
-  files, live progress and history. Receive works over NFC, Wi-Fi, or while
-  Background mode is on.
-- Updates: Receive Beta Version and Update Automatically, plus in-app update
-  check and download.
-- Settings is a grid of square tiles (Appearance, Send animation, Devices,
-  Experience, Updates, About, Permissions). The top light and stars follow
-  the Send and Receive flows; the Send animation tile has speed, star count
-  and suction force sliders plus a Preview button.
-- NearDrop in every share menu, including text shares and the text selection
-  menu.
-- Shared clipboard with optional background accessibility service.
-
 ## Pair and send
 
-1. To pair a new phone, run `neardropctl code` or `neardropctl status` and
-   read the 6-digit code.
+1. To pair a new phone, open the PC app → **Devices**, or click the DMS pill →
+   **Devices**, or run `neardropctl code` / `neardropctl status`.
 2. On the phone: open NearDrop → **Settings → Devices → Pair a PC**.
    Pick your PC in the list (or open **Enter the PC address manually** and type
    its IP address) and type the 6-digit code.
 3. In the gallery or any app: share files (or text) with NearDrop and swipe
    up. You can also open NearDrop → **Send** → **Pick one or multiple files**,
-   then pick your PC or an Android phone in the send flow.
-4. The files land in `~/Pictures/NearDrop`. `neardropctl status` shows the
-   recent files, and ONE notification pops up for the whole batch.
+   then pick your PC.
+4. The files land in `~/Pictures/NearDrop`. The PC app and the DMS popout show
+   them live, `neardropctl status` lists the recent files, and ONE notification
+   pops up for the whole batch.
 
 If the PC does not appear in the phone's list, check that both devices are on
 the same Wi-Fi (not a guest network with client isolation), then type the PC
-address shown by `neardropctl status` (for example `192.168.1.20`).
+address shown by the PC app (**Devices**) or `neardropctl status`.
 
 ## Commands
 
 ```bash
 neardropctl status          # status, address, pair code, paired phones, recent files
+neardropctl ui              # open the PC app
 neardropctl code            # new pair code
 neardropctl name "ROG Strix"  # rename this PC (shown on the phone)
 neardropctl unpair "Xiaomi 13T"
@@ -198,11 +263,14 @@ Received files: `~/Pictures/NearDrop`.
 ## Uninstall
 
 ```bash
-cd pc
 ./uninstall.sh
+# or, from the unpacked archive:
+./install.sh uninstall
 ```
 
-This keeps the config and the received files. To remove the firewalld rule:
+This removes the binaries, launcher, PC app files, menu entry, icon, systemd
+unit and DMS plugin. It keeps the config and the received files. To remove the
+firewalld rule:
 `sudo firewall-cmd --permanent --remove-port=8787/tcp --remove-port=8787/udp && sudo firewall-cmd --reload`.
 
 ## Protocol (v1)
@@ -220,10 +288,21 @@ This keeps the config and the received files. To remove the firewalld rule:
   `X-NearDrop-Batch-Total` (N), `X-NearDrop-Batch-Bytes` (total bytes).
   The answer includes the saved name, size and `server_name` (so the phone
   picks up a rename made on the PC).
-- Admin (loopback only): `GET /v1/admin/status` (also returns `transfer`:
-  active file, index/total, percent, overall_percent, speed in bytes/s;
-  `last_done`: last finished batch for the widget animation; `ui_hold`),
-  `GET /v1/admin/pill` (200 while the bar pill must exist, 404 otherwise),
-  `POST /v1/admin/hold` `{"seconds"}` (keeps the pill alive while the popout
-  is open), `POST /v1/admin/code`, `POST /v1/admin/unpair`,
-  `POST /v1/admin/name`.
+- `GET /v1/clip`, `POST /v1/clip`: shared clipboard (phone token needed).
+- Admin and UI (loopback only, `127.0.0.1` / `::1`):
+  - `GET /` → redirect to `/ui`; `GET /ui`, `/ui/style.css`, `/ui/app.js`,
+    `/ui/icon.svg` → the PC app.
+  - `GET /v1/admin/status`: full state, including `transfer` (active file,
+    index/total, percent, overall_percent, speed in bytes/s), `last_done`
+    (last finished batch for the UI animation and notifications), `ui_hold`,
+    `ui_url`, `recent`, `devices`, `notifier`, `clipboard` summary and
+    `receive_dir`.
+  - `GET /v1/admin/pill` (200 while the bar pill must exist, 404 otherwise),
+    `POST /v1/admin/hold` `{"seconds"}`.
+  - `GET /v1/admin/file?path=...` → a received file inside the receive folder
+    (used for thumbnails and opening files; paths outside are refused).
+  - `GET /v1/admin/clipboard`, `POST /v1/admin/clipboard` `{"text"}`.
+  - `POST /v1/admin/code`, `POST /v1/admin/unpair` `{"id"}`,
+    `POST /v1/admin/name` `{"name"}`.
+  - `POST /v1/admin/open` `{"path"?}` (opens the receive folder or a file in
+    it with `xdg-open`/`gio`), `POST /v1/admin/test-notify`.

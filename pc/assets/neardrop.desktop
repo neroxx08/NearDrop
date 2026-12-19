@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NearDrop
+GenericName=Phone to PC file transfer
+Comment=Send files from your Android phone to this PC over Wi-Fi
+Exec=neardrop-ui
+Icon=neardrop
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=NearDrop;share;drop;send;android;phone;clipboard;
+StartupNotify=true
+StartupWMClass=NearDrop

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06080d">
+  <title>NearDrop</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="/ui/icon.svg" alt="" width="46" height="46">
+        <div class="brand-text">
+          <h1>NearDrop</h1>
+          <p id="pcSubtitle">Connecting to the service…</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="status-chip" id="statusChip"><span class="status-dot"></span><span id="statusText">Offline</span></span>
+      </div>
+    </header>
+
+    <main>
+      <!-- ============ RECEIVE ============ -->
+      <section class="view active" id="view-receive">
+        <div class="card hero" id="hero" data-state="idle">
+          <div class="hero-light" aria-hidden="true"></div>
+          <canvas id="fx" aria-hidden="true"></canvas>
+
+          <div class="hero-top">
+            <span class="pill" id="heroChip"><span class="pill-dot"></span><span id="heroChipText">Ready</span></span>
+            <button class="ghost small" id="previewBtn" type="button">
+              <span class="btn-ic" data-icon="play"></span>Preview animation
+            </button>
+          </div>
+
+          <div class="stage">
+            <div class="orbit" id="orbit">
+              <span class="orbit-ring r1" aria-hidden="true"></span>
+              <span class="orbit-ring r2" aria-hidden="true"></span>
+              <svg class="ring" viewBox="0 0 220 220" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#8BE4FF"/>
+                    <stop offset="55%" stop-color="#4CC5F2"/>
+                    <stop offset="100%" stop-color="#F5C76A"/>
+                  </linearGradient>
+                  <filter id="ringGlow" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="4" result="blur"/>
+                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                  </filter>
+                </defs>
+                <circle class="ring-track" cx="110" cy="110" r="92"/>
+                <circle class="ring-ticks" cx="110" cy="110" r="104"/>
+                <circle class="ring-progress" id="ringProgress" cx="110" cy="110" r="92" filter="url(#ringGlow)"/>
+              </svg>
+              <div class="orbit-core">
+                <div class="core-icon" id="coreIcon"></div>
+                <div class="core-value" id="coreValue">0%</div>
+                <div class="core-label" id="coreLabel">Waiting</div>
+              </div>
+              <div class="ring-burst" id="ringBurst" aria-hidden="true"></div>
+            </div>
+
+            <div class="hero-meta">
+              <h2 id="heroTitle">Ready for your phone</h2>
+              <p id="heroSubtitle">Open NearDrop on Android, pick files and swipe up toward this PC.</p>
+              <div class="hero-stats" id="heroStats"></div>
+            </div>
+          </div>
+
+          <div class="hero-foot" id="heroFoot"></div>
+          <div class="flying-layer" id="flyingLayer" aria-hidden="true"></div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <h3>Recent files</h3>
+            <p id="recentSub">Files land in your Pictures/NearDrop folder.</p>
+          </div>
+          <button class="ghost small" id="openFolderBtn" type="button"><span class="btn-ic" data-icon="folder"></span>Open folder</button>
+        </div>
+        <div class="recent-grid" id="recentGrid"></div>
+      </section>
+
+      <!-- ============ CLIPBOARD ============ -->
+      <section class="view" id="view-clipboard">
+        <div class="card pad">
+          <div class="card-head">
+            <div class="icon-bubble" data-icon="clipboard"></div>
+            <div>
+              <h3>Shared clipboard</h3>
+              <p id="clipTools">Checking clipboard tools…</p>
+            </div>
+          </div>
+          <div class="clip-current">
+            <span class="label">Current shared text</span>
+            <div class="clip-text" id="clipCurrent">Nothing yet. Paste text below or copy on this PC.</div>
+          </div>
+          <label class="field-label" for="clipInput">Send text to your phone</label>
+          <textarea id="clipInput" class="textarea" rows="3" placeholder="Paste or type text here…"></textarea>
+          <div class="row gap wrap">
+            <button class="primary" id="clipSetBtn" type="button"><span class="btn-ic" data-icon="send"></span>Set clipboard</button>
+            <button class="ghost" id="clipRefreshBtn" type="button"><span class="btn-ic" data-icon="refresh"></span>Refresh</button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <h3>History</h3>
+            <p>Last 20 clips, kept in memory while the service runs.</p>
+          </div>
+        </div>
+        <div class="list" id="clipHistory"></div>
+      </section>
+
+      <!-- ============ DEVICES ============ -->
+      <section class="view" id="view-devices">
+        <div class="card pad pair-card">
+          <div class="pair-glow" aria-hidden="true"></div>
+          <div class="card-head">
+            <div class="icon-bubble" data-icon="key"></div>
+            <div>
+              <h3>Pair your phone</h3>
+              <p>Type this code on Android: Settings → Devices → Pair a PC.</p>
+            </div>
+          </div>
+          <div class="code-row" id="pairCode" aria-label="Pairing code"></div>
+          <div class="row gap wrap">
+            <button class="primary" id="copyCodeBtn" type="button"><span class="btn-ic" data-icon="copy"></span>Copy code</button>
+            <button class="ghost" id="newCodeBtn" type="button"><span class="btn-ic" data-icon="refresh"></span>New code</button>
+          </div>
+          <div class="steps">
+            <div class="step"><span>1</span><p>Phone and PC on the same Wi-Fi.</p></div>
+            <div class="step"><span>2</span><p>Open NearDrop on the phone and enter this code.</p></div>
+            <div class="step"><span>3</span><p>After pairing, swipe up on the phone to send files.</p></div>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <h3>This PC</h3>
+            <p>The name below is shown on your phone.</p>
+          </div>
+        </div>
+        <div class="card pad">
+          <label class="field-label" for="pcNameInput">PC name</label>
+          <div class="row gap">
+            <input id="pcNameInput" class="input" maxlength="48" autocomplete="off" spellcheck="false">
+            <button class="primary" id="saveNameBtn" type="button">Save</button>
+          </div>
+          <div class="info-grid" id="pcInfo"></div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <h3>Paired phones</h3>
+            <p id="pairedSub">No phone paired yet.</p>
+          </div>
+        </div>
+        <div class="list" id="deviceList"></div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section class="view" id="view-settings">
+        <div class="section-head tight">
+          <div>
+            <h3>Settings</h3>
+            <p>Everything NearDrop uses on this PC.</p>
+          </div>
+        </div>
+
+        <div class="card pad about-card">
+          <div class="about-mark"><img src="/ui/icon.svg" alt="" width="54" height="54"></div>
+          <div>
+            <h3>NearDrop PC <span class="ver" id="aboutVersion">0.7.0</span></h3>
+            <p>Receives files from the NearDrop Android app over local Wi-Fi.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="card pad">
+            <div class="card-head">
+              <div class="icon-bubble" data-icon="bell"></div>
+              <div>
+                <h3>Notifications</h3>
+                <p id="notifierText">Checking notifier…</p>
+              </div>
+            </div>
+            <p class="muted" id="notifierHint">One notification appears when a whole batch is received.</p>
+            <button class="ghost" id="testNotifyBtn" type="button"><span class="btn-ic" data-icon="bell"></span>Send test notification</button>
+          </div>
+
+          <div class="card pad">
+            <div class="card-head">
+              <div class="icon-bubble" data-icon="folder"></div>
+              <div>
+                <h3>Receive folder</h3>
+                <p id="folderText">~/Pictures/NearDrop</p>
+              </div>
+            </div>
+            <p class="muted">Photos, videos and documents sent from your phone are saved here.</p>
+            <button class="ghost" id="openFolderBtn2" type="button"><span class="btn-ic" data-icon="folder"></span>Open folder</button>
+          </div>
+
+          <div class="card pad">
+            <div class="card-head">
+              <div class="icon-bubble" data-icon="sparkle"></div>
+              <div>
+                <h3>DMS plugin</h3>
+                <p>Bar widget + control popout for DankMaterialShell / Dux Shell.</p>
+              </div>
+            </div>
+            <p class="muted">Installed with NearDrop PC 0.7.0. To reinstall it, run <code>./install.sh plugin</code>, then scan plugins in DMS if needed.</p>
+            <button class="ghost" id="copyPluginBtn" type="button"><span class="btn-ic" data-icon="copy"></span>Copy install command</button>
+          </div>
+
+          <div class="card pad">
+            <div class="card-head">
+              <div class="icon-bubble" data-icon="terminal"></div>
+              <div>
+                <h3>Background service</h3>
+                <p>neardrop service on systemd (user)</p>
+              </div>
+            </div>
+            <p class="muted">The PC app talks to this local service. It starts with your session and keeps receiving files in the background.</p>
+            <div class="cmd-row"><code>systemctl --user status neardropd</code><button class="icon-btn" id="copyServiceCmd" type="button" aria-label="Copy command"><span class="btn-ic" data-icon="copy"></span></button></div>
+          </div>
+        </div>
+
+        <p class="footnote">NearDrop PC 0.7.0 · local service on port <span id="footPort">8787</span> · Android app 0.9.0.</p>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating liquid tab bar -->
+  <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <span class="tab-knob" id="tabKnob" aria-hidden="true"></span>
+    <button class="tab active" data-tab="receive" type="button"><span class="tab-ic" data-icon="receive"></span><span>Receive</span></button>
+    <button class="tab" data-tab="clipboard" type="button"><span class="tab-ic" data-icon="clipboard"></span><span>Clipboard</span></button>
+    <button class="tab" data-tab="devices" type="button"><span class="tab-ic" data-icon="devices"></span><span>Devices</span></button>
+    <button class="tab" data-tab="settings" type="button"><span class="tab-ic" data-icon="sliders"></span><span>Settings</span></button>
+  </nav>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

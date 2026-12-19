@@ -13,6 +13,7 @@ Only the Python standard library is used. No root needed.
 import base64
 import hmac
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -24,8 +25,9 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "0.4.0"
+VERSION = "0.7.0"
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
@@ -124,12 +126,66 @@ def save_state():
         log(f"could not save config: {exc}")
 
 
+def listening_port():
+    """HTTP/UDP port actually in use (NEARDROP_PORT overrides the saved port)."""
+    try:
+        return int(os.environ.get("NEARDROP_PORT") or STATE.get("port") or DEFAULT_PORT)
+    except (TypeError, ValueError):
+        return DEFAULT_PORT
+
+
 def receive_dir():
     override = os.environ.get("NEARDROP_RECEIVE_DIR")
     if override:
         return expand_path(override)
     with LOCK:
         return expand_path(STATE.get("receive_dir") or default_receive_dir())
+
+
+def ui_dir():
+    """Folder with the PC app web interface (index.html, style.css, app.js)."""
+    override = os.environ.get("NEARDROP_UI_DIR")
+    if override:
+        return expand_path(override)
+    installed = os.path.join(
+        os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+        "neardrop",
+        "ui",
+    )
+    if os.path.isfile(os.path.join(installed, "index.html")):
+        return installed
+    return os.path.join(os.path.dirname(os.path.realpath(__file__)), "ui")
+
+
+def path_in_receive_dir(raw_path):
+    """Resolve a path and allow it only inside the receive folder."""
+    if not raw_path:
+        return None
+    base = os.path.realpath(receive_dir())
+    candidate = os.path.realpath(os.path.join(base, str(raw_path)) if not os.path.isabs(str(raw_path)) else str(raw_path))
+    if candidate == base or candidate.startswith(base + os.sep):
+        return candidate
+    return None
+
+
+def open_with_desktop(path):
+    """Open a file or folder with the desktop default app (best effort)."""
+    for tool in ("xdg-open", "gio"):
+        exe = shutil.which(tool)
+        if not exe:
+            continue
+        cmd = [exe, "open", path] if tool == "gio" else [exe, path]
+        try:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        except Exception:
+            continue
+    return False
 
 
 def local_ipv4_addresses():
@@ -646,7 +702,7 @@ def admin_status():
         recent = list(STATE.get("recent", [])[:12])
         name = STATE.get("name")
         server_id = STATE.get("id")
-        port = STATE.get("port")
+        port = listening_port()
         code = STATE.get("code")
     return {
         "ok": True,
@@ -662,14 +718,27 @@ def admin_status():
         "transfer": transfer_status(),
         "last_done": dict(LAST_DONE),
         "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
+        "ui_url": "/ui",
+        "recent_dir": receive_dir(),
         "clipboard": {
             "seq": int(CLIP.get("seq", 0)),
             "at": float(CLIP.get("at") or 0.0),
             "from": CLIP.get("from", ""),
             "preview": (CLIP.get("text", "") or "")[:80],
+            "tools": clipboard_tools_label(),
         },
         "notifier": NOTIFIER[0],
     }
+
+
+def clipboard_tools_label():
+    if _CLIP_TOOL.get("wl-copy") and _CLIP_TOOL.get("wl-paste"):
+        return "wl-clipboard"
+    if _CLIP_TOOL.get("wl-copy"):
+        return "wl-copy only"
+    if _CLIP_TOOL.get("dms"):
+        return "dms cl copy only"
+    return "unavailable"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -695,6 +764,56 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _send_bytes(self, data, content_type, cache="no-store"):
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _serve_ui(self, path):
+        """Serve the PC app interface from the local UI folder (loopback only)."""
+        if not self._is_loopback():
+            return self._send_json(403, {"ok": False, "error": "loopback_only"})
+        base = os.path.realpath(ui_dir())
+        rel = path[len("/ui"):].lstrip("/") or "index.html"
+        if rel in ("", "index.html"):
+            rel = "index.html"
+        if "/" in rel or rel.startswith("."):
+            return self._send_json(404, {"ok": False, "error": "not_found"})
+        target = os.path.realpath(os.path.join(base, rel))
+        if not (target == base or target.startswith(base + os.sep)) or not os.path.isfile(target):
+            return self._send_json(404, {"ok": False, "error": "not_found"})
+        try:
+            with open(target, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            return self._send_json(404, {"ok": False, "error": "not_found"})
+        ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        return self._send_bytes(data, ctype)
+
+    def _serve_receive_file(self, query):
+        """Send a received file to the local PC app (loopback only)."""
+        if not self._is_loopback():
+            return self._send_json(403, {"ok": False, "error": "loopback_only"})
+        raw = unquote((parse_qs(query).get("path") or [""])[0])
+        target = path_in_receive_dir(raw)
+        if not target or not os.path.isfile(target):
+            return self._send_json(404, {"ok": False, "error": "not_found"})
+        try:
+            with open(target, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            return self._send_json(404, {"ok": False, "error": "not_found"})
+        ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        return self._send_bytes(data, ctype)
+
     def _read_json(self, limit=65536):
         try:
             length = int(self.headers.get("Content-Length") or "0")
@@ -708,13 +827,28 @@ class Handler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parsed.query
+        if path == "/":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            try:
+                self.send_response(302)
+                self.send_header("Location", "/ui")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if path == "/ui" or path.startswith("/ui/"):
+            return self._serve_ui(path)
         if path == "/v1/info":
             with LOCK:
                 payload = {
                     "name": STATE["name"],
                     "id": STATE["id"],
-                    "port": STATE["port"],
+                    "port": listening_port(),
                     "proto": 1,
                 }
             return self._send_json(200, payload)
@@ -728,6 +862,14 @@ class Handler(BaseHTTPRequestHandler):
             if pill_visible():
                 return self._send_json(200, {"ok": True, "show": True})
             return self._send_json(404, {"ok": False, "show": False})
+        if path == "/v1/admin/file":
+            return self._serve_receive_file(query)
+        if path == "/v1/admin/clipboard":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            payload = {"ok": True, "tools": clipboard_tools_label()}
+            payload.update(clipboard_snapshot(include_history=True))
+            return self._send_json(200, payload)
         if path == "/v1/clip":
             if self._auth_device() is None:
                 return self._send_json(401, {"ok": False, "error": "unauthorized"})
@@ -780,7 +922,7 @@ class Handler(BaseHTTPRequestHandler):
                 "token": token,
                 "server_id": STATE["id"],
                 "server_name": STATE["name"],
-                "port": STATE["port"],
+                "port": listening_port(),
                 "proto": 1,
             }
         log(f"paired device {device_name!r} ({device_id})")
@@ -1052,6 +1194,29 @@ class Handler(BaseHTTPRequestHandler):
                 save_state()
             log(f"renamed to {name!r}")
             return self._send_json(200, {"ok": True, "name": name})
+        if path == "/v1/admin/clipboard":
+            text = data.get("text")
+            if not isinstance(text, str):
+                return self._send_json(400, {"ok": False, "error": "bad_request"})
+            text = text.replace("\r\n", "\n")[:CLIP_MAX_CHARS]
+            if not text.strip():
+                return self._send_json(400, {"ok": False, "error": "empty"})
+            rec = _store_clipboard(text, "PC")
+            copied = _write_pc_clipboard(text)
+            log(f"clipboard set from the PC app ({len(text)} chars, copied={copied})")
+            return self._send_json(200, {"ok": True, "seq": rec["seq"], "at": rec["at"], "copied": bool(copied)})
+        if path == "/v1/admin/open":
+            raw = str(data.get("path", "")).strip()
+            target = path_in_receive_dir(raw) if raw else os.path.realpath(receive_dir())
+            if not target or not os.path.exists(target):
+                return self._send_json(404, {"ok": False, "error": "not_found"})
+            opened = open_with_desktop(target)
+            if not opened:
+                return self._send_json(500, {"ok": False, "error": "no_desktop_opener"})
+            return self._send_json(200, {"ok": True})
+        if path == "/v1/admin/test-notify":
+            notify("NearDrop", "Test notification from the PC app.")
+            return self._send_json(200, {"ok": True, "notifier": NOTIFIER[0]})
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
 
@@ -1082,7 +1247,7 @@ def udp_loop(port, stop_event):
                 payload = {
                     "name": STATE["name"],
                     "id": STATE["id"],
-                    "port": STATE["port"],
+                    "port": listening_port(),
                     "proto": 1,
                 }
             message = UDP_HELLO_PREFIX + json.dumps(payload, separators=(",", ":"))
@@ -1103,7 +1268,7 @@ def main():
     save_state()
     NOTIFIER = detect_notifier()
     detect_clipboard_tools()
-    port = int(os.environ.get("NEARDROP_PORT") or STATE.get("port") or DEFAULT_PORT)
+    port = listening_port()
     try:
         httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     except OSError as exc:

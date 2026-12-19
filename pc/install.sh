@@ -9,12 +9,13 @@
 #   ./install.sh doctor          full check (versions, service, plugin, firewall...)
 #   ./install.sh restart         restart neardropd
 #   ./install.sh logs            show the last service logs
+#   ./install.sh ui              open the NearDrop PC app (window or browser)
 #   ./install.sh plugin          reinstall the DMS plugin only
 #   ./install.sh firewall        open ports 8787/tcp and 8787/udp in firewalld
 #   ./install.sh uninstall       remove NearDrop (keeps config and received files)
 #
 # Environment overrides (for tests): NEARDROP_BIN_DIR, NEARDROP_PLUGIN_DIR,
-# NEARDROP_PORT.
+# NEARDROP_PORT, XDG_DATA_HOME, XDG_CONFIG_HOME.
 
 set -u
 
@@ -29,6 +30,10 @@ UNIT_DIR="$CONFIG_HOME/systemd/user"
 DMS2_PLUGIN_DIR="$CONFIG_HOME/dms/plugins/NearDrop"
 DMS1_PLUGIN_DIR="$CONFIG_HOME/DankMaterialShell/plugins/NearDrop"
 NEARDROP_CONFIG_DIR="${NEARDROP_CONFIG_DIR:-$CONFIG_HOME/neardrop}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+UI_DIR="$DATA_HOME/neardrop/ui"
+ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
+APPS_DIR="$DATA_HOME/applications"
 
 if [ -t 1 ]; then
     C_RESET=$'\033[0m'
@@ -146,9 +151,17 @@ require_sources() {
     for f in \
         "$SCRIPT_DIR/neardropd" \
         "$SCRIPT_DIR/neardropctl" \
+        "$SCRIPT_DIR/neardrop-ui" \
         "$SCRIPT_DIR/systemd/neardropd.service" \
+        "$SCRIPT_DIR/ui/index.html" \
+        "$SCRIPT_DIR/ui/style.css" \
+        "$SCRIPT_DIR/ui/app.js" \
+        "$SCRIPT_DIR/ui/icon.svg" \
+        "$SCRIPT_DIR/assets/neardrop.svg" \
+        "$SCRIPT_DIR/assets/neardrop.desktop" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml"; do
+        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" \
+        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml"; do
         if [ ! -f "$f" ]; then
             fail "Missing file: $f"
             missing=1
@@ -192,10 +205,31 @@ install_binaries() {
     install -d -m 0755 "$BIN_DIR"
     install -m 0755 "$SCRIPT_DIR/neardropd" "$BIN_DIR/neardropd"
     install -m 0755 "$SCRIPT_DIR/neardropctl" "$BIN_DIR/neardropctl"
+    install -m 0755 "$SCRIPT_DIR/neardrop-ui" "$BIN_DIR/neardrop-ui"
     install -d -m 0755 "$UNIT_DIR"
     install -m 0644 "$SCRIPT_DIR/systemd/neardropd.service" "$UNIT_DIR/$SERVICE_NAME.service"
-    ok "Programs installed in $BIN_DIR"
+    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-ui)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
+}
+
+install_ui() {
+    install -d -m 0755 "$UI_DIR"
+    install -m 0644 "$SCRIPT_DIR/ui/index.html" "$UI_DIR/index.html"
+    install -m 0644 "$SCRIPT_DIR/ui/style.css" "$UI_DIR/style.css"
+    install -m 0644 "$SCRIPT_DIR/ui/app.js" "$UI_DIR/app.js"
+    install -m 0644 "$SCRIPT_DIR/ui/icon.svg" "$UI_DIR/icon.svg"
+    ok "PC app installed in $UI_DIR"
+    install -d -m 0755 "$ICON_DIR" "$APPS_DIR"
+    install -m 0644 "$SCRIPT_DIR/assets/neardrop.svg" "$ICON_DIR/neardrop.svg"
+    sed "s|^Exec=.*|Exec=$BIN_DIR/neardrop-ui|" "$SCRIPT_DIR/assets/neardrop.desktop" > "$APPS_DIR/neardrop.desktop"
+    chmod 0644 "$APPS_DIR/neardrop.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database -q "$APPS_DIR" >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+    fi
+    ok "Menu entry installed: NearDrop (icon + ~/.local/share/applications/neardrop.desktop)"
 }
 
 install_plugin() {
@@ -205,6 +239,7 @@ install_plugin() {
         install -d -m 0755 "$dir"
         install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" "$dir/plugin.json"
         install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" "$dir/NearDropWidget.qml"
+        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml" "$dir/NearDropSettings.qml"
         ok "DMS plugin installed in $dir"
     done < <(plugin_targets)
 }
@@ -284,6 +319,7 @@ print_after_install() {
     echo "  Check versions : neardropctl status   (or: ./install.sh status)"
     echo "  Pair code      : neardropctl code"
     echo "  Service logs   : journalctl --user -u $SERVICE_NAME -f"
+    echo "  Open PC app    : neardrop-ui   (or: ./install.sh ui)"
     echo "  DMS plugin     : DMS Settings -> Plugins -> Scan for Plugins, enable NearDrop"
     code="$(service_json | python3 -c '
 import json, sys
@@ -305,6 +341,7 @@ action_install() {
     remove_legacy_install
     step "Installing NearDrop $(source_version) from $SCRIPT_DIR"
     install_binaries || return 1
+    install_ui
     install_plugin
     setup_firewall
     restart_service
@@ -319,6 +356,7 @@ action_update() {
     remove_legacy_install
     step "Updating NearDrop: ${old:-not installed} -> $(source_version)"
     install_binaries || return 1
+    install_ui
     install_plugin
     setup_firewall
     restart_service
@@ -338,6 +376,20 @@ action_plugin() {
     install_plugin
     reload_dms_plugin
     ok "If DMS does not show NearDrop: DMS Settings -> Plugins -> Scan for Plugins."
+}
+
+action_ui() {
+    local launcher="$BIN_DIR/neardrop-ui"
+    if [ ! -x "$launcher" ]; then
+        launcher="$SCRIPT_DIR/neardrop-ui"
+    fi
+    if [ ! -x "$launcher" ]; then
+        warn "neardrop-ui not found: run ./install.sh install first."
+        return 1
+    fi
+    step "Opening the NearDrop PC app"
+    NEARDROP_PORT="$(config_port)" NEARDROP_CONFIG_DIR="$NEARDROP_CONFIG_DIR" "$launcher" || \
+        warn "Could not open the PC app. Run the service, then open http://127.0.0.1:$(config_port)/ui"
 }
 
 action_firewall() {
@@ -377,6 +429,16 @@ action_status() {
         echo "  DMS plugin       : $(plugin_version "$dir" || echo missing)  ($dir)"
     done < <(plugin_targets)
     [ "$plugin_ok" -eq 1 ] || echo "  DMS plugin       : not found"
+    if [ -f "$UI_DIR/index.html" ]; then
+        echo "  PC app           : installed  ($UI_DIR)"
+    else
+        echo "  PC app           : not installed"
+    fi
+    if [ -x "$BIN_DIR/neardrop-ui" ]; then
+        echo "  Launcher         : $BIN_DIR/neardrop-ui"
+    else
+        echo "  Launcher         : not installed"
+    fi
     echo
     if [ -n "$svc" ] && [ -n "$src" ] && [ "$svc" != "$src" ]; then
         warn "The running service ($svc) is not the version in this folder ($src)."
@@ -423,6 +485,25 @@ action_doctor() {
         problems=$((problems + 1))
     fi
 
+    if [ -f "$UI_DIR/index.html" ] && [ -f "$UI_DIR/app.js" ] && [ -f "$UI_DIR/style.css" ]; then
+        ok "PC app found: $UI_DIR"
+    else
+        fail "PC app missing in $UI_DIR -> ./install.sh update"
+        problems=$((problems + 1))
+    fi
+    if [ -x "$BIN_DIR/neardrop-ui" ]; then
+        ok "Launcher found: $BIN_DIR/neardrop-ui"
+    else
+        fail "Launcher missing: $BIN_DIR/neardrop-ui -> ./install.sh update"
+        problems=$((problems + 1))
+    fi
+    if [ -f "$APPS_DIR/neardrop.desktop" ] && [ -f "$ICON_DIR/neardrop.svg" ]; then
+        ok "Menu entry and icon installed (applications/neardrop.desktop, hicolor neardrop.svg)"
+    else
+        warn "Menu entry or icon missing -> ./install.sh update"
+        problems=$((problems + 1))
+    fi
+
     if service_active; then
         svc="$(service_version)"
         if [ -n "$svc" ] && [ "$svc" = "$src" ]; then
@@ -463,7 +544,12 @@ except Exception: pass' 2>/dev/null)"
             fail "DMS plugin missing in $dir -> ./install.sh plugin"
             problems=$((problems + 1))
         elif [ "$pv" = "$src" ]; then
-            ok "DMS plugin $pv in $dir"
+            if [ -f "$dir/NearDropSettings.qml" ]; then
+                ok "DMS plugin $pv in $dir"
+            else
+                warn "DMS plugin $pv in $dir has no NearDropSettings.qml -> ./install.sh plugin"
+                problems=$((problems + 1))
+            fi
         else
             warn "DMS plugin $pv in $dir (folder has $src) -> ./install.sh plugin"
             problems=$((problems + 1))
@@ -496,7 +582,9 @@ action_uninstall() {
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --user disable --now "$SERVICE_NAME.service" >/dev/null 2>&1 || true
     fi
-    rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl"
+    rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl" "$BIN_DIR/neardrop-ui"
+    rm -rf "$UI_DIR"
+    rm -f "$ICON_DIR/neardrop.svg" "$APPS_DIR/neardrop.desktop"
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -520,12 +608,14 @@ NearDrop installer and manager (source version $(source_version))
 
 Usage: ./install.sh [action]
 
-  install     install or update everything (programs, service, DMS plugin)
+  install     install or update everything (programs, PC app, service, DMS plugin)
   update      update to the version in this folder and restart the service
+  ui          open the NearDrop PC app (window or default browser)
   status      show the version of this folder, the installed files and the running service
   doctor      full check: versions, service, plugin, firewall
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
+  ui          open the NearDrop PC app (chromium window or browser)
   plugin      reinstall the DMS plugin only
   firewall    open ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld
   uninstall   remove NearDrop (keeps config and received files)
@@ -546,17 +636,18 @@ show_menu() {
     echo "  3) Full check (doctor)"
     echo "  4) Restart the service"
     echo "  5) Show service logs"
-    echo "  6) Reinstall the DMS plugin"
-    echo "  7) Open the firewall (8787 tcp/udp)"
-    echo "  8) Uninstall (keeps settings and files)"
-    echo "  9) Quit"
+    echo "  6) Open the NearDrop PC app"
+    echo "  7) Reinstall the DMS plugin"
+    echo "  8) Open the firewall (8787 tcp/udp)"
+    echo "  9) Uninstall (keeps settings and files)"
+    echo " 10) Quit"
 }
 
 interactive_menu() {
     local choice confirm
     while true; do
         show_menu
-        printf "\nChoose an action [1-9]: "
+        printf "\nChoose an action [1-10]: "
         IFS= read -r choice || exit 0
         echo
         case "$choice" in
@@ -565,9 +656,10 @@ interactive_menu() {
             3) action_doctor; pause ;;
             4) action_restart; pause ;;
             5) action_logs; pause ;;
-            6) action_plugin; pause ;;
-            7) action_firewall; pause ;;
-            8)
+            6) action_ui; pause ;;
+            7) action_plugin; pause ;;
+            8) action_firewall; pause ;;
+            9)
                 read -r -p "Remove NearDrop (settings and received files are kept)? [y/N] " confirm
                 case "$confirm" in
                     y|Y|yes|YES) action_uninstall ;;
@@ -575,7 +667,7 @@ interactive_menu() {
                 esac
                 pause
                 ;;
-            9|q|Q) exit 0 ;;
+            10|q|Q) exit 0 ;;
             *) echo "Invalid choice: $choice"; pause ;;
         esac
     done
@@ -589,6 +681,7 @@ main() {
         doctor|check) action_doctor ;;
         restart) action_restart ;;
         logs|log) action_logs ;;
+        ui|app|open) action_ui ;;
         plugin|reload-plugin) action_plugin ;;
         firewall) action_firewall ;;
         uninstall|remove) action_uninstall ;;

@@ -1,13 +1,13 @@
 {
     "id": "nearDrop",
     "name": "NearDrop",
-    "description": "Send photos from your Android phone to this PC over Wi-Fi. Shows the pairing code and recent files.",
-    "version": "0.4.0",
+    "description": "Send files from your Android phone to this PC over Wi-Fi. Shows live transfer progress, pairing code, recent files and clipboard from the bar.",
+    "version": "0.7.0",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": ["dankbar-widget"],
     "component": "./NearDropWidget.qml",
+    "settings": "./NearDropSettings.qml",
     "icon": "send",
-    "dependencies": ["curl"],
-    "permissions": ["process", "network"]
+    "permissions": ["settings_read", "settings_write", "process", "network"]
 }
