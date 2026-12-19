@@ -1,0 +1,26 @@
+name: fix readme
+
+on:
+  push:
+    paths:
+      - .github/workflows/fix-readme.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore README badge change
+        run: |
+          set -euo pipefail
+          git config user.name "neroxx08"
+          git config user.email "neroxx08@users.noreply.github.com"
+          sed -i '/^\[!\[Latest release\](https:\/\/img.shields.io\/github\/v\/release\/neroxx08\/NearDrop/d' README.md
+          git add README.md
+          git commit -m "docs: remove latest release badge from README" -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git rm .github/workflows/fix-readme.yml
+          git commit -m "chore: remove temporary readme workflow" -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
