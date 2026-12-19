@@ -1,11 +1,9 @@
-name: Release 0.8.6
+name: release 0.8.6
 
 on:
   push:
-    branches: [main]
     paths:
-      - '.github/workflows/release-0.8.6.yml'
-  workflow_dispatch:
+      - .github/workflows/release-0.8.6.yml
 
 permissions:
   contents: write
@@ -14,11 +12,12 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Download release bundle
+      - name: Publish 0.8.6
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
@@ -26,29 +25,19 @@ jobs:
           URL=$(curl -fsSL -A "$UA" "$PAGE" | grep -oE 'https://tmpfiles.org/dl/[^" ]+' | head -1)
           test -n "$URL"
           curl -fsSL -A "$UA" "$URL" -o /tmp/rel.tar.gz
-          tar -xzf /tmp/rel.tar.gz -C /tmp
-          ls -la /tmp/release /tmp/release/assets
-      - name: Apply files, commit and tag
-        run: |
-          set -euo pipefail
-          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/release/src/ ./
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/rel
+          tar -xzf /tmp/rel.tar.gz -C /tmp/rel
+          ls -la /tmp/rel/release /tmp/rel/release/assets
+          rsync -a --delete --exclude='.git' --exclude='.github/workflows/release-0.8.6.yml' /tmp/rel/release/src/ ./
+          git config user.name "neroxx08"
+          git config user.email "neroxx08@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then
-            echo "No file changes"
-          else
-            git commit -m "release: NearDrop 0.8.6
-
-🤖 Generated with Freebuff
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
-            git push origin HEAD:main
-          fi
-          git tag -f -a 0.8.6 -m "NearDrop 0.8.6"
-          git push -f origin 0.8.6
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create 0.8.6 -R neroxx08/NearDrop --title "NearDrop 0.8.6" --notes-file /tmp/release/notes.md --latest /tmp/release/assets/*
+          git status --short | head -60
+          git commit -m "release: NearDrop 0.8.6" -m "Publish 0.8.6: automatic hardware profile and simplified setup, lag warning, NearDrop Lite app with lightning icon, and the guided switch between both apps." -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
+          git tag 0.8.6
+          git push origin refs/tags/0.8.6
+          gh release create 0.8.6 -R neroxx08/NearDrop --title "NearDrop 0.8.6" --notes-file /tmp/rel/release/notes.md --latest /tmp/rel/release/assets/NearDrop-android-0.8.6.apk /tmp/rel/release/assets/NearDrop-lite-android-0.8.6.apk /tmp/rel/release/assets/NearDrop-pc-0.4.0.tar.gz /tmp/rel/release/assets/preview-share.png /tmp/rel/release/assets/preview-receive.png /tmp/rel/release/assets/preview-settings.png /tmp/rel/release/assets/preview-animation.png
+          git rm .github/workflows/release-0.8.6.yml
+          git commit -m "chore: remove temporary release workflow" -m "$(printf '🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
