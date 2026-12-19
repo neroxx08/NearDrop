@@ -12,22 +12,8 @@ android {
         applicationId = "dev.neroxx08.neardrop"
         minSdk = 28
         targetSdk = 35
-        versionCode = 44
-        versionName = "0.8.6"
-        buildConfigField("boolean", "IS_LITE", "false")
-    }
-
-    flavorDimensions += "edition"
-    productFlavors {
-        create("full") {
-            dimension = "edition"
-            buildConfigField("boolean", "IS_LITE", "false")
-        }
-        create("lite") {
-            dimension = "edition"
-            applicationId = "dev.neroxx08.neardrop.lite"
-            buildConfigField("boolean", "IS_LITE", "true")
-        }
+        versionCode = 45
+        versionName = "0.8.7"
     }
 
     buildTypes {

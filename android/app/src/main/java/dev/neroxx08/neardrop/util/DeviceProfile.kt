@@ -7,7 +7,9 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.Build
-import android.view.WindowManager
+import android.hardware.display.DisplayManager
+import android.provider.Settings
+import android.view.Display
 import dev.neroxx08.neardrop.data.AppSettings
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -145,18 +147,35 @@ object DeviceProfiler {
     }
 
     private fun maxRefreshRate(context: Context): Float {
+        val candidates = mutableListOf<Float>()
+        fun add(value: Float?) {
+            if (value != null && value in 30f..300f) candidates.add(value)
+        }
+        // Prefer DisplayManager: it works from any context, including the
+        // application context where Context.display is not available.
         val display = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.display
-            } else {
-                val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                @Suppress("DEPRECATION")
-                wm?.defaultDisplay
-            }
-        }.getOrNull()
-        val modes = runCatching { display?.supportedModes?.maxOfOrNull { it.refreshRate } }.getOrNull()
-        val current = runCatching { display?.refreshRate }.getOrNull()
-        return (modes ?: current ?: 60f).coerceIn(30f, 240f)
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        }.getOrNull() ?: runCatching { context.display }.getOrNull()
+        runCatching {
+            display?.supportedModes?.forEach { mode -> add(mode.refreshRate) }
+        }
+        runCatching { add(display?.refreshRate) }
+
+        // Some ROMs (MIUI / HyperOS on Xiaomi, for example) only list the
+        // active mode in supportedModes when the system is set to 60 Hz,
+        // while the panel supports more. Read the system refresh settings too.
+        val resolver = context.contentResolver
+        fun addSetting(value: String?) {
+            val parsed = value?.trim()?.toFloatOrNull() ?: return
+            add(parsed)
+        }
+        runCatching { addSetting(Settings.System.getString(resolver, "peak_refresh_rate")) }
+        runCatching { addSetting(Settings.System.getString(resolver, "min_refresh_rate")) }
+        runCatching { addSetting(Settings.System.getString(resolver, "user_refresh_rate")) }
+        runCatching { addSetting(Settings.Secure.getString(resolver, "miui_refresh_rate")) }
+        runCatching { add(Settings.System.getFloat(resolver, "peak_refresh_rate")) }
+        return (candidates.maxOrNull() ?: 60f).coerceIn(30f, 240f)
     }
 
     /** Reads the OpenGL ES renderer name and version from a tiny offscreen context. */

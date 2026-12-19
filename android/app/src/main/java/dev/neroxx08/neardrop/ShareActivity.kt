@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (BuildConfig.IS_LITE) {
+        AppSettings.load(applicationContext)
+        if (AppSettings.liteMode) {
             val action = intent.action
             val liteUris = intent.sharedUris()
             val liteText = intent.sharedText()
@@ -51,7 +52,6 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        AppSettings.load(applicationContext)
         applyHighRefreshRate(this, AppSettings.highRefreshRate)
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(

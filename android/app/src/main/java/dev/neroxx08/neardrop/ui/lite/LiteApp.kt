@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -75,13 +76,13 @@ import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.transfer.HttpTransferService
-import dev.neroxx08.neardrop.ui.LiteSwitchDialog
 import dev.neroxx08.neardrop.ui.displayName
 import dev.neroxx08.neardrop.ui.fileSize
 import dev.neroxx08.neardrop.ui.glass.formatBytes
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.AppUpdater
+import dev.neroxx08.neardrop.util.LiteMode
 import dev.neroxx08.neardrop.util.UpdateState
 import dev.neroxx08.neardrop.util.findActivity
 import kotlinx.coroutines.Dispatchers
@@ -852,7 +853,7 @@ private fun LiteSettingsTab(
     var code by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var pairError by remember { mutableStateOf<String?>(null) }
-    var showSwitch by remember { mutableStateOf(false) }
+    var confirmSwitch by remember { mutableStateOf(false) }
 
     LaunchedEffect(pairScanRound) {
         if (pairScanRound == 0) return@LaunchedEffect
@@ -1360,26 +1361,26 @@ private fun LiteSettingsTab(
 
         LiteSection("About") {
             Text(
-                "NearDrop Lite V${BuildConfig.VERSION_NAME} for Android",
+                "NearDrop Lite mode · V${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.titleSmall,
                 color = Starlight,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Every NearDrop feature without liquid glass or animations. Same local Wi-Fi transfers, no account, no cloud, no cable.",
+                "Every NearDrop feature without liquid glass or animations. Same app, same local Wi-Fi transfers, no account, no cloud, no cable.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Starlight.copy(alpha = 0.6f),
             )
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
-                onClick = { showSwitch = true },
+                onClick = { confirmSwitch = true },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Switch to NearDrop", color = Starlight)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "NearDrop has liquid glass and animations. Your phone name, paired PCs and preferences move with you.",
+                "NearDrop switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Starlight.copy(alpha = 0.5f),
             )
@@ -1387,8 +1388,33 @@ private fun LiteSettingsTab(
         Spacer(Modifier.height(24.dp))
     }
 
-    if (showSwitch) {
-        LiteSwitchDialog(onDismiss = { showSwitch = false })
+    if (confirmSwitch) {
+        AlertDialog(
+            onDismissRequest = { confirmSwitch = false },
+            containerColor = Color(0xFF111722),
+            title = {
+                Text("Switch to NearDrop?", color = Starlight, fontWeight = FontWeight.SemiBold)
+            },
+            text = {
+                Text(
+                    "The whole app switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → Performance.",
+                    color = Starlight.copy(alpha = 0.7f),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSwitch = false
+                    LiteMode.apply(context, false)
+                }) {
+                    Text("Switch", color = TabAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSwitch = false }) {
+                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
+                }
+            },
+        )
     }
 }
 

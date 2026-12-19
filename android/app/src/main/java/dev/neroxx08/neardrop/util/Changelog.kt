@@ -13,6 +13,18 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.8.7",
+            summary = "NearDrop Lite is now a mode inside the same app, with no second app to install, and the refresh rate detection now finds high refresh screens.",
+            changes = listOf(
+                "NearDrop Lite is now a mode of the same app: Settings → Performance → Switch to NearDrop Lite (or Settings → About → Switch to NearDrop in Lite) changes the whole app at once. No download, no install and no uninstall.",
+                "Your phone name, paired PCs and settings stay as they are when you switch mode.",
+                "The launcher icon and name change with the mode: NearDrop Lite shows the same white icon with a lightning badge.",
+                "Low-end setup still suggests Lite mode and switches in one tap.",
+                "Fixed: screen refresh rate detection now reads the default display modes and the system peak refresh rate settings (including MIUI/HyperOS), so phones like the Xiaomi 13T show their real maximum instead of 60 Hz.",
+                "Removed the separate NearDrop Lite app and its file transfer step.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.8.6",
             summary = "NearDrop tunes itself for your phone, warns before settings that can lag, and comes with a NearDrop Lite app for low-end phones.",
             changes = listOf(

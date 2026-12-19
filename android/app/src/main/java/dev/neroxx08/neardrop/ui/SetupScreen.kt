@@ -184,7 +184,7 @@ fun SetupScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "This phone is low-end. NearDrop Lite has every feature with no liquid glass and no animations, so it stays smooth.",
+                        text = "This phone is low-end. NearDrop Lite is a mode of this app: every feature with no liquid glass and no animations, so it stays smooth.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Starlight.copy(alpha = 0.62f),
                     )

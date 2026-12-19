@@ -3,15 +3,14 @@
 Share files, photos and clipboard text between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases/latest)
-[![Android](https://img.shields.io/badge/Android-0.8.6-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-0.8.7-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
 [![Linux](https://img.shields.io/badge/Linux-0.4.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
 | Platform | Version | Download | Requirements |
 | --- | --- | --- | --- |
-| **Android** | **0.8.6** | [`NearDrop-android-0.8.6.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.8.6.apk) | Android 9 (API 28) or newer |
-| **Android Lite** | **0.8.6** | [`NearDrop-lite-android-0.8.6.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-lite-android-0.8.6.apk) | Low-end phones, Android 9 (API 28) or newer |
+| **Android** | **0.8.7** | [`NearDrop-android-0.8.7.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.8.7.apk) | Android 9 (API 28) or newer |
 | **Linux (PC)** | **0.4.0** | [`NearDrop-pc-0.4.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-pc-0.4.0.tar.gz) | Python 3 and systemd user services |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -19,7 +18,7 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 ## Overview
 
 - **NearDrop for Android** — a Liquid Glass app with three tabs: **Send**, **Receive** and **Settings**. Pair devices, send over NFC or Wi-Fi, and follow transfers live.
-- **NearDrop Lite for Android** — a separate app with the same features on a flat, lightweight interface with no liquid glass and no animations, made for low-end phones. The main app suggests it on low-end devices, and you can switch between both in **Settings → Performance**.
+- **NearDrop Lite mode** — a mode of the same Android app with the same features on a flat, lightweight interface with no liquid glass and no animations, made for low-end phones. Switch the whole app in one tap from **Settings → Performance**; nothing is installed or removed, and your devices and settings stay.
 - **NearDrop for PC** — a small background service and `neardropctl` for Linux. It receives files over Wi-Fi, pairs phones with a 6-digit code and exposes the PC clipboard.
 
 > NearDrop was called **SimpleDrop** before 0.4.0. Old SimpleDrop releases stay on the [Releases](https://github.com/neroxx08/NearDrop/releases) page with an `Archive` title prefix.
@@ -69,10 +68,10 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 - **Photo fan** — up to 6 photos in a tilting fan; a `+X` badge counts the rest, and cards are pulled into the light one by one while sending.
 - **Themes and accents** — dark, light or system; accent colors Ocean, Violet, Emerald and Sunset; a Background slider in dark mode goes from pure AMOLED black to soft dark grey. The launcher icon follows the accent color.
 - **Auto setup** — at first start NearDrop checks RAM, GPU, CPU cores and screen refresh rate (no benchmark), then applies a High, Balanced or Low-end profile on its own. The setup screen shows what it detected and applied, with **Continue** and **Change Settings**. On low-end phones it also suggests **NearDrop Lite**.
-- **Lag warning** — NearDrop asks before you change Liquid glass, the Send animation sliders or 120 Hz, and before opening settings from setup.
-- **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Auto-configure again** and the switch to NearDrop Lite (or back to NearDrop from Lite).
-- **NearDrop Lite** — every feature (send, receive, PC pairing, NFC tap, background mode, share sheet, updates) on a flat Material interface with no glass and no animations. Its launcher icon is the same white halo icon with a lightning badge.
-- **Switching apps** — the switch downloads the other APK, opens Android's installer, copies your phone name, paired PCs and preferences, opens the other app, then asks Android to uninstall the old one.
+- **Lag warning** — NearDrop asks before you change Liquid glass, the Send animation sliders or 120 Hz, and before opening settings from setup. Screen detection reads display modes and system peak refresh rate settings, so high refresh screens such as 144 Hz on a Xiaomi 13T are reported correctly.
+- **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Auto-configure again** and **Switch to NearDrop Lite** (or back to NearDrop from Lite Settings → About).
+- **NearDrop Lite mode** — every feature (send, receive, PC pairing, NFC tap, background mode, share sheet, updates) on a flat Material interface with no glass and no animations. While Lite mode is on, the launcher name becomes NearDrop Lite and the icon shows the same white halo with a lightning badge.
+- **Switching modes** — one tap and confirmation. The whole app switches between the full interface and Lite mode at once; no download, no install and no uninstall, and your phone name, paired PCs and settings stay as they are.
 - **Pairing and settings** — pairing a PC uses a pulsing radar, glass PC cards, a fold-out manual address field and six code boxes. Settings has Appearance, Send animation (speed, stars, suction), Motion (haptics, 120 Hz), Device (devices, permissions, performance) and App (updates, about).
 
 ### Updates and permissions
@@ -94,10 +93,10 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest): `NearDrop-android-0.8.6.apk` for the full app, or `NearDrop-lite-android-0.8.6.apk` for low-end phones. NearDrop Lite is a separate app (`dev.neroxx08.neardrop.lite`) with every feature and no liquid glass or animations.
+1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest): `NearDrop-android-0.8.7.apk`. One app includes both the full interface and **NearDrop Lite mode**.
 2. Open it and allow installs from this source when Android asks.
-3. To update later, use **Settings → Updates → Check for updates**, or install the new APK over the old one. Your data is kept. Each app updates itself with its own APK.
-4. To switch between NearDrop and NearDrop Lite, use **Settings → Performance → Switch to NearDrop Lite** (or **Settings → About → Switch to NearDrop** in Lite). Android asks you to confirm removing the old app.
+3. To update later, use **Settings → Updates → Check for updates**, or install the new APK over the old one. Your data is kept.
+4. To switch to Lite mode, use **Settings → Performance → Switch to NearDrop Lite** (or **Settings → About → Switch to NearDrop** in Lite). The app switches at once; your data stays. If you installed the separate NearDrop Lite 0.8.6 app, uninstall it: 0.8.7 has Lite mode built in.
 
 - SimpleDrop 0.3.3-rev5 and older are a separate app: uninstall SimpleDrop after the move, then pair your PC again in NearDrop.
 - Optional: enable **NearDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.

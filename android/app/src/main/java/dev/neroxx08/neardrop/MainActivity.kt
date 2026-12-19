@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.data.ConfigMigration
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.BackgroundMode
@@ -23,19 +22,16 @@ import dev.neroxx08.neardrop.util.applyHighRefreshRate
 class MainActivity : ComponentActivity() {
     // Bumped by notification taps so AppScreen switches to the Receive tab.
     private val receiveSignal = mutableIntStateOf(0)
-    // Lite only: files or text forwarded from ShareActivity.
+    // Lite mode: files or text forwarded from ShareActivity.
     private val liteShare = mutableStateOf<LiteShare?>(null)
     private var liteShareId = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // After a switch, copy the other app's setup before settings load.
-        ConfigMigration.importIfNeeded(applicationContext)
         AppSettings.load(applicationContext)
-        if (!BuildConfig.IS_LITE) {
-            // First full-app start: detect the hardware once and apply a profile.
-            DeviceProfiler.ensureAutoProfile(applicationContext)
-        }
+        // First start: detect the hardware once and apply a profile.
+        // Pass the activity so the display refresh rate can be read.
+        DeviceProfiler.ensureAutoProfile(this)
         AndroidReceiver.ensureStarted(applicationContext)
         BackgroundMode.resumeIfEnabled(applicationContext)
         handleOpenIntent(intent)
@@ -48,7 +44,7 @@ class MainActivity : ComponentActivity() {
         val store = DeviceStore(applicationContext)
         setContent {
             NearDropTheme {
-                if (BuildConfig.IS_LITE) {
+                if (AppSettings.liteMode) {
                     LiteApp(
                         store = store,
                         share = liteShare.value,
@@ -88,7 +84,7 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_RECEIVE)
             receiveSignal.intValue += 1
         }
-        if (BuildConfig.IS_LITE) {
+        if (AppSettings.liteMode) {
             val uris = intent.sharedUris()
             val text = intent.sharedText()
             if (uris.isNotEmpty() || !text.isNullOrBlank()) {

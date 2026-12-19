@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <permission
-        android:name="dev.neroxx08.neardrop.permission.CONFIG"
-        android:protectionLevel="signature" />
-    <uses-permission android:name="dev.neroxx08.neardrop.permission.CONFIG" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.NFC" />
@@ -33,19 +29,36 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop" />
+
+        <!-- NearDrop Lite is a mode of this same app. Each mode has its own
+             launcher entry so the icon and name follow the active mode. -->
+        <activity-alias
+            android:name=".MainLauncher"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
-
-        <!-- Shares the device config with NearDrop / NearDrop Lite (same signing key). -->
-        <provider
-            android:name=".data.ConfigProvider"
-            android:authorities="${applicationId}.config"
+        </activity-alias>
+        <activity-alias
+            android:name=".LiteLauncher"
+            android:enabled="false"
             android:exported="true"
-            android:readPermission="dev.neroxx08.neardrop.permission.CONFIG" />
+            android:icon="@mipmap/ic_launcher_lite"
+            android:roundIcon="@mipmap/ic_launcher_lite_round"
+            android:label="@string/app_name_lite"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Shares downloaded update APKs with the Android package installer. -->
         <provider

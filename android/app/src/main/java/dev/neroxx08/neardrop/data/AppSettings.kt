@@ -54,6 +54,7 @@ object AppSettings {
     private const val KEY_PENDING_PATH = "pending_update_path"
     private const val KEY_PENDING_VERSION = "pending_update_version"
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
+    private const val KEY_LITE_MODE = "lite_mode"
 
     var liquidGlass by mutableStateOf(true)
         private set
@@ -78,6 +79,10 @@ object AppSettings {
 
     /** True once the hardware profile was applied automatically at first start. */
     var autoProfileDone by mutableStateOf(false)
+        private set
+
+    /** True when the app runs in Lite mode: flat interface, no glass, no animations. */
+    var liteMode by mutableStateOf(false)
         private set
 
     /** Haptics actually play only when the phone supports them and they are on. */
@@ -176,6 +181,7 @@ object AppSettings {
         pendingUpdatePath = prefs.getString(KEY_PENDING_PATH, null)
         pendingUpdateVersion = prefs.getString(KEY_PENDING_VERSION, null)
         autoProfileDone = prefs.getBoolean(KEY_AUTO_PROFILE, false)
+        liteMode = prefs.getBoolean(KEY_LITE_MODE, false)
         isDark = true
         loaded = true
     }
@@ -277,6 +283,11 @@ object AppSettings {
     fun setAutoProfileDone(context: Context, done: Boolean) {
         autoProfileDone = done
         prefs(context).edit().putBoolean(KEY_AUTO_PROFILE, done).apply()
+    }
+
+    fun setLiteMode(context: Context, enabled: Boolean) {
+        liteMode = enabled
+        prefs(context).edit().putBoolean(KEY_LITE_MODE, enabled).apply()
     }
 
     /**
