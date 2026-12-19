@@ -1,6 +1,6 @@
 # NearDrop for Linux (PC)
 
-Current PC version: **0.4.0**. The desktop widget targets Fedora with Niri and DMS; the service and installer also work on other Linux distros (check: Fedora Workstation, Ubuntu 24.04).
+Current PC version: **0.4.0**. The PC side is a background service and command line tool. The DMS desktop widget is not available yet: it worked badly in testing and is not supported for now. The service and installer work on Fedora Workstation and were checked on Ubuntu 24.04.
 
 This folder holds the PC side of NearDrop:
 
@@ -10,14 +10,9 @@ This folder holds the PC side of NearDrop:
   / `wl-copy` from `wl-clipboard`, with a fallback to `dms cl copy` to write).
 - `neardropctl`: a command line helper to show the status, the pair code,
   rename the PC or unpair a phone.
-- `dms-plugin/NearDrop`: the NearDrop **V2** widget for Niri/DMS. The bar
-  pill is completely hidden at rest and spawns only for a reception (animated
-  capsule: progress ring, percent, speed, sheen). The daemon reveals the pill
-  immediately when a transfer starts (via DMS IPC `widget reveal`) and resets
-  it when idle, so fast sends no longer miss the pill. Its popout is a full control
-  center with three tabs: **Live** (big animated ring, speed, files), **Pair**
-  (6-digit code, new code, copy, rename the PC, paired phones with unpair) and
-  **Files** (recent files with thumbnails, open, open folder).
+- `dms-plugin/NearDrop`: experimental DMS widget files kept for a future
+  rework. The widget worked badly in testing and is not supported yet; use
+  `neardropctl` for now.
 - `install.sh` / `uninstall.sh`: install or remove everything for your user
   (no root needed, except for the firewalld rule).
 
@@ -26,18 +21,16 @@ This folder holds the PC side of NearDrop:
 1. Both devices are on the same Wi-Fi network (LAN).
 2. The phone finds the PC by UDP broadcast on port 8787, or you type the PC's
    IP address in the app.
-3. You pair once: the widget in DMS shows a 6-digit code, you type it in the
-   app. The PC gives the phone a secret token and picks a new code.
+3. You pair once: `neardropctl code` (or `neardropctl status`) shows a
+   6-digit code, you type it in the app. The PC gives the phone a secret token
+   and picks a new code.
 4. When you swipe up in the share screen, the app uploads the files over HTTP
    to the PC, one file after the other (never in parallel). The PC saves them in
    `~/Pictures/NearDrop` (or `~/Images/NearDrop` on recent Fedora).
-5. While files arrive, the capsule spawns in the bar with a progress ring,
-   percentage, file counter and speed. When the last file of the batch is saved,
-   the ring fills, flashes and bursts, then the capsule collapses and nothing
-   stays in the bar. The popout stays usable for a few minutes after opening it
-   (Live / Pair / Files tabs).
-6. You get ONE DMS notification for the whole batch (with Open / Open Folder
-   buttons for single photos), not one per file.
+5. While files arrive, `neardropctl status` and the service log show the
+   progress. When the last file of the batch is saved, it appears in the
+   recent files list.
+6. You get ONE desktop notification for the whole batch, not one per file.
 7. The Android app (0.8.0) uses Liquid Glass with three tabs: **Send**
    (pick one or multiple files, Tap-to-share over NFC or Local over Wi-Fi,
    live progress and history), **Receive** (NFC and Wi-Fi receiving) and
@@ -56,19 +49,17 @@ Wi-Fi Direct is possible with your Wi-Fi card (it supports P2P client, GO and
 device modes), but NetworkManager does not manage P2P links well. The LAN mode
 works on every Wi-Fi network and is used first.
 
-Note: the invisible-at-rest pill uses the DMS `visibilityCommand` feature
-(current DMS 2.x). On an older DMS the pill stays in the bar, but the
-animations and the popout still work.
+Note: the DMS desktop widget is not available yet. It worked badly in testing,
+so it is not supported for now; the service and `neardropctl` are the
+supported way to use the PC side.
 
 ## Install and update
 
-Requirements: Linux with Python 3 and systemd user services, `curl`, and DMS
-(DankMaterialShell) running on Niri or any other Wayland compositor for the
-widget. The service uses only the Python standard library. Tested on Fedora
-Workstation (Niri + DMS) and Ubuntu 24.04 (service: discovery, pairing,
-transfer and receive; installer: file copy). On distros that do not use
-`firewalld` (for example Ubuntu with `ufw`), open ports `8787/tcp` and
-`8787/udp` yourself (`sudo ufw allow 8787`).
+Requirements: Linux with Python 3 and systemd user services, and `curl`. The
+service uses only the Python standard library. Tested on Fedora Workstation and
+Ubuntu 24.04 (service: discovery, pairing, transfer and receive; installer:
+file copy). On distros that do not use `firewalld` (for example Ubuntu with
+`ufw`), open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
 
 Unpack the release archive, then run the manager:
 
@@ -78,7 +69,7 @@ cd NearDrop-pc-0.4.0
 ./install.sh
 ```
 
-Coming from SimpleDrop: `./install.sh install` removes the old SimpleDrop service, binaries and DMS plugin first. Old config and received files are kept.
+Coming from SimpleDrop: `./install.sh install` removes the old SimpleDrop service and binaries first. Old config and received files are kept.
 
 With no argument, `./install.sh` opens a menu:
 
@@ -88,7 +79,7 @@ With no argument, `./install.sh` opens a menu:
 3) Full check (doctor)
 4) Restart the service
 5) Show service logs
-6) Reinstall the DMS plugin
+6) Reinstall the DMS plugin (not supported yet)
 7) Open the firewall (8787 tcp/udp)
 8) Uninstall (keeps settings and files)
 9) Quit
@@ -112,15 +103,12 @@ The installer puts:
 
 - `~/.local/bin/neardropd` and `~/.local/bin/neardropctl`
 - `~/.config/systemd/user/neardropd.service` (enabled and started)
-- the DMS plugin in `~/.config/dms/plugins/NearDrop` (DMS 2.x) and/or
-  `~/.config/DankMaterialShell/plugins/NearDrop` (older DMS)
+- copies the experimental DMS plugin files to `~/.config/dms/plugins/NearDrop`
+  and/or `~/.config/DankMaterialShell/plugins/NearDrop` (not supported yet)
 - opens ports `8787/tcp` and `8787/udp` in firewalld if it is active
 
-Then in DMS:
-
-1. Settings → Plugins → Scan for Plugins.
-2. Enable **NearDrop**.
-3. Add it to your DankBar (or dock).
+The DMS desktop widget is not available yet. Use `neardropctl` to show the
+status, the pair code and the recent files.
 
 ## Check the version
 
@@ -178,24 +166,20 @@ The PC side stays ready.
 
 ## Pair and send
 
-1. The widget is hidden when idle. To pair a new phone, click the capsule
-   while a transfer runs or right after it (the done capsule stays about 4 s),
-   then open the **Pair** tab: the 6-digit code is there, with **New code**,
-   **Copy code**, **Rename** and **Unpair**. You can also use
-   `neardropctl code` or `neardropctl status` in a terminal.
+1. To pair a new phone, run `neardropctl code` or `neardropctl status` and
+   read the 6-digit code.
 2. On the phone: open NearDrop → **Settings → Devices → Pair a PC**.
    Pick your PC in the list (or open **Enter the PC address manually** and type
    its IP address) and type the 6-digit code.
 3. In the gallery or any app: share files (or text) with NearDrop and swipe
    up. You can also open NearDrop → **Send** → **Pick one or multiple files**,
    then pick your PC or an Android phone in the send flow.
-4. The files land in `~/Pictures/NearDrop`. The widget shows the progress
-   (count, percentage, speed), plays a small animation at the end, and ONE
-   notification pops up for the whole batch.
+4. The files land in `~/Pictures/NearDrop`. `neardropctl status` shows the
+   recent files, and ONE notification pops up for the whole batch.
 
 If the PC does not appear in the phone's list, check that both devices are on
 the same Wi-Fi (not a guest network with client isolation), then type the PC
-address shown in the widget (for example `192.168.1.20`).
+address shown by `neardropctl status` (for example `192.168.1.20`).
 
 ## Commands
 
