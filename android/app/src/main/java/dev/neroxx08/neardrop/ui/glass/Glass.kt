@@ -217,10 +217,13 @@ fun Modifier.liquidGlass(
         shape = { shape },
         effects = {
             val press = pressProgress().coerceIn(0f, 1f)
-            blur((blurRadius + 4.dp * press).toPx())
+            // Strength slider: 0.08 = light glass, 1 = strong blur and lens.
+            val strength = AppSettings.glassStrength.coerceIn(0.08f, 1f)
+            val weight = 0.35f + 0.65f * strength
+            blur((blurRadius * weight + 4.dp * press).toPx())
             lens(
-                refractionHeight = (lensHeight * (1f + 0.45f * press)).toPx(),
-                refractionAmount = (lensAmount * (1f + 0.60f * press)).toPx(),
+                refractionHeight = (lensHeight * weight * (1f + 0.45f * press)).toPx(),
+                refractionAmount = (lensAmount * weight * (1f + 0.60f * press)).toPx(),
                 depthEffect = false,
                 chromaticAberration = false,
             )

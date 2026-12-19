@@ -17,6 +17,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /** Latest release found on GitHub. */
 data class UpdateInfo(
@@ -25,7 +26,20 @@ data class UpdateInfo(
     val apkUrl: String?,
     val pageUrl: String,
     val prerelease: Boolean = false,
-)
+    val apkSizeBytes: Long? = null,
+) {
+    /** Download size shown in update messages, for example "3.0 MB". */
+    val downloadLabel: String?
+        get() = apkSizeBytes?.takeIf { it > 0L }?.let(::formatUpdateSize)
+}
+
+/** Formats a file size in decimal units, for example 2962559 -> "3.0 MB". */
+fun formatUpdateSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> String.format(Locale.US, "%.2f GB", bytes / 1_000_000_000f)
+    bytes >= 1_000_000L -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000f)
+    bytes >= 1_000L -> String.format(Locale.US, "%.0f KB", bytes / 1_000f)
+    else -> "$bytes B"
+}
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -40,8 +54,9 @@ sealed interface UpdateState {
 
 /** Checks GitHub releases and installs the latest Android APK. */
 object AppUpdater {
+    // 10 releases is enough for the stable and beta channels and keeps the JSON small.
     private const val RELEASES_URL =
-        "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=30"
+        "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=10"
     private const val USER_AGENT = "NearDrop-Android"
 
     private var cached: UpdateState? = null
@@ -110,6 +125,7 @@ object AppUpdater {
         val version = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
         if (version.isBlank()) return null
         var apkUrl: String? = null
+        var apkSizeBytes: Long? = null
         val assets = json.optJSONArray("assets")
         if (assets != null) {
             for (index in 0 until assets.length()) {
@@ -119,7 +135,10 @@ object AppUpdater {
                 // Old 0.8.6 releases also had a separate Lite APK; skip it.
                 if (name.contains("lite", ignoreCase = true)) continue
                 apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                if (apkUrl != null) break
+                if (apkUrl != null) {
+                    apkSizeBytes = asset.optLong("size", 0L).takeIf { it > 0L }
+                    break
+                }
             }
         }
         val flagged = json.optBoolean("prerelease", false)
@@ -130,6 +149,7 @@ object AppUpdater {
             apkUrl = apkUrl,
             pageUrl = json.optString("html_url"),
             prerelease = flagged || parsed?.prerelease != null,
+            apkSizeBytes = apkSizeBytes,
         )
     }
 

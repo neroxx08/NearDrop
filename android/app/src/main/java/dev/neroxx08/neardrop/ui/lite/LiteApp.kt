@@ -1275,8 +1275,9 @@ private fun LiteSettingsTab(
                     }
                 }
                 is UpdateState.Available -> {
+                    val size = state.info.downloadLabel?.let { " (Download: $it)" } ?: ""
                     Text(
-                        "Update available: V${state.info.version}. You have V${BuildConfig.VERSION_NAME}.",
+                        "Update available: V${state.info.version}$size. You have V${BuildConfig.VERSION_NAME}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Starlight,
                     )

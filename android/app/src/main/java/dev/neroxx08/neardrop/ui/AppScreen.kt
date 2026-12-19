@@ -429,7 +429,10 @@ fun AppScreen(
                                     .putExtra(ShareActivity.EXTRA_DEMO, true),
                             )
                         },
-                        availableUpdateVersion = availableUpdate?.version,
+                        availableUpdateVersion = availableUpdate?.let { info ->
+                            val size = info.downloadLabel
+                            if (size != null) "V${info.version} · $size" else "V${info.version}"
+                        },
                     )
                 }
             }

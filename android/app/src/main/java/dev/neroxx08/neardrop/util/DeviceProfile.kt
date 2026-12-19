@@ -72,6 +72,13 @@ data class DeviceProfile(
     val presetGlass: Boolean
         get() = tier != DeviceTier.LOW
 
+    val presetGlassStrength: Float
+        get() = when (tier) {
+            DeviceTier.HIGH -> 0.85f
+            DeviceTier.BALANCED -> 0.55f
+            DeviceTier.LOW -> 0f
+        }
+
     val presetHighRefresh: Boolean
         get() = tier == DeviceTier.HIGH && maxRefreshRate >= 90f
 }
@@ -82,7 +89,19 @@ data class DeviceProfile(
  * launch and heat the phone. The GPU name is only an indicator.
  */
 object DeviceProfiler {
+    // Hardware never changes during a process, and probing the GPU creates an
+    // EGL context. Cache the result so Setup and the Performance sheet are instant.
+    @Volatile
+    private var cached: DeviceProfile? = null
+
     fun detect(context: Context): DeviceProfile {
+        cached?.let { return it }
+        return synchronized(this) {
+            cached ?: detectUncached(context).also { cached = it }
+        }
+    }
+
+    private fun detectUncached(context: Context): DeviceProfile {
         val app = context.applicationContext
         val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val mem = ActivityManager.MemoryInfo()
@@ -116,12 +135,21 @@ object DeviceProfiler {
 
     /** Applies the preset for [profile] and replaces any manual performance choice. */
     fun applyPreset(context: Context, profile: DeviceProfile) {
-        AppSettings.setLiquidGlass(context, profile.presetGlass)
-        AppSettings.setAnimStars(context, profile.presetStars)
-        AppSettings.setAnimSpeed(context, profile.presetSpeed)
-        AppSettings.setAnimSuction(context, profile.presetSuction)
-        AppSettings.setHighRefreshRate(context, profile.presetHighRefresh)
-        AppSettings.setAutoProfileDone(context, true)
+        applyTierPreset(context, profile, profile.tier)
+    }
+
+    /** Applies the preset of [tier] to [profile] (used by the Profiles switches). */
+    fun applyTierPreset(context: Context, profile: DeviceProfile, tier: DeviceTier) {
+        val preset = profile.copy(tier = tier)
+        AppSettings.applyPerformancePreset(
+            context = context,
+            glassStrength = preset.presetGlassStrength,
+            stars = preset.presetStars,
+            speed = preset.presetSpeed,
+            suction = preset.presetSuction,
+            highRefreshRate = preset.presetHighRefresh,
+            tierId = tier.name.lowercase(Locale.US),
+        )
     }
 
     private fun classify(ramGb: Float, cores: Int, lowRam: Boolean, gpu: String): DeviceTier {

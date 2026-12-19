@@ -159,7 +159,7 @@ fun SettingsTab(
 
     val showDevices = matches(q, "Devices", "phone name paired pcs pair pairing computer")
     val showPermissions = matches(q, "Permissions", "background nfc clipboard wifi notifications battery install")
-    val showPerformance = matches(q, "Performance", "auto tune profile lite low-end lag hardware detection")
+    val showPerformance = matches(q, "Performance", "auto tune profile profiles appearance liquid glass slider lite low-end lag hardware detection")
     val deviceVisible = showDevices || showPermissions || showPerformance
 
     val showUpdates = matches(q, "Updates", "update available version what's new changelog release")
@@ -482,7 +482,7 @@ fun SettingsTab(
                         if (showDevices || showPermissions) SettingsDivider()
                         SettingsOpenRow(
                             title = "Performance",
-                            subtitle = "Auto-tuned for this phone, or switch to NearDrop Lite",
+                            subtitle = "Profiles, appearance, detected hardware and Lite mode",
                             glyph = GLYPH_PERFORMANCE,
                             haptics = haptics,
                             onClick = {
@@ -508,7 +508,7 @@ fun SettingsTab(
                         SettingsOpenRow(
                             title = "Updates",
                             subtitle = if (availableUpdateVersion != null) {
-                                "Update Available"
+                                "Update available · $availableUpdateVersion"
                             } else {
                                 "Updates and what's new"
                             },

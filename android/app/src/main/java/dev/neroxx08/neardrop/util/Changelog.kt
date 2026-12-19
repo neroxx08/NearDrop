@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.8.8",
+            summary = "Performance gets liquid tabs with Profiles and a Liquid glass slider, update checks show the download size, and the app is faster.",
+            changes = listOf(
+                "Performance sheet: new liquid tabs to slide between Performance and Appearance.",
+                "Appearance tab: new Profiles section (High performance, Balanced, Low-end) that applies a full preset in one tap, plus a Liquid glass slider from Off to Strong that sets the blur and lens depth across the app.",
+                "Updates: an available update now shows its download size, for example Update available: V0.9.0 (Download: 2.9 MB).",
+                "Performance: the hardware scan and GPU probe run once and are cached, presets are saved in one write, sliders persist less often while dragging, and the update check downloads a smaller release list.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.8.7",
             summary = "NearDrop Lite is now a mode inside the same app, with no second app to install, and the refresh rate detection now finds high refresh screens.",
             changes = listOf(

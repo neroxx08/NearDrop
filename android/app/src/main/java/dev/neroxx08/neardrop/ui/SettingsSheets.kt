@@ -162,7 +162,8 @@ fun UpdatesSettingsSheet(
             "Update V${state.info.version} is downloaded and will install the next time you open NearDrop."
         } else {
             val tag = if (state.info.prerelease) " (beta)" else ""
-            "Update available: V${state.info.version}$tag. You have V${BuildConfig.VERSION_NAME}."
+            val size = state.info.downloadLabel?.let { " (Download: $it)" } ?: ""
+            "Update available: V${state.info.version}$tag$size. You have V${BuildConfig.VERSION_NAME}."
         }
         is UpdateState.Downloading -> if (state.progress >= 0f) {
             "Downloading the update… ${(state.progress * 100).roundToInt()}%"
