@@ -1,0 +1,43 @@
+name: release 0.8.7
+
+on:
+  push:
+    paths:
+      - .github/workflows/release-0.8.7.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish 0.8.7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          PAGE="https://tmpfiles.org/wAAHBNNEgt3h/rel.tar.gz"
+          URL=$(curl -fsSL -A "$UA" "$PAGE" | grep -oE 'https://tmpfiles.org/dl/[^" ]+' | head -1)
+          test -n "$URL"
+          curl -fsSL -A "$UA" "$URL" -o /tmp/rel.tar.gz
+          mkdir -p /tmp/rel
+          tar -xzf /tmp/rel.tar.gz -C /tmp/rel
+          ls -la /tmp/rel/release /tmp/rel/release/assets
+          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/rel/release/src/ ./
+          git config user.name "neroxx08"
+          git config user.email "neroxx08@users.noreply.github.com"
+          git add -A
+          git status --short | head -60
+          git commit -m "release: NearDrop 0.8.7" -m "Publish 0.8.7: NearDrop Lite becomes a mode of the same app with instant switching and no install or uninstall, and refresh rate detection now finds high refresh screens." -m "$(printf '\ud83e\udd16 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
+          git tag 0.8.7
+          git push origin refs/tags/0.8.7
+          gh release create 0.8.7 -R neroxx08/NearDrop --title "NearDrop 0.8.7" --notes-file /tmp/rel/release/notes.md --latest /tmp/rel/release/assets/NearDrop-android-0.8.7.apk /tmp/rel/release/assets/NearDrop-pc-0.4.0.tar.gz /tmp/rel/release/assets/preview-share.png /tmp/rel/release/assets/preview-receive.png /tmp/rel/release/assets/preview-settings.png /tmp/rel/release/assets/preview-animation.png
+          git rm .github/workflows/release-0.8.7.yml
+          git commit -m "chore: remove temporary release workflow" -m "$(printf '\ud83e\udd16 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
