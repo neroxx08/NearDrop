@@ -32,6 +32,31 @@ jobs:
           test ! -e /tmp/rel/src/android/app/src/main/java/dev/neroxx08/neardrop/ui/glass
           ! grep -R 'com.kyant' /tmp/rel/src/android/app/src /tmp/rel/src/android/gradle /tmp/rel/src/android/app/build.gradle.kts
           ls -la /tmp/rel /tmp/rel/assets
+      - name: Write Android 1.0.3 release notes
+        run: |
+          cat > /tmp/rel/notes-android.md <<'EOF'
+          ## HUGE STYLE UPDATE
+
+          NearDrop for Android 1.0.3 rebuilds the whole app as a full **Material 3 Expressive** app with the official Jetpack Compose Material 3 components. All liquid glass effects and their libraries are gone.
+
+          ### Highlights
+          - **HUGE STYLE UPDATE:** new `MaterialExpressiveTheme` with `MotionScheme.expressive()`, expressive typography (`displaySmallEmphasized`, `headlineMediumEmphasized`, `titleLargeEmphasized`, `bodyLargeEmphasized`, `labelLargeEmphasized`) and the extended Material shape scale.
+          - **Official navigation and controls:** `ShortNavigationBar` with `ShortNavigationBarItem` for Send / Receive / Settings, shape-morphing `ToggleButton` inside `ButtonGroup` for Tap-to-share / Local and the personalization and performance tabs, and `SplitButtonLayout` for Pick Files.
+          - **Official surfaces and content:** `ModalBottomSheet` for every sheet, `ElevatedCard` / `Card`, `ListItem`, `FilterChip` / `AssistChip`, `AlertDialog`, expressive text fields, tonal Material color roles built from your accent color.
+          - **Official progress and shapes:** `LinearWavyProgressIndicator`, `CircularWavyProgressIndicator`, `LoadingIndicator` and decorative `MaterialShapes` (Sunny, Clover8Leaf, Cookie9Sided and more).
+          - **No liquid glass:** liquid glass, blur, lens refraction and glass settings are completely removed from the app and its settings, along with the third-party backdrop and shape libraries. The AndroidLiquidGlass credit is removed from the README.
+          - **Settings rebuilt:** Personalization has expressive Animations and Appearance tabs with a hue spectrum picker using the official Slider; Performance has hardware detection, expressive profile toggles and refresh-rate selection; Motion, Permissions, Devices and About use Material 3 cards, switches, sliders and dialogs; About shows version 1.0.3 (build 53).
+          - **NearDrop Lite** is also rebuilt with Material 3 Expressive navigation, cards, switches and progress indicators.
+          - **All 1.0.2 features kept:** unpaired Allow / Deny on phone and background notification, live Receive card with wavy progress, Tap-to-share NFC, Wi-Fi phone-to-phone and PC transfers, HyperIsland best-effort payload.
+          - **What's new:** version 1.0.3 shows the **HUGE STYLE UPDATE** page in the app.
+
+          ### Download
+          - `NearDrop-android-1.0.3.apk` — Android 9 (API 28) or newer.
+          - SHA-256: `1a1cf6ef8206b6d485f3349d34a27fb3f5a7c38d97b85bd25df4a769c6b3f6d3`
+
+          Preview images: Send, Receive, Settings and What's new 1.0.3.
+          EOF
+          head -5 /tmp/rel/notes-android.md
       - name: Sync source and commit
         run: |
           set -euo pipefail
