@@ -2,7 +2,6 @@
 
 Share files and photos between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases)
 [![Android](https://img.shields.io/badge/Android-1.0.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
 [![Linux](https://img.shields.io/badge/Linux-1.0.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
