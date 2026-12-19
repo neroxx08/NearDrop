@@ -57,8 +57,6 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -107,6 +105,7 @@ import dev.neroxx08.neardrop.transfer.TransferService
 import dev.neroxx08.neardrop.ui.m3.NdButton
 import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.NdSwipeTabs
 import dev.neroxx08.neardrop.ui.m3.formatBytes
 import dev.neroxx08.neardrop.util.ImageLoader
 import dev.neroxx08.neardrop.util.rememberHaptics
@@ -738,46 +737,31 @@ fun ShareScreen(
                             Spacer(Modifier.height(10.dp))
                         }
                     }
-                    // Official Material 3 Expressive button group with shape-morphing toggles.
-                    ButtonGroup(
-                        overflowIndicator = { state ->
-                            ButtonGroupDefaults.OverflowIndicator(menuState = state)
-                        },
+                    // Draggable Material 3 Expressive pill selector: drag or tap.
+                    NdSwipeTabs(
+                        options = SendMode.entries,
+                        selected = mode,
+                        onSelected = { mode = it },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    ) {
-                        toggleableItem(
-                            checked = mode == SendMode.TapToShare,
-                            label = SendMode.TapToShare.label,
-                            onCheckedChange = {
-                                haptics.select()
-                                mode = SendMode.TapToShare
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Nfc,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                            weight = 1f,
-                        )
-                        toggleableItem(
-                            checked = mode == SendMode.Local,
-                            label = SendMode.Local.label,
-                            onCheckedChange = {
-                                haptics.select()
-                                mode = SendMode.Local
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Wifi,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                            weight = 1f,
-                        )
+                        height = 52.dp,
+                        onTick = { haptics.tick() },
+                        onConfirm = { haptics.select() },
+                    ) { option, _ ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (option == SendMode.TapToShare) Icons.Rounded.Nfc else Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

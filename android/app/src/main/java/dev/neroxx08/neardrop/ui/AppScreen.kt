@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,8 +65,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.DropdownMenuItem
@@ -78,8 +75,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
@@ -111,6 +106,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -146,6 +142,7 @@ import dev.neroxx08.neardrop.ui.m3.NdIconBadge
 import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
 import dev.neroxx08.neardrop.ui.m3.NdProgress
 import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
+import dev.neroxx08.neardrop.ui.m3.NdSwipeTabs
 import dev.neroxx08.neardrop.ui.m3.NdTag
 import dev.neroxx08.neardrop.ui.m3.NdTextField
 import dev.neroxx08.neardrop.ui.m3.PulsingDot
@@ -173,8 +170,13 @@ import kotlin.math.roundToInt
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
 private const val TAB_SETTINGS = 2
-private val TAB_LABELS = listOf("Send", "Receive", "Settings")
-private const val TAB_COUNT = 3
+private data class AppTab(val index: Int, val label: String, val icon: ImageVector)
+
+private val APP_TABS = listOf(
+    AppTab(TAB_SEND, "Send", Icons.Rounded.Upload),
+    AppTab(TAB_RECEIVE, "Receive", Icons.Rounded.Download),
+    AppTab(TAB_SETTINGS, "Settings", Icons.Rounded.Settings),
+)
 
 /** How the Send tab hands files over: NFC tap between phones, or local Wi-Fi / PC. */
 enum class SendMode(val id: String, val label: String) {
@@ -543,53 +545,33 @@ fun AppScreen(
                         .padding(horizontal = 16.dp)
                         .padding(top = 14.dp, bottom = 10.dp),
                 ) {
-                    ShortNavigationBar(
-                        modifier = Modifier.clip(MaterialTheme.shapes.extraLargeIncreased),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                    ) {
-                        ShortNavigationBarItem(
-                            selected = tab == TAB_SEND,
-                            onClick = {
-                                haptics.select()
-                                if (tab != TAB_SEND) tab = TAB_SEND
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (tab == TAB_SEND) Icons.Rounded.Upload else Icons.Rounded.Upload,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text("Send") },
-                        )
-                        ShortNavigationBarItem(
-                            selected = tab == TAB_RECEIVE,
-                            onClick = {
-                                haptics.select()
-                                if (tab != TAB_RECEIVE) tab = TAB_RECEIVE
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text("Receive") },
-                        )
-                        ShortNavigationBarItem(
-                            selected = tab == TAB_SETTINGS,
-                            onClick = {
-                                haptics.select()
-                                if (tab != TAB_SETTINGS) tab = TAB_SETTINGS
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text("Settings") },
-                        )
+                    // Draggable Material 3 Expressive tab selector: drag the pill
+                    // or tap a tab. Replaces the old navigation bar.
+                    NdSwipeTabs(
+                        options = APP_TABS,
+                        selected = APP_TABS.firstOrNull { it.index == tab } ?: APP_TABS[0],
+                        onSelected = { target -> tab = target.index },
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 72.dp,
+                        inset = 6.dp,
+                        onTick = { haptics.tick() },
+                        onConfirm = { haptics.select() },
+                    ) { item, _ ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1490,36 +1472,31 @@ private fun SendTab(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            // Official Material 3 Expressive ButtonGroup with shape-morphing ToggleButtons.
-            ButtonGroup(
+            // Draggable Material 3 Expressive pill selector: drag or tap.
+            NdSwipeTabs(
+                options = SendMode.entries,
+                selected = mode,
+                onSelected = onModeChange,
                 modifier = Modifier.fillMaxWidth(),
-                overflowIndicator = { state -> ButtonGroupDefaults.OverflowIndicator(menuState = state) },
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-                toggleableItem(
-                    checked = mode == SendMode.TapToShare,
-                    label = "Tap-to-share",
-                    onCheckedChange = { checked ->
-                        if (checked && mode != SendMode.TapToShare) {
-                            haptics.select()
-                            onModeChange(SendMode.TapToShare)
-                        }
-                    },
-                    icon = { Icon(Icons.Rounded.Nfc, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    weight = 1f,
-                )
-                toggleableItem(
-                    checked = mode == SendMode.Local,
-                    label = "Local",
-                    onCheckedChange = { checked ->
-                        if (checked && mode != SendMode.Local) {
-                            haptics.select()
-                            onModeChange(SendMode.Local)
-                        }
-                    },
-                    icon = { Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    weight = 1f,
-                )
+                height = 52.dp,
+                onTick = { haptics.tick() },
+                onConfirm = { haptics.select() },
+            ) { option, _ ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (option == SendMode.TapToShare) Icons.Rounded.Nfc else Icons.Rounded.Wifi,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

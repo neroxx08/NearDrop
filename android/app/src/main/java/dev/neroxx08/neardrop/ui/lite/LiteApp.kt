@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -43,8 +45,6 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,6 +95,7 @@ import dev.neroxx08.neardrop.ui.m3.NdIconBadge
 import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
 import dev.neroxx08.neardrop.ui.m3.NdProgress
 import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
+import dev.neroxx08.neardrop.ui.m3.NdSwipeTabs
 import dev.neroxx08.neardrop.ui.m3.NdSwitch
 import dev.neroxx08.neardrop.ui.m3.NdTag
 import dev.neroxx08.neardrop.ui.m3.NdTextField
@@ -107,6 +108,7 @@ import dev.neroxx08.neardrop.util.LiteMode
 import dev.neroxx08.neardrop.util.UpdateInfo
 import dev.neroxx08.neardrop.util.UpdateState
 import dev.neroxx08.neardrop.util.findActivity
+import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,6 +140,7 @@ fun LiteApp(
     onShareConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(LITE_TAB_SEND) }
     val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
@@ -326,16 +329,41 @@ fun LiteApp(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
                     val labels = listOf("Send", "Receive", "Settings")
                     val icons = listOf(Icons.Rounded.Send, Icons.Rounded.Download, Icons.Rounded.Settings)
-                    for (index in 0..2) {
-                        ShortNavigationBarItem(
-                            selected = tab == index,
-                            onClick = { tab = index },
-                            icon = { Icon(icons[index], contentDescription = labels[index]) },
-                            label = { Text(labels[index]) },
-                        )
+                    NdSwipeTabs(
+                        options = listOf(0, 1, 2),
+                        selected = tab,
+                        onSelected = { tab = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 72.dp,
+                        inset = 6.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        onTick = { haptics.tick() },
+                        onConfirm = { haptics.select() },
+                    ) { index, _ ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = icons[index],
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Text(
+                                text = labels[index],
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             },

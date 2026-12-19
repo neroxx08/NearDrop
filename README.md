@@ -2,20 +2,22 @@
 
 Share files and photos between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Android](https://img.shields.io/badge/Android-1.0.3-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-1.0.4-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
 [![Linux](https://img.shields.io/badge/Linux-1.0.3-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.0.3** release (`android-v1.0.3`) and a **Linux (PC) 1.0.3** release (`linux-v1.0.3`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.0.4** release (`android-v1.0.4`) and a **Linux (PC) 1.0.3** release (`linux-v1.0.3`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in Android 1.0.3 — HUGE STYLE UPDATE:** NearDrop is now a full **Material 3 Expressive** app built with the official Jetpack Compose Material 3 components: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, expressive typography and shapes, `ShortNavigationBar`, `ButtonGroup` + `ToggleButton`, `SplitButtonLayout`, `MaterialShapes`, `LinearWavyProgressIndicator`, `LoadingIndicator`, `ModalBottomSheet`, `ListItem` and Material color roles. All blur, lens and refraction effects are completely removed from the app, its settings and its dependencies (no backdrop or shapes libraries), and the old third-party credit is gone. All 1.0.2 features are kept: unpaired Allow / Deny (also in background), live Receive card, HyperIsland best-effort payload.
+**New in Android 1.0.4 — draggable tabs:** the Tap-to-share / Local tabs and the bottom bar are now a draggable Material 3 Expressive pill selector. The pill follows your finger, stretches slightly while held, then springs and snaps to the nearest tab, with haptic ticks at drag start and each tab crossed. Tapping a tab still selects it. It is used on Send, in the share screen, and in the main and Lite bottom bars.
 
-**Linux 1.0.3:** the full-screen PC overlay is removed, the DMS capsule is fixed (no more overlap with the clock) and shows **Receiving… %, speed** and **`?`** for transfer requests; unpaired devices can transfer after **Allow / Deny**; the receive animation plays in the widget with a dark Android-like UI. See the [linux-v1.0.3 release notes](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.3) and [android-v1.0.3 release notes](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.3).
+**Android 1.0.3 — HUGE STYLE UPDATE:** NearDrop is now a full **Material 3 Expressive** app built with the official Jetpack Compose Material 3 components: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, expressive typography and shapes, `ShortNavigationBar`, `ButtonGroup` + `ToggleButton`, `SplitButtonLayout`, `MaterialShapes`, `LinearWavyProgressIndicator`, `LoadingIndicator`, `ModalBottomSheet`, `ListItem` and Material color roles. All blur, lens and refraction effects are completely removed from the app, its settings and its dependencies (no backdrop or shapes libraries), and the old third-party credit is gone. All 1.0.2 features are kept: unpaired Allow / Deny (also in background), live Receive card, HyperIsland best-effort payload.
+
+**Linux 1.0.3:** the full-screen PC overlay is removed, the DMS capsule is fixed (no more overlap with the clock) and shows **Receiving… %, speed** and **`?`** for transfer requests; unpaired devices can transfer after **Allow / Deny**; the receive animation plays in the widget with a dark Android-like UI. See the [linux-v1.0.3 release notes](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.3) and [android-v1.0.4 release notes](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.4).
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
-| **Android** | **1.0.3** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.3) | [`NearDrop-android-1.0.3.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.3/NearDrop-android-1.0.3.apk) | Android 9 (API 28) or newer |
+| **Android** | **1.0.4** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.4) | [`NearDrop-android-1.0.4.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.4/NearDrop-android-1.0.4.apk) | Android 9 (API 28) or newer |
 | **Linux (PC)** | **1.0.3** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.3) | [`NearDrop-linux-1.0.3.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.0.3/NearDrop-linux-1.0.3.tar.gz) | Python 3, systemd user services, DMS / Dux Shell |
 
 Both versions speak the same protocol and work together. All releases and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
@@ -30,14 +32,14 @@ Both versions speak the same protocol and work together. All releases and previe
 
 <table>
   <tr>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.3/preview-android-send.png" width="200" alt="Android Send tab in Material 3 Expressive"><br><sub><b>Android · Send (Material 3 Expressive)</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.3/preview-android-receive.png" width="200" alt="Android Receive tab in Material 3 Expressive"><br><sub><b>Android · Receive</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.3/preview-android-whatsnew.png" width="200" alt="Android What's new 1.0.3 HUGE STYLE UPDATE"><br><sub><b>Android · What's new 1.0.3</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.4/preview-android-send.png" width="200" alt="Android Send tab with draggable pill tabs"><br><sub><b>Android · Send (draggable tabs)</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.4/preview-android-receive.png" width="200" alt="Android Receive tab with draggable bottom bar"><br><sub><b>Android · Receive</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.4/preview-android-whatsnew.png" width="200" alt="Android What's new 1.0.4 draggable tabs"><br><sub><b>Android · What's new 1.0.4</b></sub></td>
   </tr>
   <tr>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/linux-v1.0.3/preview-linux-request.png" width="200" alt="Linux widget transfer request"><br><sub><b>Linux · Allow / Deny request</b></sub></td>
     <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/linux-v1.0.3/preview-linux-receiving.png" width="200" alt="Linux widget receiving animation"><br><sub><b>Linux · Receiving…</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.3/preview-android-settings.png" width="200" alt="Android Settings in Material 3 Expressive"><br><sub><b>Android · Settings</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.4/preview-android-settings.png" width="200" alt="Android Settings with draggable bottom bar"><br><sub><b>Android · Settings</b></sub></td>
   </tr>
 </table>
 
@@ -58,7 +60,7 @@ Both versions speak the same protocol and work together. All releases and previe
 
 ### Sending
 
-- **Send tab** — pick one or several files; thumbnails stay centred (up to 3, with a `+N` tile beyond that). Expressive **ToggleButton** tabs switch between **Tap-to-share** (NFC) and **Local** (Wi-Fi or a paired PC).
+- **Send tab** — pick one or several files; thumbnails stay centred (up to 3, with a `+N` tile beyond that). A draggable Material 3 Expressive pill selector switches between **Tap-to-share** (NFC) and **Local** (Wi-Fi or a paired PC): drag the pill or tap a tab.
 - **Ready to send (Send → Local)** — after picking files, the tab shows **Ready to send**, a star-lit top bar, your chosen PC and an expressive Material 3 **Send** button. Tapping **Send** plays the suction animation: the file tiles are pulled up into the top light with stars, then the transfer starts automatically to the PC.
 - **Choose the destination** — tap **To <PC> · Change** to pick another paired PC, or use the Tap-to-share (NFC) / Local Android picker. Android phones appear while NearDrop is open on their Receive tab or while Background mode is on.
 - **Share menu** — NearDrop accepts every file type, several files at once, shared text and the text selection menu.
@@ -74,7 +76,7 @@ Both versions speak the same protocol and work together. All releases and previe
 
 ### Interface
 
-- **Material 3 Expressive** — the whole app uses the official Material 3 Expressive design system: `MaterialExpressiveTheme` with `MotionScheme.expressive()`, expressive typography and the extended shape scale, `ShortNavigationBar`, shape-morphing `ToggleButton` / `ButtonGroup`, `SplitButtonLayout`, `MaterialShapes`, wavy progress indicators, `LoadingIndicator`, `Card` / `ListItem` / `ModalBottomSheet` and tonal Material color roles built from your accent color. No blur, lens or refraction effects.
+- **Material 3 Expressive** — the whole app uses the official Material 3 Expressive design system: `MaterialExpressiveTheme` with `MotionScheme.expressive()`, expressive typography and the extended shape scale, a draggable Material 3 Expressive pill tab bar (drag or tap), shape-morphing `ToggleButton` / `ButtonGroup`, `SplitButtonLayout`, `MaterialShapes`, wavy progress indicators, `LoadingIndicator`, `Card` / `ListItem` / `ModalBottomSheet` and tonal Material color roles built from your accent color. No blur, lens or refraction effects.
 - **Top light and stars** — a soft light glows from the top edge. Stars fall into the light on Receive, stream out of it when you tap Share or Send, and follow your drag on swipe-to-send with soft haptic pulses.
 - **Photo fan** — up to 6 photos in a tilting fan; a `+X` badge counts the rest, and cards are pulled into the light one by one while sending.
 - **Themes and accents** — a Material 3 dark theme with tonal color roles; pick any accent color in the spectrum picker and tap **Apply**. A Background slider in dark mode goes from AMOLED black to soft charcoal. The launcher icon follows the accent color.
@@ -84,14 +86,14 @@ Both versions speak the same protocol and work together. All releases and previe
 - **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Profiles** as expressive toggle buttons (High performance, Balanced, Low-end) that apply a preset in one tap, and a refresh rate picker with every rate the screen reports (for example 60, 90 and 120 Hz).
 - **Preview animation** — in **Settings**, a **Send** button plays the suction animation on the sample photo and shows **Sent**.
 - **Motion section** — **Settings → Motion** has the Haptics switch, a strength slider shown only when the phone's vibrator supports amplitude control, a test vibration and a **Vibrator capabilities** card read from the hardware (motor type, strength, precise haptics, primitives and effects).
-- **Update size** — an available update shows its download size, for example `Update available: V1.0.3 (Download: 3.0 MB)`.
+- **Update size** — an available update shows its download size, for example `Update available: V1.0.4 (Download: 3.0 MB)`.
 - **NearDrop Lite mode** — every feature (send, receive, PC pairing, NFC tap, background mode, share sheet, updates) on a lighter Material 3 Expressive interface with fewer animations. While Lite mode is on, the launcher name becomes NearDrop Lite and the icon shows the same white halo with a lightning badge.
 - **Switching modes** — one tap and confirmation. The whole app switches between the full interface and Lite mode at once; no download, no install and no uninstall, and your phone name, paired PCs and settings stay as they are. The switch lives in **Settings → About**.
 - **Pairing and settings** — pairing a PC uses a pulsing radar, Material 3 cards, a fold-out manual address field and six code boxes.
 
 ### Updates and permissions
 
-- **Built-in updates** — check GitHub releases, download the APK with a wavy progress bar, then read What's new after the update (version 1.0.3 shows the **HUGE STYLE UPDATE** page).
+- **Built-in updates** — check GitHub releases, download the APK with a wavy progress bar, then read What's new after the update (version 1.0.4 shows the **draggable tabs** page).
 - **Update options** — in **Settings → About**, turn on **Receive Beta Version** (may be unstable or crash) and **Update Automatically** (downloads in the background and installs the next time you open NearDrop).
 - **Accent color picker** — drag to preview, then tap **Apply** to change the app.
 - **Permissions page** — live status of background mode, notifications, battery optimization, NFC, install updates, clipboard sync, Wi-Fi and vibration, with a shortcut to the right Android settings screen for each one you can change.
@@ -114,8 +116,8 @@ Both versions speak the same protocol and work together. All releases and previe
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download the APK from the [Android 1.0.3 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.3): `NearDrop-android-1.0.3.apk`. One app includes both the full interface and **NearDrop Lite mode**.
-   - Coming from an older 1.0.x build: install 1.0.3 by hand once if your in-app updater does not see it, or use **Settings → About → Check for updates**. Your data stays.
+1. Download the APK from the [Android 1.0.4 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.4): `NearDrop-android-1.0.4.apk`. One app includes both the full interface and **NearDrop Lite mode**.
+   - Coming from Android 1.0.3: use **Settings → About → Check for updates**, or install the APK over the old one. Your data stays.
 2. Open it and allow installs from this source when Android asks.
 3. To update later, use **Settings → About → Check for updates**, or install the new APK over the old one. Your data is kept.
 4. To switch to Lite mode, use **Settings → About → Switch to NearDrop Lite** (or **Settings → About → Switch to NearDrop** in Lite). The app switches at once; your data stays. If you installed the separate NearDrop Lite 0.8.6 app, uninstall it: Lite mode is built in since 0.8.7.
@@ -188,7 +190,7 @@ If the PC does not show up on the phone, check that both devices are on the same
 
 ## Versioning
 
-Versions use the form `X.Y.Z`. Android's `versionCode` goes up by one at every release. Releases are split by platform with their own tags: `android-vX.Y.Z` (example `android-v1.0.3`) and `linux-vX.Y.Z` (example `linux-v1.0.3`). A future Windows build will use `pc-windows-vX.Y.Z`. The Android updater reads `android-v` tags and ignores the Linux releases; the Linux updater reads `linux-v` tags. After each Android update, the app shows **What's new** with the real changes; the same notes are on the release page.
+Versions use the form `X.Y.Z`. Android's `versionCode` goes up by one at every release. Releases are split by platform with their own tags: `android-vX.Y.Z` (example `android-v1.0.4`) and `linux-vX.Y.Z` (example `linux-v1.0.3`). A future Windows build will use `pc-windows-vX.Y.Z`. The Android updater reads `android-v` tags and ignores the Linux releases; the Linux updater reads `linux-v` tags. After each Android update, the app shows **What's new** with the real changes; the same notes are on the release page.
 
 ## Roadmap
 
@@ -200,6 +202,7 @@ Versions use the form `X.Y.Z`. Android's `versionCode` goes up by one at every r
 - [x] 1.0.1: everything in the DMS widget (no separate PC app), Ready to receive… state, PC → phone sending, appearance in the widget, in-app updates in the widget
 - [x] Linux 1.0.3 / Android 1.0.2: overlay removed, fixed capsule with Receiving…/speed/`?`, unpaired Allow / Deny on both sides (also Android background), widget receive animation, Android-like UI, best-effort HyperIsland payload
 - [x] Android 1.0.3: HUGE STYLE UPDATE — full Material 3 Expressive app with official components, all blur/lens effects and their libraries removed
+- [x] Android 1.0.4: draggable Material 3 Expressive pill tab selector for Tap-to-share / Local, the share screen and the main and Lite bottom bars, with snap, haptics and click
 - [ ] Windows companion (not started)
 - [x] Rename to NearDrop (0.4.0)
 - [x] Linux service checked on Ubuntu 24.04

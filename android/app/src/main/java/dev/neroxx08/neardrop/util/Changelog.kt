@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.0.4",
+            summary = "NearDrop 1.0.4 adds a draggable Material 3 Expressive tab selector: the pill follows your finger, snaps to the nearest tab and ticks with haptics. Tapping a tab still works.",
+            changes = listOf(
+                "New draggable pill tab selector in Material 3 Expressive style: the pill follows your finger, stretches slightly while held, then springs and snaps to the nearest tab.",
+                "Haptic feedback: a tick when the drag starts and at each tab crossed, and a confirm when the tab changes.",
+                "The Tap-to-share / Local tabs on Send and in the share screen use the draggable selector. Tapping a tab still selects it.",
+                "The bottom bar (Send, Receive, Settings) and the NearDrop Lite bottom bar use the same draggable selector: drag across tabs or tap one.",
+                "Version 1.0.4 (versionCode 54).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.0.3",
             summary = "HUGE STYLE UPDATE — NearDrop is now a full Material 3 Expressive app. Every screen, button, card, sheet, slider and navigation bar uses the official Material 3 Expressive components, shapes, color roles and spring motion.",
             changes = listOf(
