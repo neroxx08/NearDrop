@@ -12,30 +12,12 @@ import dev.neroxx08.neardrop.util.hasPreciseHaptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Tint of the liquid glass surfaces in dark mode. Accent follows the theme. */
-enum class GlassTint(val id: String, val label: String, val dark: Color, val light: Color) {
-    Smoke("smoke", "Smoke", Color(0xFF070C18), Color.White),
-    Accent("accent", "Accent", Color(0xFF070C18), Color.White),
-    Blue("blue", "Blue", Color(0xFF0A1B33), Color(0xFFDCEBFF)),
-    Violet("violet", "Violet", Color(0xFF1B1035), Color(0xFFEFE4FF)),
-    Rose("rose", "Rose", Color(0xFF331120), Color(0xFFFFE4EC)),
-    Mint("mint", "Mint", Color(0xFF07261D), Color(0xFFDFFBF0)),
-    Amber("amber", "Amber", Color(0xFF261B08), Color(0xFFFFF1D6));
-
-    companion object {
-        fun fromId(id: String?): GlassTint = entries.firstOrNull { it.id == id } ?: Smoke
-    }
-}
-
 /**
- * App-wide settings shared by every screen: liquid glass, high refresh rate
- * and accent theme. Stored in the same SharedPreferences file
- * as the device settings.
+ * App-wide settings shared by every screen: performance, haptics and accent
+ * theme. Stored in the same SharedPreferences file as the device settings.
  */
 object AppSettings {
     private const val PREFS = "neardrop"
-    private const val KEY_GLASS = "liquid_glass"
-    private const val KEY_GLASS_STRENGTH = "liquid_glass_strength"
     private const val KEY_120 = "high_refresh_rate"
     private const val KEY_REFRESH_HZ = "refresh_rate_hz"
     private const val KEY_HAPTICS = "haptics"
@@ -44,8 +26,6 @@ object AppSettings {
     private const val KEY_MODE = "theme_mode"
     private const val KEY_DARK_BG = "dark_bg_level"
     private const val KEY_LAST_SEEN = "last_seen_version"
-    private const val KEY_GLASS_TINT = "glass_tint"
-    private const val KEY_GLASS_TINT_STRENGTH = "glass_tint_strength"
     private const val KEY_ANIM_SPEED = "anim_speed"
     private const val KEY_ANIM_STARS = "anim_stars"
     private const val KEY_ANIM_SUCTION = "anim_suction"
@@ -57,16 +37,6 @@ object AppSettings {
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
     private const val KEY_LITE_MODE = "lite_mode"
     private const val KEY_PROFILE_TIER = "profile_tier"
-
-    var liquidGlass by mutableStateOf(true)
-        private set
-
-    /**
-     * Liquid glass strength: 0 = Off, 0.08 = very light, 1 = Strong.
-     * 0 always matches liquidGlass = false.
-     */
-    var glassStrength by mutableStateOf(0.6f)
-        private set
 
     /** Last chosen profile tier id ("high", "balanced", "low"), or null for automatic. */
     var profileTier by mutableStateOf<String?>(null)
@@ -96,7 +66,7 @@ object AppSettings {
     var autoProfileDone by mutableStateOf(false)
         private set
 
-    /** True when the app runs in Lite mode: flat interface, no glass, no animations. */
+    /** True when the app runs in Lite mode: a lighter interface with no animations. */
     var liteMode by mutableStateOf(false)
         private set
 
@@ -109,14 +79,6 @@ object AppSettings {
 
     /** Dark background level: 0 = pure AMOLED black, 1 = soft dark grey. */
     var darkBackground by mutableStateOf(0f)
-        private set
-
-    /** Tint colour of the liquid glass surfaces (cards, buttons, sheets). */
-    var glassTint by mutableStateOf(GlassTint.Smoke)
-        private set
-
-    /** Glass tint strength: 0 = clear, 0.5 = default depth, 1 = strong. */
-    var glassTintStrength by mutableStateOf(0.5f)
         private set
 
     /** Send animation tuning: speed 0..1, star amount 0..1, suction force 0..1. */
@@ -166,15 +128,9 @@ object AppSettings {
     fun load(context: Context) {
         if (loaded) return
         val prefs = prefs(context)
-        liquidGlass = prefs.getBoolean(KEY_GLASS, true)
-        glassStrength = if (liquidGlass) {
-            prefs.getFloat(KEY_GLASS_STRENGTH, 0.6f).coerceIn(0.08f, 1f)
-        } else {
-            0f
-        }
         profileTier = prefs.getString(KEY_PROFILE_TIER, null)
         val hadExistingData = prefs.contains(KEY_THEME) || prefs.contains(KEY_MODE) ||
-            prefs.contains(KEY_GLASS) || prefs.contains(KEY_120) || prefs.contains(KEY_REFRESH_HZ) ||
+            prefs.contains(KEY_120) || prefs.contains(KEY_REFRESH_HZ) ||
             prefs.contains(KEY_HAPTICS) || prefs.contains("phone_id") ||
             prefs.contains("this_device_name") || prefs.contains("devices") ||
             prefs.contains("destination_id")
@@ -203,8 +159,6 @@ object AppSettings {
             lastSeenVersion = BuildConfig.VERSION_NAME
             prefs.edit().putString(KEY_LAST_SEEN, lastSeenVersion).apply()
         }
-        glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
-        glassTintStrength = prefs.getFloat(KEY_GLASS_TINT_STRENGTH, 0.5f).coerceIn(0f, 1f)
         animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
         animStars = prefs.getFloat(KEY_ANIM_STARS, 0.35f).coerceIn(0f, 1f)
         animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
@@ -218,67 +172,22 @@ object AppSettings {
         loaded = true
     }
 
-    fun setLiquidGlass(context: Context, enabled: Boolean) {
-        if (enabled) {
-            if (liquidGlass && glassStrength > 0f) return
-            liquidGlass = true
-            if (glassStrength <= 0f) glassStrength = 0.6f
-        } else {
-            if (!liquidGlass && glassStrength <= 0f) return
-            liquidGlass = false
-            glassStrength = 0f
-        }
-        prefs(context).edit()
-            .putBoolean(KEY_GLASS, liquidGlass)
-            .putFloat(KEY_GLASS_STRENGTH, glassStrength)
-            .apply()
-    }
-
-    /** Updates the glass strength in memory only; used while dragging the slider. */
-    fun previewGlassStrength(value: Float) {
-        val v = value.coerceIn(0f, 1f)
-        val on = v > 0.001f
-        val next = if (on) v.coerceAtLeast(0.08f) else 0f
-        if (liquidGlass == on && abs(next - glassStrength) < 0.001f) return
-        liquidGlass = on
-        glassStrength = next
-    }
-
-    /** Sets the Liquid glass slider value: 0 turns glass off, above 0 turns it on. */
-    fun setGlassStrength(context: Context, value: Float) {
-        val v = value.coerceIn(0f, 1f)
-        val on = v > 0.001f
-        val next = if (on) v.coerceAtLeast(0.08f) else 0f
-        liquidGlass = on
-        glassStrength = next
-        prefs(context).edit()
-            .putBoolean(KEY_GLASS, on)
-            .putFloat(KEY_GLASS_STRENGTH, next)
-            .apply()
-    }
-
     /**
      * Applies a whole performance preset in one preference write instead of
      * five separate ones, so tapping a profile is instant.
      */
     fun applyPerformancePreset(
         context: Context,
-        glassStrength: Float,
         stars: Float,
         speed: Float,
         suction: Float,
         refreshRateHz: Int,
         tierId: String,
     ) {
-        val g = glassStrength.coerceIn(0f, 1f)
-        val on = g > 0.001f
-        val nextGlass = if (on) g.coerceAtLeast(0.08f) else 0f
         val s = stars.coerceIn(0f, 1f)
         val v = speed.coerceIn(0f, 1f)
         val u = suction.coerceIn(0f, 1f)
         val hz = refreshRateHz.coerceIn(0, 300)
-        this.liquidGlass = on
-        this.glassStrength = nextGlass
         this.animStars = s
         this.animSpeed = v
         this.animSuction = u
@@ -287,8 +196,6 @@ object AppSettings {
         this.profileTier = tierId
         this.autoProfileDone = true
         prefs(context).edit()
-            .putBoolean(KEY_GLASS, on)
-            .putFloat(KEY_GLASS_STRENGTH, nextGlass)
             .putFloat(KEY_ANIM_STARS, s)
             .putFloat(KEY_ANIM_SPEED, v)
             .putFloat(KEY_ANIM_SUCTION, u)
@@ -303,19 +210,6 @@ object AppSettings {
         if (profileTier == tierId) return
         profileTier = tierId
         prefs(context).edit().putString(KEY_PROFILE_TIER, tierId).apply()
-    }
-
-    fun setGlassTint(context: Context, tint: GlassTint) {
-        if (tint == glassTint) return
-        glassTint = tint
-        prefs(context).edit().putString(KEY_GLASS_TINT, tint.id).apply()
-    }
-
-    fun setGlassTintStrength(context: Context, strength: Float) {
-        val next = strength.coerceIn(0f, 1f)
-        if (next == glassTintStrength) return
-        glassTintStrength = next
-        prefs(context).edit().putFloat(KEY_GLASS_TINT_STRENGTH, next).apply()
     }
 
     fun setAnimSpeed(context: Context, value: Float) {

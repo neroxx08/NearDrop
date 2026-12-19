@@ -70,16 +70,6 @@ data class DeviceProfile(
             DeviceTier.LOW -> 0.45f
         }
 
-    val presetGlass: Boolean
-        get() = tier != DeviceTier.LOW
-
-    val presetGlassStrength: Float
-        get() = when (tier) {
-            DeviceTier.HIGH -> 0.85f
-            DeviceTier.BALANCED -> 0.55f
-            DeviceTier.LOW -> 0f
-        }
-
     val presetHighRefresh: Boolean
         get() = tier == DeviceTier.HIGH && maxRefreshRate >= 90f
 
@@ -154,7 +144,6 @@ object DeviceProfiler {
         val preset = profile.copy(tier = tier)
         AppSettings.applyPerformancePreset(
             context = context,
-            glassStrength = preset.presetGlassStrength,
             stars = preset.presetStars,
             speed = preset.presetSpeed,
             suction = preset.presetSuction,

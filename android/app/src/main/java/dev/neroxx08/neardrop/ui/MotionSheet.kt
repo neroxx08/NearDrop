@@ -16,10 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.util.rememberHaptics
 import dev.neroxx08.neardrop.util.vibratorCapabilities
 
@@ -29,7 +28,6 @@ import dev.neroxx08.neardrop.util.vibratorCapabilities
  */
 @Composable
 fun MotionSettingsSheet(
-    backdrop: Backdrop,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -40,13 +38,11 @@ fun MotionSettingsSheet(
         strengthValue = AppSettings.hapticStrength
     }
 
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
-        SheetTitle(
-            title = "Motion",
-            subtitle = "Haptics that match this phone's vibrator.",
-        )
-        Spacer(Modifier.height(14.dp))
-
+    SettingsPanelSheet(
+        title = "Motion",
+        subtitle = "Haptics that match this phone's vibrator.",
+        onDismiss = onDismiss,
+    ) {
         SheetCard {
             SheetToggleRow(
                 title = "Haptics",
@@ -57,7 +53,6 @@ fun MotionSettingsSheet(
                 },
                 selected = AppSettings.hapticsSupported && AppSettings.haptics,
                 enabled = AppSettings.hapticsSupported,
-                backdrop = backdrop,
                 onSelect = { enabled ->
                     if (!AppSettings.hapticsSupported) return@SheetToggleRow
                     if (enabled) {
@@ -89,7 +84,6 @@ fun MotionSettingsSheet(
                     },
                     startLabel = "Light",
                     endLabel = "Strong",
-                    backdrop = backdrop,
                     enabled = AppSettings.hapticsActive,
                 )
             }
@@ -109,18 +103,18 @@ fun MotionSettingsSheet(
                         } else {
                             "No vibration motor"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (caps.hasVibrator) {
                             "This phone has an on/off vibrator motor, so the strength slider is not shown. NearDrop plays simple switches and patterns instead."
                         } else {
                             "This phone has no vibrator, so haptics stay off."
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -160,31 +154,28 @@ fun MotionSettingsSheet(
 
         if (AppSettings.hapticsActive) {
             Spacer(Modifier.height(12.dp))
-            LiquidButton(
-                onClick = {
-                    haptics.success()
-                },
-                backdrop = backdrop,
+            NdButton(
+                onClick = { haptics.success() },
+                style = NdButtonStyle.Tonal,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = "Test vibration",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Starlight,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                 )
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        LiquidButton(
+        NdButton(
             onClick = {
                 haptics.click()
                 onDismiss()
             },
-            backdrop = backdrop,
+            style = NdButtonStyle.Primary,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Done", style = MaterialTheme.typography.labelLarge, color = Starlight)
+            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
         }
     }
 }

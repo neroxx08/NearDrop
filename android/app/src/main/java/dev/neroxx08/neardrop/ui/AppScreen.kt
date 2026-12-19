@@ -25,15 +25,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,10 +46,47 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,30 +104,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.R
 import dev.neroxx08.neardrop.ShareActivity
@@ -102,30 +133,26 @@ import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.IncomingRequest
 import dev.neroxx08.neardrop.net.NearDropClient
-import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.net.ReceivedItem
+import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
-import dev.neroxx08.neardrop.ui.glass.AuraSurface
-import dev.neroxx08.neardrop.ui.glass.DeviceKindGlyph
-import dev.neroxx08.neardrop.ui.glass.GlassCard
-import dev.neroxx08.neardrop.ui.glass.GlassHeader
-import dev.neroxx08.neardrop.ui.glass.GlassTag
-import dev.neroxx08.neardrop.ui.glass.GlassTextField
-import dev.neroxx08.neardrop.ui.glass.LiquidBackdrop
-import dev.neroxx08.neardrop.ui.glass.PulsingDot
-import dev.neroxx08.neardrop.ui.glass.RippleDots
-import dev.neroxx08.neardrop.ui.glass.StatusDot
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.formatBytes
-import dev.neroxx08.neardrop.ui.glass.formatRelativeTime
-import dev.neroxx08.neardrop.ui.glass.rememberEnter
-import dev.neroxx08.neardrop.ui.theme.Danger
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Night
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.TabAccent
+import dev.neroxx08.neardrop.ui.m3.BrandMark
+import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdCard
+import dev.neroxx08.neardrop.ui.m3.NdHeader
+import dev.neroxx08.neardrop.ui.m3.NdIconBadge
+import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.NdProgress
+import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
+import dev.neroxx08.neardrop.ui.m3.NdTag
+import dev.neroxx08.neardrop.ui.m3.NdTextField
+import dev.neroxx08.neardrop.ui.m3.PulsingDot
+import dev.neroxx08.neardrop.ui.m3.RippleDots
+import dev.neroxx08.neardrop.ui.m3.formatBytes
+import dev.neroxx08.neardrop.ui.m3.formatRelativeTime
+import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.util.AppUpdater
 import dev.neroxx08.neardrop.util.Changelog
 import dev.neroxx08.neardrop.util.Haptics
@@ -139,6 +166,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -165,9 +193,10 @@ sealed interface LocalChoice {
 }
 
 /**
- * Main app: liquid glass shell with three tabs (Send, Receive, Settings),
- * direct in-app file sending. Device management lives inside Settings.
+ * Main app: Material 3 Expressive shell with three tabs (Send, Receive, Settings)
+ * and direct in-app file sending. Device management lives inside Settings.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppScreen(
     store: DeviceStore,
@@ -413,7 +442,10 @@ fun AppScreen(
         showLocalDevices || settingsPanel != null || showPair ||
         renameTarget != null || deleteTarget != null
 
-    LiquidBackdrop { backdrop ->
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
 
@@ -422,13 +454,13 @@ fun AppScreen(
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
                     (
-                        fadeIn(tween(260)) +
-                            slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 12 * dir } +
-                            scaleIn(initialScale = 0.985f, animationSpec = tween(340))
+                        fadeIn(tween(240)) +
+                            slideInHorizontally(tween(320)) { it / 10 * dir } +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(320))
                         ) togetherWith (
-                        fadeOut(tween(190)) +
-                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 16 * dir } +
-                            scaleOut(targetScale = 0.985f, animationSpec = tween(240))
+                        fadeOut(tween(180)) +
+                            slideOutHorizontally(tween(220)) { -it / 14 * dir } +
+                            scaleOut(targetScale = 0.985f, animationSpec = tween(220))
                         )
                 },
                 label = "tab-content",
@@ -436,13 +468,13 @@ fun AppScreen(
             ) { currentTab ->
                 when (currentTab) {
                     TAB_SEND -> SendTab(
-                        backdrop = backdrop,
                         mode = sendMode,
                         onModeChange = { sendMode = it },
                         files = pickedFiles,
                         destination = destination,
                         haptics = haptics,
                         onPickFiles = { filePicker.launch(arrayOf("*/*")) },
+                        onClearFiles = { pickedFiles = emptyList() },
                         onOpenDevices = { showLocalDevices = true },
                         onSend = {
                             val dest = destination
@@ -474,7 +506,6 @@ fun AppScreen(
                     )
                     TAB_RECEIVE -> ReceiveTab(freshId = freshReceivedId)
                     else -> SettingsTab(
-                        backdrop = backdrop,
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
@@ -492,65 +523,73 @@ fun AppScreen(
                 }
             }
 
-            // Floating glass tab bar; content scrolls underneath for real refraction.
-            // A fade in the background colour covers the system navigation area.
+            // Material 3 Expressive navigation bar. A soft scrim keeps the bar
+            // readable over the scrolling content.
             if (!showDevices) {
-                val tabBarFade = Night
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(
-                            Brush.verticalGradient(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    tabBarFade.copy(alpha = 0.80f),
-                                    tabBarFade,
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
+                                    MaterialTheme.colorScheme.background,
                                 ),
                             ),
-                        ),
+                        )
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 14.dp, bottom = 10.dp),
                 ) {
-                    val glassEnabled = AppSettings.liquidGlass
-                    LiquidBottomTabs(
-                        selectedTabIndex = { tab },
-                        onTabSelected = { index ->
-                            haptics.select()
-                            if (index != tab) {
-                                tab = index
-                            }
-                        },
-                        backdrop = backdrop,
-                        tabsCount = TAB_COUNT,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(horizontal = 18.dp)
-                            .padding(bottom = 10.dp),
+                    ShortNavigationBar(
+                        modifier = Modifier.clip(MaterialTheme.shapes.extraLargeIncreased),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
                     ) {
-                        repeat(TAB_COUNT) { index ->
-                            LiquidBottomTab(
-                                onClick = {
-                                    if (index != tab) {
-                                        haptics.select()
-                                        tab = index
-                                    }
-                                },
-                            ) {
-                                val color = if (!glassEnabled && index == tab) {
-                                    TabAccent
-                                } else {
-                                    Starlight
-                                }
-                                TabGlyph(
-                                    index = index,
-                                    color = color,
-                                    modifier = Modifier.size(28.dp),
+                        ShortNavigationBarItem(
+                            selected = tab == TAB_SEND,
+                            onClick = {
+                                haptics.select()
+                                if (tab != TAB_SEND) tab = TAB_SEND
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (tab == TAB_SEND) Icons.Rounded.Upload else Icons.Rounded.Upload,
+                                    contentDescription = null,
                                 )
-                                BasicText(
-                                    text = TAB_LABELS[index],
-                                    style = TextStyle(color, 12.sp),
+                            },
+                            label = { Text("Send") },
+                        )
+                        ShortNavigationBarItem(
+                            selected = tab == TAB_RECEIVE,
+                            onClick = {
+                                haptics.select()
+                                if (tab != TAB_RECEIVE) tab = TAB_RECEIVE
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
                                 )
-                            }
-                        }
+                            },
+                            label = { Text("Receive") },
+                        )
+                        ShortNavigationBarItem(
+                            selected = tab == TAB_SETTINGS,
+                            onClick = {
+                                haptics.select()
+                                if (tab != TAB_SETTINGS) tab = TAB_SETTINGS
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = null,
+                                )
+                            },
+                            label = { Text("Settings") },
+                        )
                     }
                 }
             }
@@ -565,9 +604,8 @@ fun AppScreen(
                     slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 14 } +
                     scaleOut(targetScale = 0.97f, animationSpec = tween(220)),
             ) {
-                AuraSurface {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     DevicesTab(
-                        backdrop = backdrop,
                         deviceName = deviceName,
                         onDeviceNameChange = {
                             deviceName = it.take(32)
@@ -592,7 +630,6 @@ fun AppScreen(
             settingsPanel?.let { panel ->
                 when (panel) {
                     SettingsPanel.Personalization -> PersonalizationSettingsSheet(
-                        backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                         onPreviewAnimation = {
                             context.startActivity(
@@ -602,19 +639,15 @@ fun AppScreen(
                         },
                     )
                     SettingsPanel.Performance -> PerformanceSettingsSheet(
-                        backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                     )
                     SettingsPanel.Motion -> MotionSettingsSheet(
-                        backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                     )
                     SettingsPanel.Permissions -> PermissionsSettingsSheet(
-                        backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                     )
                     SettingsPanel.About -> AboutSettingsSheet(
-                        backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
                         onOpenWhatsNew = {
                             settingsPanel = null
@@ -626,7 +659,6 @@ fun AppScreen(
 
             if (showPair) {
                 PairDeviceSheet(
-                    backdrop = backdrop,
                     phoneId = store.phoneId,
                     phoneName = store.thisDeviceName,
                     onDismiss = { showPair = false },
@@ -640,7 +672,6 @@ fun AppScreen(
 
             renameTarget?.let { device ->
                 RenameDeviceSheet(
-                    backdrop = backdrop,
                     device = device,
                     onRename = { name -> renameDevice(device, name) },
                     onDismiss = { renameTarget = null },
@@ -649,7 +680,6 @@ fun AppScreen(
 
             deleteTarget?.let { device ->
                 ConfirmSheet(
-                    backdrop = backdrop,
                     title = "Remove device?",
                     text = "“${device.name}” will be removed from this phone. You can pair it again later with a new code.",
                     confirmLabel = "Remove",
@@ -660,7 +690,6 @@ fun AppScreen(
 
             if (showLocalDevices) {
                 LocalDeviceSheet(
-                    backdrop = backdrop,
                     pcs = devices,
                     haptics = haptics,
                     onDismiss = { showLocalDevices = false },
@@ -679,27 +708,24 @@ fun AppScreen(
             }
 
             sendFiles?.let { files ->
-                AuraSurface {
-                    SendFlowScreen(
-                        backdrop = backdrop,
-                        files = files,
-                        destination = flowUnpairedPc ?: destination,
-                        devices = devices,
-                        store = store,
-                        transfer = transfer,
-                        haptics = haptics,
-                        initialAndroid = flowAndroid,
-                        autoStart = true,
-                        onChoosePc = { device -> if (device.isPaired) chooseDestination(device) },
-                        onClose = {
-                            sendFiles = null
-                            flowAndroid = null
-                            flowUnpairedPc = null
-                            pickedFiles = emptyList()
-                        },
-                        onSent = { },
-                    )
-                }
+                SendFlowScreen(
+                    files = files,
+                    destination = flowUnpairedPc ?: destination,
+                    devices = devices,
+                    store = store,
+                    transfer = transfer,
+                    haptics = haptics,
+                    initialAndroid = flowAndroid,
+                    autoStart = true,
+                    onChoosePc = { device -> if (device.isPaired) chooseDestination(device) },
+                    onClose = {
+                        sendFiles = null
+                        flowAndroid = null
+                        flowUnpairedPc = null
+                        pickedFiles = emptyList()
+                    },
+                    onSent = { },
+                )
             }
 
             AnimatedVisibility(
@@ -708,9 +734,8 @@ fun AppScreen(
                 exit = fadeOut(tween(180)),
             ) {
                 val note = Changelog.current() ?: Changelog.releases.first()
-                AuraSurface {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     WhatsNewScreen(
-                        backdrop = backdrop,
                         note = note,
                         onOk = {
                             AppSettings.markVersionSeen(context)
@@ -738,77 +763,6 @@ fun AppScreen(
                     ReceiveArrivalOverlay(
                         itemId = arrival.id,
                         onDone = { if (arrivalId == arrival.id) arrivalId = null },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(28.dp)) {
-        val w = size.width
-        val h = size.height
-        val strokeWidth = 1.8.dp.toPx()
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (index) {
-            0 -> {
-                drawLine(
-                    color = color,
-                    start = Offset(w * 0.5f, h * 0.86f),
-                    end = Offset(w * 0.5f, h * 0.2f),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round,
-                )
-                val path = Path().apply {
-                    moveTo(w * 0.22f, h * 0.46f)
-                    lineTo(w * 0.5f, h * 0.18f)
-                    lineTo(w * 0.78f, h * 0.46f)
-                }
-                drawPath(path, color, style = stroke)
-            }
-            1 -> {
-                // Receive: down arrow into a tray.
-                drawLine(
-                    color = color,
-                    start = Offset(w * 0.5f, h * 0.12f),
-                    end = Offset(w * 0.5f, h * 0.62f),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round,
-                )
-                val path = Path().apply {
-                    moveTo(w * 0.24f, h * 0.42f)
-                    lineTo(w * 0.5f, h * 0.68f)
-                    lineTo(w * 0.76f, h * 0.42f)
-                }
-                drawPath(path, color, style = stroke)
-                drawLine(
-                    color = color,
-                    start = Offset(w * 0.2f, h * 0.86f),
-                    end = Offset(w * 0.8f, h * 0.86f),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round,
-                )
-            }
-            else -> {
-                // Settings: three slider lines with knobs.
-                val ys = listOf(h * 0.26f, h * 0.5f, h * 0.74f)
-                val knobs = listOf(w * 0.66f, w * 0.34f, w * 0.60f)
-                for (i in 0..2) {
-                    drawLine(
-                        color = color,
-                        start = Offset(w * 0.14f, ys[i]),
-                        end = Offset(w * 0.86f, ys[i]),
-                        strokeWidth = strokeWidth,
-                        cap = StrokeCap.Round,
-                    )
-                    val cx = knobs[i]
-                    val cy = ys[i]
-                    drawCircle(
-                        color = color,
-                        radius = w * 0.09f,
-                        center = Offset(cx, cy),
                     )
                 }
             }
@@ -858,11 +812,11 @@ private fun ReceiveTab(freshId: String? = null) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 18.dp, bottom = 124.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 18.dp, bottom = 132.dp),
         ) {
             Box(modifier = Modifier.fillMaxWidth().rememberEnter()) {
-                GlassHeader(
+                NdHeader(
                     title = "Receive",
                     subtitle = "Get files from your PC or another Android phone.",
                     center = true,
@@ -875,7 +829,7 @@ private fun ReceiveTab(freshId: String? = null) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 18.dp)
-                            .rememberEnter(slide = 10.dp, startScale = 0.98f),
+                            .rememberEnter(slide = 12.dp, startScale = 0.98f),
                     )
                 }
             }
@@ -884,42 +838,50 @@ private fun ReceiveTab(freshId: String? = null) {
                     progress = receiving,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp),
+                        .padding(top = 18.dp)
+                        .rememberEnter(slide = 12.dp, startScale = 0.98f),
                 )
             }
             if (received.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .rememberEnter(delayMillis = 130)
-                        .padding(top = if (pending.isEmpty() && !receiving.active) 96.dp else 40.dp),
+                        .padding(top = 40.dp)
+                        .rememberEnter(delayMillis = 130),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    BrandMark(size = 96.dp)
+                    Spacer(Modifier.height(24.dp))
                     Text(
                         text = "Waiting to receive",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Files and photos sent from your PC or another NearDrop phone will appear here. Keep both devices on the same Wi-Fi.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Starlight.copy(alpha = 0.64f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.rememberEnter(delayMillis = 220),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NdTag(
+                            text = "Visible on Wi-Fi",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        NdTag(text = "NFC tap ready")
+                    }
                 }
             } else {
-                Spacer(Modifier.height(28.dp))
-                Text(
-                    text = "RECEIVED",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.3.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Starlight.copy(alpha = 0.5f),
-                )
+                Spacer(Modifier.height(26.dp))
+                NdSectionLabel("RECEIVED")
                 Spacer(Modifier.height(10.dp))
                 received.forEach { item ->
                     key(item.id) {
@@ -945,49 +907,36 @@ private fun PendingRequestCard(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
-            .border(
-                1.dp,
-                if (AppSettings.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
-                shape,
-            )
-            .padding(16.dp),
+    NdCard(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        contentPadding = PaddingValues(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(HaloGold.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
+            NdIconBadge(
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
             ) {
                 Text(
                     text = "?",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = HaloGold,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Transfer request",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Starlight,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                 )
                 Text(
                     text = request.fromName + " wants to send " +
                         if (request.files == 1) "1 file" else "${request.files} files",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Starlight.copy(alpha = 0.68f),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = buildString {
                 if (request.firstFile.isNotBlank()) append(request.firstFile)
@@ -997,59 +946,40 @@ private fun PendingRequestCard(
                 }
             }.ifBlank { "Not paired with this phone" },
             style = MaterialTheme.typography.bodySmall,
-            color = Starlight.copy(alpha = 0.52f),
+            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            RequestActionButton(
-                label = "Deny",
-                primary = false,
+            NdButton(
                 onClick = {
                     haptics.error()
                     AndroidReceiver.resolveRequest(request.id, false)
                 },
+                style = NdButtonStyle.Outlined,
+                height = 48.dp,
                 modifier = Modifier.weight(1f),
-            )
-            RequestActionButton(
-                label = "Allow",
-                primary = true,
+            ) {
+                Text("Deny")
+            }
+            NdButton(
                 onClick = {
                     haptics.success()
                     AndroidReceiver.resolveRequest(request.id, true)
                 },
+                style = NdButtonStyle.Primary,
+                height = 48.dp,
                 modifier = Modifier.weight(1f),
-            )
+            ) {
+                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Allow")
+            }
         }
-    }
-}
-
-@Composable
-private fun RequestActionButton(
-    label: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier = modifier
-            .height(44.dp)
-            .clip(shape)
-            .background(if (primary) TabAccent else Starlight.copy(alpha = 0.08f))
-            .border(1.dp, if (primary) Color.Transparent else Starlight.copy(alpha = 0.14f), shape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (primary) Color.White else Starlight,
-        )
     }
 }
 
@@ -1058,59 +988,49 @@ private fun ReceivingCard(
     progress: TransferProgress,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
     val percent = progress.percent.roundToInt().coerceIn(0, 100)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
-            .border(
-                1.dp,
-                if (AppSettings.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
-                shape,
-            )
-            .padding(16.dp),
+    NdCard(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        contentPadding = PaddingValues(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Receiving… $percent%",
-                style = MaterialTheme.typography.titleMedium,
-                color = Starlight,
-                modifier = Modifier.weight(1f),
-            )
-            if (progress.speed > 0) {
+            NdIconBadge(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
+                    text = "Receiving… $percent%",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Text(
+                    text = progress.file.ifBlank { "Incoming file" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (progress.speed > 0) {
+                NdTag(
                     text = formatSpeedText(progress.speed),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = HaloGold,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = progress.file.ifBlank { "Incoming file" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.72f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Spacer(Modifier.height(14.dp))
+        NdProgress(
+            progress = { progress.percent.coerceIn(0f, 100f) / 100f },
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f),
         )
-        Spacer(Modifier.height(12.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Starlight.copy(alpha = 0.12f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.percent.coerceIn(0f, 100f) / 100f)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(TabAccent),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (progress.size > 0) {
@@ -1119,14 +1039,12 @@ private fun ReceivingCard(
                     formatBytes(progress.received)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.55f),
                 modifier = Modifier.weight(1f),
             )
             if (progress.from.isNotBlank()) {
                 Text(
                     text = "from ${progress.from}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.55f),
                 )
             }
         }
@@ -1137,8 +1055,8 @@ private fun formatSpeedText(bytesPerSec: Long): String {
     if (bytesPerSec <= 0L) return ""
     val kb = bytesPerSec / 1024.0
     return when {
-        kb >= 1024 -> String.format(java.util.Locale.US, "%.1f MB/s", kb / 1024.0)
-        kb >= 1 -> String.format(java.util.Locale.US, "%.0f KB/s", kb)
+        kb >= 1024 -> String.format(Locale.US, "%.1f MB/s", kb / 1024.0)
+        kb >= 1 -> String.format(Locale.US, "%.0f KB/s", kb)
         else -> "$bytesPerSec B/s"
     }
 }
@@ -1161,17 +1079,18 @@ private fun ReceivedCard(
         if (fresh) enter.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 260f))
     }
     val open = offset.value != 0f
+    val shape = MaterialTheme.shapes.largeIncreased
     Box(
         modifier = modifier
             .graphicsLayer {
                 val p = enter.value.coerceIn(0f, 1f)
-                translationY = (1f - p) * -46.dp.toPx()
+                translationY = (1f - p) * -40.dp.toPx()
                 alpha = p
-                val s = 0.86f + 0.14f * p
+                val s = 0.90f + 0.10f * p
                 scaleX = s
                 scaleY = s
             }
-            .clip(RoundedCornerShape(22.dp)),
+            .clip(shape),
     ) {
         // Icon actions behind the card: swipe left or right to reveal them.
         if (open) {
@@ -1180,7 +1099,7 @@ private fun ReceivedCard(
             Row(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = if (direction > 0f) Arrangement.End else Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1189,194 +1108,166 @@ private fun ReceivedCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SwipeActionButton(
-                        kind = 0,
-                        tint = HaloGold,
+                    FilledTonalIconButton(
                         onClick = {
                             haptics.select()
                             onDismiss()
                         },
-                    )
-                    SwipeActionButton(
-                        kind = 1,
-                        tint = Danger,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Dismiss")
+                    }
+                    FilledTonalIconButton(
                         onClick = {
                             haptics.longPress()
                             onDelete()
                         },
-                    )
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete from device",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = offset.value }
-                .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
-                .border(
-                    1.dp,
-                    if (AppSettings.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f),
-                    RoundedCornerShape(22.dp),
-                )
-                .pointerInput(item.id, trayPx) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            val next = (offset.value + dragAmount).coerceIn(-trayPx, trayPx)
-                            scope.launch { offset.snapTo(next) }
-                        },
-                        onDragEnd = {
-                            val target = when {
-                                offset.value <= -trayPx * 0.36f -> -trayPx
-                                offset.value >= trayPx * 0.36f -> trayPx
-                                else -> 0f
-                            }
-                            if (target != 0f) haptics.tick()
-                            scope.launch {
-                                offset.animateTo(
-                                    target,
-                                    spring(dampingRatio = 0.78f, stiffness = 520f),
-                                )
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { offset.animateTo(0f) }
-                        },
-                    )
-                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
+                .clip(shape)
+                .then(
+                    Modifier.androidxPointerDrag(item.id, trayPx, offset, scope, haptics),
+                ),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 1.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (offset.value != 0f) {
-                        haptics.tick()
-                        scope.launch { offset.animateTo(0f) }
+                    val preview = item.preview
+                    if (preview != null) {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = item.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Text(
+                            text = item.name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (AppSettings.isDark) Color(0xFF101216) else Color(0xFFE7E8EC)),
-                contentAlignment = Alignment.Center,
-            ) {
-                val preview = item.preview
-                if (preview != null) {
-                    Image(
-                        bitmap = preview,
-                        contentDescription = item.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = HaloGold,
+                        text = item.name,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Starlight,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = listOfNotNull(
-                        formatBytes(item.size),
-                        item.from.takeIf { it.isNotBlank() }?.let { "from $it" },
-                        formatRelativeTime(item.at).takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.55f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.savedToGallery) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Saved to Gallery",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HaloGold.copy(alpha = 0.85f),
+                        text = listOfNotNull(
+                            formatBytes(item.size),
+                            item.from.takeIf { it.isNotBlank() }?.let { "from $it" },
+                            formatRelativeTime(item.at).takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (item.savedToGallery) {
+                        Text(
+                            text = "Saved to Gallery",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** Round icon-only action revealed when a received file is swiped. 0 = dismiss, 1 = delete. */
-@Composable
-private fun SwipeActionButton(kind: Int, tint: Color, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.16f))
-            .border(1.dp, tint.copy(alpha = 0.38f), CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
-            val w = size.width
-            val h = size.height
-            val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            if (kind == 0) {
-                // Dismiss: check mark.
-                val path = Path().apply {
-                    moveTo(w * 0.16f, h * 0.54f)
-                    lineTo(w * 0.40f, h * 0.78f)
-                    lineTo(w * 0.86f, h * 0.24f)
+/** Swipe gesture helper for received cards. */
+private fun Modifier.androidxPointerDrag(
+    id: String,
+    trayPx: Float,
+    offset: Animatable<Float, *>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    haptics: Haptics,
+): Modifier = this.then(
+    Modifier.run {
+        pointerInputDrag(id, trayPx, offset, scope, haptics)
+    },
+)
+
+private fun Modifier.pointerInputDrag(
+    id: String,
+    trayPx: Float,
+    offset: Animatable<Float, *>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    haptics: Haptics,
+): Modifier = this.then(
+    pointerInput(id, trayPx) {
+        detectHorizontalDragGestures(
+            onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                val next = (offset.value + dragAmount).coerceIn(-trayPx, trayPx)
+                scope.launch { offset.snapTo(next) }
+            },
+            onDragEnd = {
+                val target = when {
+                    offset.value <= -trayPx * 0.36f -> -trayPx
+                    offset.value >= trayPx * 0.36f -> trayPx
+                    else -> 0f
                 }
-                drawPath(path, tint, style = stroke)
-            } else {
-                // Delete from device: trash can.
-                drawLine(tint, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.38f, h * 0.26f), Offset(w * 0.38f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.62f, h * 0.26f), Offset(w * 0.62f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.38f, h * 0.12f), Offset(w * 0.62f, h * 0.12f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                val body = Path().apply {
-                    moveTo(w * 0.25f, h * 0.36f)
-                    lineTo(w * 0.31f, h * 0.88f)
-                    lineTo(w * 0.69f, h * 0.88f)
-                    lineTo(w * 0.75f, h * 0.36f)
+                if (target != 0f) haptics.tick()
+                scope.launch {
+                    offset.animateTo(target, spring(dampingRatio = 0.78f, stiffness = 520f))
                 }
-                drawPath(body, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.43f, h * 0.49f), Offset(w * 0.45f, h * 0.74f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.57f, h * 0.49f), Offset(w * 0.55f, h * 0.74f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
-            }
-        }
-    }
-}
+            },
+            onDragCancel = {
+                scope.launch { offset.animateTo(0f) }
+            },
+        )
+    },
+)
 
 @Composable
 private fun SendTab(
-    backdrop: Backdrop,
     mode: SendMode,
     onModeChange: (SendMode) -> Unit,
     files: List<Uri>,
     destination: Device?,
     haptics: Haptics,
     onPickFiles: () -> Unit,
+    onClearFiles: () -> Unit,
     onOpenDevices: () -> Unit,
     onSend: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
-    val accentTint = AppSettings.theme.buttonTint
     var metas by remember(files) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
     var previews by remember(files) { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
+    var menuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(files) {
         metas = if (files.isEmpty()) {
             emptyList()
@@ -1408,12 +1299,12 @@ private fun SendTab(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 18.dp, bottom = 260.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 18.dp, bottom = 270.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(modifier = Modifier.fillMaxWidth().rememberEnter()) {
-                GlassHeader(
+                NdHeader(
                     title = if (localReady) "Ready to send" else "Send",
                     subtitle = when {
                         localReady && destination != null -> "Tap Send to send to ${destination.name}."
@@ -1423,53 +1314,87 @@ private fun SendTab(
                     center = true,
                 )
             }
-            Spacer(Modifier.height(34.dp))
+            Spacer(Modifier.height(30.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .rememberEnter(delayMillis = 70),
                 contentAlignment = Alignment.Center,
             ) {
-                LiquidButton(
-                    onClick = {
-                        haptics.click()
-                        onPickFiles()
-                    },
-                    backdrop = backdrop,
-                    tint = if (files.isEmpty()) accentTint else Color.Unspecified,
-                    height = 54.dp,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Pick Files",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (files.isEmpty()) Color.White else Starlight,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
+                // Official Material 3 Expressive SplitButtonLayout: Pick Files + more actions.
+                Box {
+                    SplitButtonLayout(
+                        modifier = Modifier
+                            .widthIn(max = 340.dp)
+                            .fillMaxWidth(),
+                        leadingButton = {
+                            SplitButtonDefaults.LeadingButton(
+                                onClick = {
+                                    haptics.click()
+                                    onPickFiles()
+                                },
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Pick Files", maxLines = 1)
+                            }
+                        },
+                        trailingButton = {
+                            SplitButtonDefaults.TrailingButton(
+                                onClick = { menuOpen = true },
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "More file actions")
+                            }
+                        },
                     )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Add more files") },
+                            leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onPickFiles()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear files") },
+                            leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                            enabled = files.isNotEmpty(),
+                            onClick = {
+                                menuOpen = false
+                                haptics.click()
+                                onClearFiles()
+                            },
+                        )
+                    }
                 }
             }
 
+            if (files.isEmpty()) {
+                Spacer(Modifier.height(26.dp))
+                SendEmptyHero(
+                    mode = mode,
+                    modifier = Modifier.rememberEnter(delayMillis = 120, slide = 14.dp),
+                )
+            }
+
             if (files.isNotEmpty()) {
-                Spacer(Modifier.height(if (localReady) 22.dp else 30.dp))
+                Spacer(Modifier.height(22.dp))
                 if (localReady) {
                     Row(
                         modifier = Modifier.rememberEnter(delayMillis = 30, slide = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(HaloGold),
+                        PulsingDot(
+                            color = MaterialTheme.colorScheme.primary,
+                            size = 8.dp,
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = "Ready to send",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = HaloGold,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -1486,144 +1411,211 @@ private fun SendTab(
                     )
                 }
                 if (totalSize > 0L) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
+                    Spacer(Modifier.height(14.dp))
+                    NdTag(
                         text = "${files.size} ${if (files.size == 1) "file" else "files"} · ${formatBytes(totalSize)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Starlight.copy(alpha = 0.55f),
-                        textAlign = TextAlign.Center,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
                 if (mode == SendMode.TapToShare) {
                     Spacer(Modifier.height(22.dp))
-                    Box(modifier = Modifier.rememberEnter(delayMillis = 90, slide = 14.dp)) {
-                        LiquidButton(
-                            onClick = {
-                                haptics.select()
-                                onShare()
-                            },
-                            backdrop = backdrop,
-                            tint = accentTint,
-                            height = 54.dp,
-                            modifier = Modifier
-                                .widthIn(max = 320.dp)
-                                .fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "Share",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                            )
-                        }
+                    NdButton(
+                        onClick = {
+                            haptics.select()
+                            onShare()
+                        },
+                        modifier = Modifier
+                            .widthIn(max = 340.dp)
+                            .fillMaxWidth()
+                            .rememberEnter(delayMillis = 90, slide = 14.dp),
+                    ) {
+                        Icon(Icons.Rounded.Nfc, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share")
                     }
                 }
             }
         }
 
-        // Mode switch: Tap-to-share (NFC) or Local (Wi-Fi / PC), above the app tab bar.
+        // Bottom controls: destination, Send and the Tap-to-share / Local mode switch.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 88.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 92.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AnimatedVisibility(
-                visible = mode == SendMode.Local && files.isNotEmpty(),
-                enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.94f, animationSpec = tween(190, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)),
+                visible = localReady,
+                enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.94f) + slideInVertically { it / 3 },
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    LiquidButton(
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    NdButton(
                         onClick = {
                             haptics.click()
                             onOpenDevices()
                         },
-                        backdrop = backdrop,
-                        height = 40.dp,
+                        style = NdButtonStyle.Tonal,
+                        height = 44.dp,
                         modifier = Modifier
-                            .widthIn(max = 320.dp)
+                            .widthIn(max = 340.dp)
                             .fillMaxWidth(),
                     ) {
+                        Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = destination?.let { "To ${it.name} · Change" } ?: "Choose a PC",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (destination != null) HaloGold else Starlight.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    LiquidButton(
+                    NdButton(
                         onClick = {
                             haptics.select()
                             onSend()
                         },
-                        backdrop = backdrop,
-                        tint = accentTint,
-                        height = 58.dp,
                         modifier = Modifier
-                            .widthIn(max = 320.dp)
+                            .widthIn(max = 340.dp)
                             .fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "Send",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1,
-                        )
+                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Send", maxLines = 1)
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
             }
-            LiquidBottomTabs(
-                selectedTabIndex = { mode.ordinal },
-                onTabSelected = { index ->
-                    val next = SendMode.entries.getOrNull(index)
-                    haptics.select()
-                    if (next != null && next != mode) {
-                        onModeChange(next)
-                    }
-                },
-                backdrop = backdrop,
-                tabsCount = SendMode.entries.size,
+            Spacer(Modifier.height(10.dp))
+            // Official Material 3 Expressive ButtonGroup with shape-morphing ToggleButtons.
+            ButtonGroup(
                 modifier = Modifier.fillMaxWidth(),
+                overflowIndicator = { state -> ButtonGroupDefaults.OverflowIndicator(menuState = state) },
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
-                SendMode.entries.forEach { entry ->
-                    LiquidBottomTab(
-                        onClick = {
-                            if (entry != mode) {
-                                haptics.select()
-                                onModeChange(entry)
-                            }
-                        },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            when (entry) {
-                                SendMode.TapToShare -> NfcLogoGlyph(
-                                    color = Starlight,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                SendMode.Local -> WifiGlyph(
-                                    color = Starlight,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Text(
-                                text = entry.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Starlight,
-                                maxLines = 1,
-                            )
+                toggleableItem(
+                    checked = mode == SendMode.TapToShare,
+                    label = "Tap-to-share",
+                    onCheckedChange = { checked ->
+                        if (checked && mode != SendMode.TapToShare) {
+                            haptics.select()
+                            onModeChange(SendMode.TapToShare)
                         }
-                    }
+                    },
+                    icon = { Icon(Icons.Rounded.Nfc, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    weight = 1f,
+                )
+                toggleableItem(
+                    checked = mode == SendMode.Local,
+                    label = "Local",
+                    onCheckedChange = { checked ->
+                        if (checked && mode != SendMode.Local) {
+                            haptics.select()
+                            onModeChange(SendMode.Local)
+                        }
+                    },
+                    icon = { Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    weight = 1f,
+                )
+            }
+        }
+    }
+}
+
+/** Expressive empty state shown before any file is picked. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SendEmptyHero(
+    mode: SendMode,
+    modifier: Modifier = Modifier,
+) {
+    val isTap = mode == SendMode.TapToShare
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+    NdCard(
+        modifier = modifier
+            .widthIn(max = 380.dp)
+            .fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier.size(116.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(108.dp)
+                        .clip(MaterialShapes.Sunny.toShape())
+                        .background(primaryContainer.copy(alpha = 0.55f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .background(secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isTap) Icons.Rounded.Nfc else Icons.Rounded.Wifi,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                BrandMark(size = 58.dp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = if (isTap) "Tap two phones together" else "Send over Wi-Fi",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (isTap) {
+                    "Pick your files, then hold the two phones back to back. NFC shares the link and the files travel over Wi-Fi."
+                } else {
+                    "Pick your files, choose a paired PC or a nearby Android phone, then tap Send. Nothing leaves your local network."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NdTag(
+                    text = if (isTap) "NFC" else "Wi-Fi",
+                    containerColor = primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                NdTag(
+                    text = if (isTap) "Wi-Fi transfer" else "Nearby phones",
+                    containerColor = secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                if (!isTap) {
+                    NdTag(
+                        text = "Paired PCs",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
                 }
             }
         }
@@ -1678,10 +1670,8 @@ private fun FileTile(name: String, preview: ImageBitmap?) {
     Box(
         modifier = Modifier
             .size(98.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                if (AppSettings.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f),
-            ),
+            .clip(MaterialTheme.shapes.largeIncreased)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         if (preview != null) {
@@ -1695,18 +1685,15 @@ private fun FileTile(name: String, preview: ImageBitmap?) {
             val ext = name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" }
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(HaloGold.copy(alpha = 0.14f)),
+                    .size(48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = ext,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = HaloGold,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                 )
             }
@@ -1719,22 +1706,22 @@ private fun MoreTile(label: String) {
     Box(
         modifier = Modifier
             .size(98.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(HaloGold.copy(alpha = 0.14f)),
+            .clip(MaterialTheme.shapes.largeIncreased)
+            .background(MaterialTheme.colorScheme.tertiaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.headlineMedium,
-            color = HaloGold,
+            style = MaterialTheme.typography.headlineMediumEmphasized,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
         )
     }
 }
 
-/** Bottom sheet listing paired PCs and nearby NearDrop phones on this Wi-Fi. */
+/** Material 3 bottom sheet listing paired PCs and nearby NearDrop phones on this Wi-Fi. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalDeviceSheet(
-    backdrop: Backdrop,
     pcs: List<Device>,
     haptics: Haptics,
     onDismiss: () -> Unit,
@@ -1752,162 +1739,173 @@ fun LocalDeviceSheet(
         unpairedPcs = found.filter { !it.isAndroid && it.id !in pairedIds }
         scanning = false
     }
-    BackHandler(onBack = onDismiss)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Night.copy(alpha = 0.55f))
-            .clickable(interactionSource = null, indication = null) {
-                haptics.tick()
-                onDismiss()
-            },
-        contentAlignment = Alignment.BottomCenter,
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp)
-                .clickable(interactionSource = null, indication = null) { },
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
         ) {
-            GlassCard(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(28.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Choose device",
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                    )
+                    Text(
+                        text = if (scanning) "Looking for devices on this Wi-Fi…" else "PCs and phones on this Wi-Fi",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        haptics.click()
+                        onDismiss()
+                    },
+                ) { Text("Close") }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (scanning) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Choose device",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Starlight,
-                        )
-                        Text(
-                            text = if (scanning) "Looking for devices on this Wi-Fi…" else "PCs and phones on this Wi-Fi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.55f),
-                        )
-                    }
-                    Text(
-                        text = "Close",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = HaloGold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                haptics.click()
-                                onDismiss()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                if (pcs.isEmpty() && phones.isEmpty() && unpairedPcs.isEmpty() && !scanning) {
-                    Text(
-                        text = "No device found. Open NearDrop on the PC or on the other phone's Receive tab, on the same Wi-Fi.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.6f),
-                    )
-                }
-                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    pcs.forEachIndexed { index, device ->
-                        key("pc-${device.id}") {
-                            LocalDeviceRow(
-                                glyphKind = 0,
-                                title = device.name,
-                                subtitle = "PC · ${device.host}:${device.port}",
-                                haptics = haptics,
-                                onClick = { onPick(LocalChoice.Pc(device)) },
-                                modifier = Modifier.rememberEnter(
-                                    delayMillis = index * 40,
-                                    slide = 10.dp,
-                                    startScale = 0.98f,
-                                ),
-                            )
-                        }
+                    NdLoadingIndicator(modifier = Modifier.size(30.dp))
+                    Text(
+                        text = "Looking for devices on this Wi-Fi…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { round += 1 }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Scan again")
                     }
-                    unpairedPcs.forEachIndexed { index, pc ->
-                        key("nearby-pc-${pc.id}") {
-                            LocalDeviceRow(
-                                glyphKind = 0,
-                                title = pc.name,
-                                subtitle = "PC · ${pc.host}:${pc.port} · Allow on PC",
-                                haptics = haptics,
-                                onClick = {
-                                    onPick(
-                                        LocalChoice.Pc(
-                                            Device(
-                                                id = pc.id,
-                                                name = pc.name,
-                                                host = pc.host,
-                                                port = pc.port,
-                                                token = null,
-                                            ),
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.rememberEnter(
-                                    delayMillis = (pcs.size + index) * 40,
-                                    slide = 10.dp,
-                                    startScale = 0.98f,
-                                ),
-                            )
-                        }
-                    }
-                    phones.forEachIndexed { index, phone ->
-                        key("android-${phone.host}:${phone.port}") {
-                            LocalDeviceRow(
-                                glyphKind = 1,
-                                title = phone.name,
-                                subtitle = "Android phone · ${phone.host}",
-                                haptics = haptics,
-                                onClick = { onPick(LocalChoice.Android(phone)) },
-                                modifier = Modifier.rememberEnter(
-                                    delayMillis = index * 40,
-                                    slide = 10.dp,
-                                    startScale = 0.98f,
-                                ),
-                            )
-                        }
-                    }
-                    if (scanning) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            RippleDots(
-                                color = HaloGold,
-                                modifier = Modifier
-                                    .width(28.dp)
-                                    .height(10.dp),
-                            )
-                            Text(
-                                text = "Looking for devices on this Wi-Fi…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.6f),
-                            )
-                        }
-                    } else if (phones.isEmpty() && (pcs.isNotEmpty() || unpairedPcs.isNotEmpty())) {
-                        Text(
-                            text = "No phone found. Open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Starlight.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
+                }
+            }
+            if (pcs.isEmpty() && phones.isEmpty() && unpairedPcs.isEmpty() && !scanning) {
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(
+                        text = "No device found. Open NearDrop on the PC or on the other phone's Receive tab, on the same Wi-Fi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (pcs.isNotEmpty()) {
+                    NdSectionLabel("PAIRED PCS", modifier = Modifier.padding(top = 6.dp))
+                }
+                pcs.forEachIndexed { index, device ->
+                    key("pc-${device.id}") {
+                        LocalDeviceRow(
+                            glyphKind = 0,
+                            title = device.name,
+                            subtitle = "PC · ${device.host}:${device.port}",
+                            haptics = haptics,
+                            onClick = { onPick(LocalChoice.Pc(device)) },
+                            modifier = Modifier.rememberEnter(
+                                delayMillis = index * 40,
+                                slide = 10.dp,
+                                startScale = 0.98f,
+                            ),
                         )
                     }
+                }
+                if (unpairedPcs.isNotEmpty()) {
+                    NdSectionLabel("NEARBY PCS · ALLOW ON PC", modifier = Modifier.padding(top = 8.dp))
+                }
+                unpairedPcs.forEachIndexed { index, pc ->
+                    key("nearby-pc-${pc.id}") {
+                        LocalDeviceRow(
+                            glyphKind = 0,
+                            title = pc.name,
+                            subtitle = "PC · ${pc.host}:${pc.port} · Allow on PC",
+                            haptics = haptics,
+                            onClick = {
+                                onPick(
+                                    LocalChoice.Pc(
+                                        Device(
+                                            id = pc.id,
+                                            name = pc.name,
+                                            host = pc.host,
+                                            port = pc.port,
+                                            token = null,
+                                        ),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.rememberEnter(
+                                delayMillis = (pcs.size + index) * 40,
+                                slide = 10.dp,
+                                startScale = 0.98f,
+                            ),
+                        )
+                    }
+                }
+                if (phones.isNotEmpty()) {
+                    NdSectionLabel("ANDROID PHONES", modifier = Modifier.padding(top = 8.dp))
+                }
+                phones.forEachIndexed { index, phone ->
+                    key("android-${phone.host}:${phone.port}") {
+                        LocalDeviceRow(
+                            glyphKind = 1,
+                            title = phone.name,
+                            subtitle = "Android phone · ${phone.host}",
+                            haptics = haptics,
+                            onClick = { onPick(LocalChoice.Android(phone)) },
+                            modifier = Modifier.rememberEnter(
+                                delayMillis = index * 40,
+                                slide = 10.dp,
+                                startScale = 0.98f,
+                            ),
+                        )
+                    }
+                }
+                if (!scanning && phones.isEmpty() && (pcs.isNotEmpty() || unpairedPcs.isNotEmpty())) {
+                    Text(
+                        text = "No phone found. Open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                    )
+                }
+            }
+            if (!scanning) {
+                Spacer(Modifier.height(6.dp))
+                NdButton(
+                    onClick = {
+                        haptics.click()
+                        round += 1
+                    },
+                    style = NdButtonStyle.Tonal,
+                    height = 46.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan again")
                 }
             }
         }
@@ -1923,40 +1921,44 @@ fun LocalDeviceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Starlight.copy(alpha = 0.05f))
-            .clickable {
-                haptics.select()
-                onClick()
-            }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    NdCard(
+        modifier = modifier,
+        onClick = {
+            haptics.select()
+            onClick()
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        DeviceKindGlyph(
-            kind = glyphKind,
-            color = HaloGold,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = Starlight.copy(alpha = 0.48f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NdIconBadge(
+                size = 42.dp,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                DeviceKindGlyph(
+                    kind = glyphKind,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -2050,33 +2052,22 @@ private fun ShareBurstOverlay(
                     fileCount == 1 -> "Sharing 1 file"
                     else -> "Sharing $fileCount files"
                 },
-                style = MaterialTheme.typography.headlineMedium,
-                color = Starlight,
+                style = MaterialTheme.typography.headlineMediumEmphasized,
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = destination?.let { "to $it" } ?: "Sending out…",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Starlight.copy(alpha = 0.65f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(20.dp))
-            Box(
-                modifier = Modifier
-                    .width(170.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Starlight.copy(alpha = 0.16f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(p.coerceIn(0.02f, 1f))
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(HaloGold),
-                )
-            }
+            NdProgress(
+                progress = { p.coerceIn(0.02f, 1f) },
+                modifier = Modifier.width(190.dp),
+            )
             if (files.isNotEmpty()) {
                 Spacer(Modifier.height(30.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2108,7 +2099,6 @@ private fun ShareBurstOverlay(
 
 @Composable
 private fun DevicesTab(
-    backdrop: Backdrop,
     deviceName: String,
     onDeviceNameChange: (String) -> Unit,
     devices: List<Device>,
@@ -2128,46 +2118,40 @@ private fun DevicesTab(
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(top = 14.dp, bottom = 130.dp),
+                .padding(top = 14.dp, bottom = 140.dp),
         ) {
             Box(modifier = Modifier.rememberEnter()) {
-                LiquidButton(
+                FilledTonalIconButton(
                     onClick = {
                         haptics.click()
                         onBack()
                     },
-                    backdrop = backdrop,
-                    height = 42.dp,
                 ) {
-                    Text(
-                        text = "←  Back",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Starlight,
-                    )
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
                 }
             }
             Spacer(Modifier.height(14.dp))
             Box(modifier = Modifier.rememberEnter(delayMillis = 50)) {
-                GlassHeader(title = "Devices", subtitle = "This phone and the PCs it can send to.")
+                NdHeader(title = "Devices", subtitle = "This phone and the PCs it can send to.")
             }
             Spacer(Modifier.height(26.dp))
 
             Box(modifier = Modifier.rememberEnter(delayMillis = 100)) {
                 Column {
-                    Text(
-                        text = "THIS PHONE",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.3.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = Starlight.copy(alpha = 0.5f),
-                    )
+                    NdSectionLabel("THIS PHONE")
                     Spacer(Modifier.height(10.dp))
-                    GlassTextField(
+                    NdTextField(
                         value = deviceName,
                         onValueChange = onDeviceNameChange,
-                        backdrop = backdrop,
+                        modifier = Modifier.fillMaxWidth(),
                         placeholder = "My phone",
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
                     )
                 }
             }
@@ -2180,31 +2164,29 @@ private fun DevicesTab(
                     .rememberEnter(delayMillis = 150),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                NdSectionLabel(
                     text = "PAIRED PCS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.3.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Starlight.copy(alpha = 0.5f),
                     modifier = Modifier.weight(1f),
                 )
                 if (devices.isNotEmpty()) {
-                    GlassTag("${devices.size}", color = HaloGold)
+                    NdTag(
+                        text = "${devices.size}",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             if (devices.isEmpty()) {
                 Box(modifier = Modifier.rememberEnter(delayMillis = 200)) {
-                    GlassCard(
-                        backdrop = backdrop,
-                        shape = RoundedCornerShape(24.dp),
+                    NdCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentPadding = PaddingValues(18.dp),
                     ) {
                         Text(
                             text = "No PC paired yet. Tap Pair device to connect your PC once.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Starlight.copy(alpha = 0.62f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -2219,7 +2201,6 @@ private fun DevicesTab(
                                     .rememberEnter(delayMillis = 190 + index * 55, slide = 14.dp),
                             ) {
                                 DeviceRow(
-                                    backdrop = backdrop,
                                     device = device,
                                     selected = selected,
                                     haptics = haptics,
@@ -2234,34 +2215,34 @@ private fun DevicesTab(
             }
         }
 
-        // Floating liquid button: pair a new PC.
+        // Bottom action: pair a new PC.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Night.copy(alpha = 0.78f), Night),
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
+                            MaterialTheme.colorScheme.background,
+                        ),
                     ),
                 )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 22.dp, bottom = 20.dp),
         ) {
-            LiquidButton(
+            NdButton(
                 onClick = {
                     haptics.click()
                     onPair()
                 },
-                backdrop = backdrop,
-                tint = if (devices.isEmpty()) AppSettings.theme.buttonTint else Color.Unspecified,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = "Pair device",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (devices.isEmpty()) Color.White else Starlight,
-                )
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Pair device")
             }
         }
     }
@@ -2269,7 +2250,6 @@ private fun DevicesTab(
 
 @Composable
 private fun DeviceRow(
-    backdrop: Backdrop,
     device: Device,
     selected: Boolean,
     haptics: Haptics,
@@ -2277,77 +2257,79 @@ private fun DeviceRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    GlassCard(
-        backdrop = backdrop,
-        shape = RoundedCornerShape(24.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    NdCard(
+        modifier = Modifier.fillMaxWidth(),
         onClick = {
             if (!selected) {
                 haptics.tick()
                 onSelect()
             }
         },
+        containerColor = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (selected) {
                 PulsingDot(
-                    color = HaloGold,
-                    modifier = Modifier.size(20.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
                     active = true,
                 )
             } else {
-                StatusDot(Starlight.copy(alpha = 0.4f), size = 9.dp)
+                NdIconBadge(
+                    size = 42.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    DeviceKindGlyph(
+                        kind = 0,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = device.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Starlight,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "${device.host}:${device.port}" + if (selected) " · Destination" else "",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) HaloGold.copy(alpha = 0.9f) else Starlight.copy(alpha = 0.45f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(6.dp))
-            RoundGlyphButton(glyph = "✎", haptics = haptics, onClick = onRename)
-            Spacer(Modifier.width(6.dp))
-            RoundGlyphButton(glyph = "×", haptics = haptics, onClick = onDelete, long = true)
+            IconButton(onClick = {
+                haptics.click()
+                onRename()
+            }) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Rename ${device.name}")
+            }
+            IconButton(onClick = {
+                haptics.longPress()
+                onDelete()
+            }) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = "Remove ${device.name}",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun RoundGlyphButton(
-    glyph: String,
-    haptics: Haptics,
-    onClick: () -> Unit,
-    long: Boolean = false,
-) {
-    val shape = CircleShape
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(shape)
-            .background(
-                if (AppSettings.isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f),
-            )
-            .clickable {
-                if (long) haptics.longPress() else haptics.click()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = glyph,
-            style = if (long) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.68f),
-        )
     }
 }

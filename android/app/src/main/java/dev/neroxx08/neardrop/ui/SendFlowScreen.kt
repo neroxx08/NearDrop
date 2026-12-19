@@ -1,3 +1,8 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+)
+
 package dev.neroxx08.neardrop.ui
 
 import android.content.Context
@@ -6,7 +11,6 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,11 +19,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,10 +45,35 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,45 +88,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.transfer.SendProgress
 import dev.neroxx08.neardrop.transfer.TransferService
-import dev.neroxx08.neardrop.ui.glass.DeviceKindGlyph
-import dev.neroxx08.neardrop.ui.glass.GlassCard
-import dev.neroxx08.neardrop.ui.glass.GlassStrongTint
-import dev.neroxx08.neardrop.ui.glass.GlassTag
-import dev.neroxx08.neardrop.ui.glass.RadarGlyph
-import dev.neroxx08.neardrop.ui.glass.RippleDots
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.formatBytes
-import dev.neroxx08.neardrop.ui.glass.liquidGlass
-import dev.neroxx08.neardrop.ui.glass.rememberEnter
-import dev.neroxx08.neardrop.ui.theme.Danger
-import dev.neroxx08.neardrop.ui.theme.HaloBlue
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.Success
+import dev.neroxx08.neardrop.ui.m3.BrandMark
+import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdCard
+import dev.neroxx08.neardrop.ui.m3.NdEmptyHint
+import dev.neroxx08.neardrop.ui.m3.NdIconBadge
+import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.NdProgress
+import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
+import dev.neroxx08.neardrop.ui.m3.NdTag
+import dev.neroxx08.neardrop.ui.m3.NdWavyLoading
+import dev.neroxx08.neardrop.ui.m3.formatBytes
+import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.util.Haptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -121,16 +136,17 @@ private data class FileMeta(val name: String, val size: Long)
 private fun androidKey(pc: DiscoveredPc): String = "${pc.host}:${pc.port}"
 
 /**
- * In-app send flow.
- * 1. Choose: the selected files on top, then a liquid dock to pick the kind of
- *    device (PC or Android) and the exact device, with the tabs and Cancel side
- *    by side.
- * 2. Sending: real progress (bytes, percent, speed).
- * 3. Success / Error.
+ * In-app send flow, fully Material 3 Expressive.
+ *
+ * 1. Choose: the selected files on a large expressive card, then a device dock
+ *    with an expressive ToggleButton group (PC / Android), a device list built
+ *    with Material 3 ListItems and a SplitButtonLayout to send.
+ * 2. Sending: real progress with the official wavy progress indicators,
+ *    including the `? · Allow on PC` state for unpaired PCs.
+ * 3. Success / Error: expressive result cards with MaterialShapes badges.
  */
 @Composable
 fun SendFlowScreen(
-    backdrop: Backdrop,
     files: List<Uri>,
     destination: Device?,
     devices: List<Device>,
@@ -185,7 +201,7 @@ fun SendFlowScreen(
     LaunchedEffect(Unit) {
         appear.animateTo(
             1f,
-            spring(dampingRatio = 0.86f, stiffness = 300f, visibilityThreshold = 0.001f),
+            spring(dampingRatio = 0.82f, stiffness = 320f, visibilityThreshold = 0.001f),
         )
     }
 
@@ -305,112 +321,107 @@ fun SendFlowScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val p = appear.value.coerceIn(0f, 1f)
-                alpha = p
-                translationY = (1f - p) * 44.dp.toPx()
-                val s = 0.975f + 0.025f * p
-                scaleX = s
-                scaleY = s
-            },
-    ) {
-        val displayPhase = if (autoStart && target != null && phase == FlowPhase.Choose) {
-            FlowPhase.Sending
-        } else {
-            phase
-        }
-        AnimatedContent(
-            targetState = displayPhase,
-            transitionSpec = {
-                (
-                    fadeIn(tween(260)) +
-                        slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 12 } +
-                        scaleIn(initialScale = 0.975f, animationSpec = tween(360))
-                    ) togetherWith (
-                    fadeOut(tween(180)) +
-                        slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 18 }
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = appear.value.coerceIn(0f, 1f)
+                    alpha = p
+                    translationY = (1f - p) * 36.dp.toPx()
+                },
+        ) {
+            val displayPhase = if (autoStart && target != null && phase == FlowPhase.Choose) {
+                FlowPhase.Sending
+            } else {
+                phase
+            }
+            AnimatedContent(
+                targetState = displayPhase,
+                transitionSpec = {
+                    (
+                        fadeIn(tween(240)) +
+                            slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 14 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(340))
+                        ) togetherWith (
+                        fadeOut(tween(170)) +
+                            slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -it / 20 }
+                        )
+                },
+                label = "send-phase",
+                modifier = Modifier.fillMaxSize(),
+            ) { current ->
+                when (current) {
+                    FlowPhase.Choose -> ChooseContent(
+                        files = files,
+                        metas = metas,
+                        kind = kind,
+                        onKindChange = { next ->
+                            if (next != kind) {
+                                kind = next
+                                if (next == TargetKind.Android) scanRound++
+                            }
+                        },
+                        haptics = haptics,
+                        pcDevices = pcDevices,
+                        selectedPcId = selectedPcId,
+                        onSelectPc = { device ->
+                            selectedPcId = device.id
+                            onChoosePc(device)
+                        },
+                        androidDevices = androidDevices,
+                        selectedAndroidKey = selectedAndroidKey,
+                        onSelectAndroid = { pc -> selectedAndroidKey = androidKey(pc) },
+                        scanningAndroid = scanningAndroid,
+                        onScanAndroid = { scanRound++ },
+                        onPair = { showPair = true },
+                        targetName = target?.name,
+                        onSend = { startSend() },
+                        onClose = onClose,
                     )
-            },
-            label = "send-phase",
-            modifier = Modifier.fillMaxSize(),
-        ) { current ->
-            when (current) {
-                FlowPhase.Choose -> ChooseContent(
-                    backdrop = backdrop,
-                    files = files,
-                    metas = metas,
-                    kind = kind,
-                    onKindChange = { next ->
-                        if (next != kind) {
-                            kind = next
-                            if (next == TargetKind.Android) scanRound++
-                        }
-                    },
-                    haptics = haptics,
-                    pcDevices = pcDevices,
-                    selectedPcId = selectedPcId,
-                    onSelectPc = { device ->
-                        selectedPcId = device.id
+
+                    FlowPhase.Sending -> SendingContent(
+                        files = files,
+                        metas = metas,
+                        destinationName = activeName,
+                        progress = progress,
+                        speedBytesPerSec = speedBytesPerSec,
+                        awaitingApproval = awaitingApproval,
+                        targetName = target?.name,
+                    )
+
+                    FlowPhase.Success -> SuccessContent(
+                        files = files,
+                        metas = metas,
+                        sentNames = sentNames,
+                        destinationName = activeName,
+                        haptics = haptics,
+                        onClose = onClose,
+                    )
+
+                    FlowPhase.Error -> ErrorContent(
+                        message = errorMessage,
+                        canRetry = target != null,
+                        onClose = onClose,
+                        onRetry = { startSend() },
+                    )
+                }
+            }
+
+            if (showPair) {
+                PairDeviceSheet(
+                    phoneId = store.phoneId,
+                    phoneName = store.thisDeviceName,
+                    onDismiss = { showPair = false },
+                    onPaired = { device ->
                         onChoosePc(device)
+                        pcDevices.removeAll { it.id == device.id }
+                        pcDevices.add(device)
+                        selectedPcId = device.id
+                        showPair = false
                     },
-                    androidDevices = androidDevices,
-                    selectedAndroidKey = selectedAndroidKey,
-                    onSelectAndroid = { pc -> selectedAndroidKey = androidKey(pc) },
-                    scanningAndroid = scanningAndroid,
-                    onScanAndroid = { scanRound++ },
-                    onPair = { showPair = true },
-                    targetName = target?.name,
-                    onSend = { startSend() },
-                    onClose = onClose,
-                )
-
-                FlowPhase.Sending -> SendingContent(
-                    backdrop = backdrop,
-                    files = files,
-                    metas = metas,
-                    destinationName = activeName,
-                    progress = progress,
-                    speedBytesPerSec = speedBytesPerSec,
-                    awaitingApproval = awaitingApproval,
-                )
-
-                FlowPhase.Success -> SuccessContent(
-                    backdrop = backdrop,
-                    files = files,
-                    metas = metas,
-                    sentNames = sentNames,
-                    destinationName = activeName,
-                    haptics = haptics,
-                    onClose = onClose,
-                )
-
-                FlowPhase.Error -> ErrorContent(
-                    backdrop = backdrop,
-                    message = errorMessage,
-                    canRetry = target != null,
-                    onClose = onClose,
-                    onRetry = { startSend() },
                 )
             }
-        }
-
-        if (showPair) {
-            PairDeviceSheet(
-                backdrop = backdrop,
-                phoneId = store.phoneId,
-                phoneName = store.thisDeviceName,
-                onDismiss = { showPair = false },
-                onPaired = { device ->
-                    onChoosePc(device)
-                    pcDevices.removeAll { it.id == device.id }
-                    pcDevices.add(device)
-                    selectedPcId = device.id
-                    showPair = false
-                },
-            )
         }
     }
 }
@@ -421,7 +432,6 @@ fun SendFlowScreen(
 
 @Composable
 private fun ChooseContent(
-    backdrop: Backdrop,
     files: List<Uri>,
     metas: List<FileMeta>,
     kind: TargetKind,
@@ -446,35 +456,37 @@ private fun ChooseContent(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 18.dp)
-            .padding(top = 10.dp, bottom = 10.dp),
+            .padding(top = 8.dp, bottom = 12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LiquidButton(
+            IconButton(
                 onClick = {
                     haptics.click()
                     onClose()
                 },
-                backdrop = backdrop,
-                height = 42.dp,
             ) {
-                Text("←", style = MaterialTheme.typography.titleMedium, color = Starlight)
+                Icon(
+                    imageVector = Icons.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (files.size == 1) "Send 1 file" else "Send ${files.size} files",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Starlight,
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Pick a device, then send.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.56f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -482,7 +494,6 @@ private fun ChooseContent(
         Spacer(Modifier.height(12.dp))
 
         FilesCard(
-            backdrop = backdrop,
             files = files,
             metas = metas,
             modifier = Modifier
@@ -493,7 +504,6 @@ private fun ChooseContent(
         Spacer(Modifier.height(12.dp))
 
         DeviceDock(
-            backdrop = backdrop,
             kind = kind,
             onKindChange = onKindChange,
             haptics = haptics,
@@ -515,47 +525,40 @@ private fun ChooseContent(
 
 @Composable
 private fun FilesCard(
-    backdrop: Backdrop,
     files: List<Uri>,
     metas: List<FileMeta>,
     modifier: Modifier = Modifier,
 ) {
     val totalSize = metas.sumOf { it.size.coerceAtLeast(0L) }
-    GlassCard(
-        backdrop = backdrop,
+    NdCard(
         modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "SELECTED",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    letterSpacing = 1.3.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = Starlight.copy(alpha = 0.5f),
+            NdSectionLabel(
+                text = "Selected",
                 modifier = Modifier.weight(1f),
             )
-            Text(
+            NdTag(
                 text = buildString {
                     append(files.size)
                     append(if (files.size == 1) " file" else " files")
                     if (totalSize > 0L) append(" · ${formatBytes(totalSize)}")
                 },
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = HaloGold,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             itemsIndexed(files, key = { index, uri -> "$index:$uri" }) { index, _ ->
                 val meta = metas.getOrNull(index)
@@ -566,53 +569,40 @@ private fun FilesCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .rememberEnter(
-                            delayMillis = minOf(index, 8) * 32,
-                            slide = 10.dp,
+                            delayMillis = minOf(index, 8) * 28,
+                            slide = 8.dp,
                             startScale = 0.98f,
                         )
-                        .padding(vertical = 3.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        HaloBlue.copy(alpha = 0.22f),
-                                        HaloGold.copy(alpha = 0.10f),
-                                    ),
-                                ),
-                            )
-                            .border(1.dp, Starlight.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
+                    NdIconBadge(
+                        size = 42.dp,
+                        shape = MaterialTheme.shapes.medium,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
                         Text(
                             text = ext,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp,
-                            ),
-                            color = HaloGold,
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Starlight.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (size > 0L) {
                             Text(
                                 text = formatBytes(size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Starlight.copy(alpha = 0.45f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -620,12 +610,18 @@ private fun FilesCard(
             }
             if (metas.isEmpty() && files.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Reading file details…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.45f),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NdLoadingIndicator(modifier = Modifier.size(22.dp))
+                        Text(
+                            text = "Reading file details…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -634,7 +630,6 @@ private fun FilesCard(
 
 @Composable
 private fun DeviceDock(
-    backdrop: Backdrop,
     kind: TargetKind,
     onKindChange: (TargetKind) -> Unit,
     haptics: Haptics,
@@ -651,261 +646,261 @@ private fun DeviceDock(
     onSend: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val panelShape = RoundedCornerShape(28.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val panelModifier = if (AppSettings.liquidGlass) {
-            Modifier.liquidGlass(
-                backdrop = backdrop,
-                shape = panelShape,
-                tint = GlassStrongTint,
-                blurRadius = 20.dp,
-                lensHeight = 12.dp,
-                lensAmount = 20.dp,
-            )
-        } else {
-            Modifier
-                .background(
-                    if (AppSettings.isDark) Color(0xFF0E1014) else Color.White,
-                    panelShape,
-                )
-                .border(
-                    1.dp,
-                    if (AppSettings.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
-                    panelShape,
-                )
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(panelModifier)
-                .clip(panelShape)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "CHOOSE A DEVICE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Starlight.copy(alpha = 0.5f),
-                    modifier = Modifier.weight(1f),
-                )
-                when (kind) {
-                    TargetKind.Pc -> Text(
-                        text = "+ Pair a PC",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = HaloGold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                haptics.click()
-                                onPair()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    TargetKind.Android -> Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(enabled = !scanningAndroid) {
-                                haptics.click()
-                                onScanAndroid()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = if (scanningAndroid) "Scanning" else "Scan again",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = HaloGold,
-                        )
-                        if (scanningAndroid) {
-                            RippleDots(
-                                color = HaloGold,
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .height(10.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            AnimatedContent(
-                targetState = kind,
-                transitionSpec = {
-                    val dir = if (targetState == TargetKind.Android) 1 else -1
-                    (
-                        fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 8 * dir }
-                        ) togetherWith fadeOut(tween(140))
-                },
-                label = "target-kind",
-            ) { activeKind ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 150.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    when (activeKind) {
-                        TargetKind.Pc -> {
-                            if (pcDevices.isEmpty()) {
-                                Text(
-                                    text = "No PC paired yet. Tap “+ Pair a PC” above, or switch to Android.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Starlight.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                )
-                            } else {
-                                pcDevices.forEachIndexed { index, device ->
-                                    key(device.id) {
-                                        DeviceChoiceRow(
-                                            selected = device.id == (selectedPcId ?: pcDevices.firstOrNull()?.id),
-                                            title = device.name,
-                                            subtitle = "${device.host}:${device.port}",
-                                            glyphKind = 0,
-                                            haptics = haptics,
-                                            onClick = { onSelectPc(device) },
-                                            modifier = Modifier.rememberEnter(
-                                                delayMillis = index * 45,
-                                                slide = 10.dp,
-                                                startScale = 0.98f,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        TargetKind.Android -> {
-                            if (scanningAndroid && androidDevices.isEmpty()) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    RadarGlyph(
-                                        active = true,
-                                        color = HaloGold,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                    Text(
-                                        text = "Looking for NearDrop phones on this Wi-Fi…",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Starlight.copy(alpha = 0.64f),
-                                    )
-                                }
-                            } else if (androidDevices.isEmpty()) {
-                                Column(modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp)) {
-                                    Text(
-                                        text = "No Android phone found. Open NearDrop on the other phone and stay on its Receive tab, on the same Wi-Fi.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Starlight.copy(alpha = 0.62f),
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "Or share from Gallery → NearDrop and tap the two phones together.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Starlight.copy(alpha = 0.45f),
-                                    )
-                                }
-                            } else {
-                                androidDevices.forEachIndexed { index, pc ->
-                                    key(androidKey(pc)) {
-                                        DeviceChoiceRow(
-                                            selected = androidKey(pc) == (selectedAndroidKey ?: androidDevices.firstOrNull()?.let { androidKey(it) }),
-                                            title = pc.name,
-                                            subtitle = "Android phone · ${pc.host}",
-                                            glyphKind = 1,
-                                            haptics = haptics,
-                                            onClick = { onSelectAndroid(pc) },
-                                            modifier = Modifier.rememberEnter(
-                                                delayMillis = index * 45,
-                                                slide = 10.dp,
-                                                startScale = 0.98f,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        LiquidButton(
-            onClick = { onSend() },
-            backdrop = backdrop,
-            enabled = targetName != null,
-            tint = if (targetName != null) AppSettings.theme.buttonTint else Color.Unspecified,
-            height = 54.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = if (targetName != null) "Send to $targetName" else "Choose a device first",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (targetName != null) Color.White else Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
+    NdCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentPadding = PaddingValues(14.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LiquidBottomTabs(
-                selectedTabIndex = { kind.ordinal },
-                onTabSelected = { index ->
-                    val next = TargetKind.entries.getOrNull(index)
-                    if (next != null && next != kind) {
-                        haptics.select()
-                        onKindChange(next)
+            NdSectionLabel(text = "Choose a device", modifier = Modifier.weight(1f))
+            when (kind) {
+                TargetKind.Pc -> NdButton(
+                    onClick = {
+                        haptics.click()
+                        onPair()
+                    },
+                    style = NdButtonStyle.Text,
+                    height = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Pair a PC", style = MaterialTheme.typography.labelMediumEmphasized)
+                }
+                TargetKind.Android -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (scanningAndroid) {
+                        NdLoadingIndicator(modifier = Modifier.size(22.dp))
                     }
-                },
-                backdrop = backdrop,
-                tabsCount = TargetKind.entries.size,
-                modifier = Modifier.weight(1f),
-            ) {
-                TargetKind.entries.forEach { entry ->
-                    LiquidBottomTab(
+                    NdButton(
                         onClick = {
-                            if (entry != kind) {
-                                haptics.tick()
-                                onKindChange(entry)
-                            }
+                            haptics.click()
+                            onScanAndroid()
                         },
+                        enabled = !scanningAndroid,
+                        style = NdButtonStyle.Text,
+                        height = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            DeviceKindGlyph(kind = entry.ordinal, color = Starlight, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = entry.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Starlight,
-                                maxLines = 1,
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Scan again", style = MaterialTheme.typography.labelMediumEmphasized)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Official expressive ToggleButton group for the target kind.
+        ButtonGroup(
+            overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState = menuState) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TargetKind.entries.forEach { entry ->
+                toggleableItem(
+                    checked = entry == kind,
+                    label = entry.label,
+                    onCheckedChange = { checked ->
+                        if (checked && entry != kind) {
+                            haptics.tick()
+                            onKindChange(entry)
+                        }
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = if (entry == TargetKind.Pc) Icons.Rounded.Computer else Icons.Rounded.Smartphone,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    weight = 1f,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        AnimatedContent(
+            targetState = kind,
+            transitionSpec = {
+                val dir = if (targetState == TargetKind.Android) 1 else -1
+                (
+                    fadeIn(tween(180)) + slideInVertically(tween(240)) { it / 10 * dir }
+                    ) togetherWith fadeOut(tween(130))
+            },
+            label = "target-kind",
+        ) { activeKind ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 172.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (activeKind) {
+                    TargetKind.Pc -> {
+                        if (pcDevices.isEmpty()) {
+                            NdEmptyHint(
+                                text = "No PC paired yet. Tap “Pair a PC” above, or switch to Android.",
+                                modifier = Modifier.padding(vertical = 10.dp),
                             )
+                        } else {
+                            pcDevices.forEachIndexed { index, device ->
+                                key(device.id) {
+                                    DeviceChoiceRow(
+                                        selected = device.id == (selectedPcId ?: pcDevices.firstOrNull()?.id),
+                                        title = device.name,
+                                        subtitle = "${device.host}:${device.port}" +
+                                            if (device.token.isNullOrBlank()) " · Allow on PC" else "",
+                                        glyphKind = 0,
+                                        badge = "Allow on PC".takeIf { device.token.isNullOrBlank() },
+                                        haptics = haptics,
+                                        onClick = { onSelectPc(device) },
+                                        modifier = Modifier.rememberEnter(
+                                            delayMillis = minOf(index, 6) * 40,
+                                            slide = 8.dp,
+                                            startScale = 0.98f,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TargetKind.Android -> {
+                        if (scanningAndroid && androidDevices.isEmpty()) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                NdLoadingIndicator(modifier = Modifier.size(28.dp))
+                                Text(
+                                    text = "Looking for NearDrop phones on this Wi-Fi…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else if (androidDevices.isEmpty()) {
+                            Column(modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)) {
+                                Text(
+                                    text = "No Android phone found. Open NearDrop on the other phone and stay on its Receive tab, on the same Wi-Fi.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Or share from Gallery → NearDrop and tap the two phones together.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                )
+                            }
+                        } else {
+                            androidDevices.forEachIndexed { index, pc ->
+                                key(androidKey(pc)) {
+                                    DeviceChoiceRow(
+                                        selected = androidKey(pc) == (selectedAndroidKey ?: androidDevices.firstOrNull()?.let { androidKey(it) }),
+                                        title = pc.name,
+                                        subtitle = "Android phone · ${pc.host}",
+                                        glyphKind = 1,
+                                        badge = null,
+                                        haptics = haptics,
+                                        onClick = { onSelectAndroid(pc) },
+                                        modifier = Modifier.rememberEnter(
+                                            delayMillis = minOf(index, 6) * 40,
+                                            slide = 8.dp,
+                                            startScale = 0.98f,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-            LiquidButton(
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Expressive split button: primary Send + trailing quick action.
+        SplitButtonLayout(
+            modifier = Modifier.fillMaxWidth(),
+            leadingButton = {
+                NdButton(
+                    onClick = { onSend() },
+                    enabled = targetName != null,
+                    style = NdButtonStyle.Primary,
+                    height = 56.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (targetName != null) "Send to $targetName" else "Choose a device first",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            trailingButton = {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.click()
+                        if (kind == TargetKind.Pc) onPair() else onScanAndroid()
+                    },
+                    modifier = Modifier.size(56.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = if (kind == TargetKind.Pc) Icons.Rounded.Add else Icons.Rounded.Refresh,
+                        contentDescription = if (kind == TargetKind.Pc) "Pair a PC" else "Scan again",
+                    )
+                }
+            },
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NdButton(
                 onClick = {
                     haptics.click()
                     onClose()
                 },
-                backdrop = backdrop,
-                height = 64.dp,
+                style = NdButtonStyle.Text,
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 14.dp),
             ) {
-                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = Starlight)
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Cancel", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -917,86 +912,77 @@ private fun DeviceChoiceRow(
     title: String,
     subtitle: String,
     glyphKind: Int,
+    badge: String?,
     haptics: Haptics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val bg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) HaloGold.copy(alpha = 0.15f) else Starlight.copy(alpha = 0.045f),
-        animationSpec = tween(220),
+    val shape = MaterialTheme.shapes.largeIncreased
+    val container by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = tween(200),
         label = "choice-bg",
     )
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) HaloGold.copy(alpha = 0.5f) else Starlight.copy(alpha = 0.08f),
-        animationSpec = tween(220),
-        label = "choice-border",
-    )
-    val dotScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
-        label = "choice-dot",
-    )
-    Row(
+    val border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ListItem(
+        headlineContent = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = (if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingContent = {
+            NdIconBadge(
+                size = 40.dp,
+                containerColor = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                DeviceKindGlyph(
+                    kind = glyphKind,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (badge != null) {
+                    NdTag(
+                        text = badge,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+                RadioButton(selected = selected, onClick = null)
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = container),
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bg)
-            .border(1.dp, borderColor, shape)
+            .border(border, shape)
             .clickable {
                 haptics.tick()
                 onClick()
-            }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .border(1.5.dp, if (selected) HaloGold else Starlight.copy(alpha = 0.4f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .graphicsLayer {
-                        scaleX = dotScale
-                        scaleY = dotScale
-                        alpha = dotScale
-                    }
-                    .clip(CircleShape)
-                    .background(HaloGold),
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        DeviceKindGlyph(
-            kind = glyphKind,
-            color = if (selected) HaloGold else Starlight.copy(alpha = 0.55f),
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = Starlight.copy(alpha = 0.48f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (selected) {
-            Spacer(Modifier.width(6.dp))
-            GlassTag("Selected", color = HaloGold)
-        }
-    }
+            },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,13 +991,13 @@ private fun DeviceChoiceRow(
 
 @Composable
 private fun SendingContent(
-    backdrop: Backdrop,
     files: List<Uri>,
     metas: List<FileMeta>,
     destinationName: String?,
     progress: SendProgress?,
     speedBytesPerSec: Double,
     awaitingApproval: Boolean,
+    targetName: String?,
 ) {
     val p = progress
     val total = p?.total ?: -1L
@@ -1019,7 +1005,6 @@ private fun SendingContent(
     val fraction = when {
         total > 0L && sent >= 0L -> (sent.toFloat() / total.toFloat()).coerceIn(0f, 1f)
         p != null && p.fileSize > 0L -> {
-            // Unknown total: show progress of the current file only.
             val base = p.fileIndex - 1
             ((base + (p.fileSent.toFloat() / p.fileSize)).toFloat() / p.fileCount)
                 .coerceIn(0f, 1f)
@@ -1038,74 +1023,107 @@ private fun SendingContent(
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
-            .padding(top = 12.dp, bottom = 24.dp),
+            .padding(top = 10.dp, bottom = 24.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LiquidButton(
-                onClick = {},
-                backdrop = backdrop,
-                enabled = false,
-                height = 42.dp,
-            ) {
-                Text("←", style = MaterialTheme.typography.titleMedium, color = Starlight)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = {}, enabled = false) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowBack,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Sending",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Starlight,
+                    text = if (awaitingApproval) "Waiting for approval" else "Sending",
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = destinationName?.let { "to $it" } ?: "to your device",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Starlight.copy(alpha = 0.58f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            GlassTag(AppSettings.theme.label, color = HaloGold)
+            NdTag(
+                text = if (awaitingApproval) "?" else (targetName ?: "Sending"),
+                containerColor = if (awaitingApproval) MaterialTheme.colorScheme.tertiaryContainer
+                else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (awaitingApproval) MaterialTheme.colorScheme.onTertiaryContainer
+                else MaterialTheme.colorScheme.onPrimaryContainer,
+            )
         }
 
         Spacer(Modifier.height(18.dp))
 
-        Box(modifier = Modifier.rememberEnter(delayMillis = 60)) {
-            GlassCard(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(32.dp),
+        Box(modifier = Modifier.rememberEnter(delayMillis = 50)) {
+            NdCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentPadding = PaddingValues(22.dp),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(178.dp)) {
-                        ProgressRing(fraction = animated, modifier = Modifier.fillMaxSize())
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = when {
-                                    awaitingApproval -> "?"
-                                    p != null && (total > 0L || p.fileSize > 0L) -> "${(fraction * 100).roundToInt()}%"
-                                    else -> "…"
-                                },
-                                style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp),
-                                color = if (awaitingApproval) HaloGold else Starlight,
+                    Box(
+                        modifier = Modifier.size(176.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (awaitingApproval) {
+                            Box(
+                                modifier = Modifier
+                                    .size(132.dp)
+                                    .clip(MaterialShapes.Sunny.toShape())
+                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "?",
+                                    style = MaterialTheme.typography.displayMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                        } else if (p != null) {
+                            CircularWavyProgressIndicator(
+                                progress = { animated },
+                                modifier = Modifier.size(168.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             )
-                            Text(
-                                text = when {
-                                    awaitingApproval -> "Allow on PC"
-                                    p != null -> "${p.fileIndex} of ${p.fileCount}"
-                                    else -> "Preparing"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.55f),
-                                textAlign = TextAlign.Center,
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${(animated * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.displaySmallEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${p.fileIndex} of ${p.fileCount}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(132.dp)
+                                    .clip(MaterialShapes.Sunny.toShape())
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BrandMark(size = 64.dp)
+                            }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         text = p?.fileName ?: (metas.firstOrNull()?.name ?: "Preparing files…"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
@@ -1123,23 +1141,57 @@ private fun SendingContent(
                                 else -> "Waiting for the device…"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (awaitingApproval) HaloGold else Starlight.copy(alpha = 0.72f),
+                            color = if (awaitingApproval) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         if (speedBytesPerSec > 0.0 && !awaitingApproval) {
                             Text(
                                 text = "· " + String.format(Locale.US, "%.1f MB/s", speedBytesPerSec / (1024.0 * 1024.0)),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = HaloGold,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
+                    Spacer(Modifier.height(16.dp))
+                    if (awaitingApproval) {
+                        NdWavyLoading(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.HelpOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.tertiary,
+                            )
+                            Text(
+                                text = "Allow the transfer on the PC widget to continue.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        NdProgress(
+                            progress = { animated },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp),
+                        )
+                    }
                     if (metas.isEmpty() && files.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = "Reading file details…",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1148,16 +1200,16 @@ private fun SendingContent(
         Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
-                .rememberEnter(delayMillis = 140)
+                .rememberEnter(delayMillis = 130)
                 .fillMaxWidth(),
         ) {
-            FileListCard(backdrop, files, metas, limit = 5, title = "In this send")
+            FileListCard(files, metas, limit = 5, title = "In this send")
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             text = "Keep NearDrop open until the send finishes.",
             style = MaterialTheme.typography.bodySmall,
-            color = Starlight.copy(alpha = 0.45f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )
@@ -1170,7 +1222,6 @@ private fun SendingContent(
 
 @Composable
 private fun SuccessContent(
-    backdrop: Backdrop,
     files: List<Uri>,
     metas: List<FileMeta>,
     sentNames: List<String>,
@@ -1187,14 +1238,15 @@ private fun SuccessContent(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
             .padding(vertical = 24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Box(modifier = Modifier.rememberEnter(delayMillis = 30)) {
-            GlassCard(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(32.dp),
+            NdCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentPadding = PaddingValues(24.dp),
             ) {
                 Column(
@@ -1202,73 +1254,80 @@ private fun SuccessContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        modifier = Modifier.size(116.dp),
+                        modifier = Modifier
+                            .size(116.dp)
+                            .graphicsLayer {
+                                val s = (0.65f + 0.35f * burst.value).coerceIn(0f, 1.12f)
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .clip(MaterialShapes.Burst.toShape())
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        SuccessBurst(
-                            progress = burst.value,
-                            modifier = Modifier.fillMaxSize(),
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(58.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(84.dp)
-                                .graphicsLayer {
-                                    val s = (0.5f + 0.5f * burst.value).coerceIn(0f, 1.15f)
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .background(Success.copy(alpha = 0.14f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "✓",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = Success,
-                            )
-                        }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = "Sent to ${destinationName ?: "your device"}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(6.dp))
                     val totalSize = metas.sumOf { it.size.coerceAtLeast(0L) }
-                    Text(
+                    NdTag(
                         text = buildString {
                             append("${files.size} file${if (files.size > 1) "s" else ""}")
                             if (totalSize > 0L) append(" · ${formatBytes(totalSize)}")
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Starlight.copy(alpha = 0.65f),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     if (sentNames.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(16.dp))
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             sentNames.take(6).forEachIndexed { index, name ->
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Starlight.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.rememberEnter(
-                                        delayMillis = 180 + index * 45,
-                                        slide = 8.dp,
-                                        startScale = 0.98f,
-                                    ),
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .rememberEnter(
+                                            delayMillis = 160 + index * 40,
+                                            slide = 8.dp,
+                                            startScale = 0.98f,
+                                        )
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             if (sentNames.size > 6) {
                                 Text(
                                     text = "+ ${sentNames.size - 6} more",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = HaloGold,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -1277,61 +1336,23 @@ private fun SuccessContent(
             }
         }
         Spacer(Modifier.height(16.dp))
-        LiquidButton(
+        NdButton(
             onClick = {
                 haptics.click()
                 onClose()
             },
-            backdrop = backdrop,
-            tint = AppSettings.theme.buttonTint,
             modifier = Modifier
                 .fillMaxWidth()
-                .rememberEnter(delayMillis = 120),
+                .rememberEnter(delayMillis = 110),
+            style = NdButtonStyle.Primary,
         ) {
-            Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)
-        }
-    }
-}
-
-@Composable
-private fun SuccessBurst(progress: Float, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val p = progress.coerceIn(0f, 1.2f)
-        if (p <= 0.01f) return@Canvas
-        val c = center
-        val base = size.minDimension * 0.34f
-        for (ring in 0..2) {
-            val t = (p - ring * 0.10f).coerceIn(0f, 1f)
-            if (t <= 0f) continue
-            drawCircle(
-                color = Success.copy(alpha = (1f - t) * 0.55f),
-                radius = base * (0.75f + 0.65f * t + ring * 0.16f),
-                center = c,
-                style = Stroke(width = 2.dp.toPx() * (1f - 0.4f * t), cap = StrokeCap.Round),
-            )
-        }
-        // Little sparkles around the badge.
-        val angles = floatArrayOf(-150f, -35f, 20f, 110f, 205f)
-        angles.forEachIndexed { i, deg ->
-            val a = Math.toRadians(deg.toDouble())
-            val dist = base * (1.0f + 0.55f * p + (i % 2) * 0.16f)
-            val x = c.x + (dist * Math.cos(a)).toFloat()
-            val y = c.y + (dist * Math.sin(a)).toFloat()
-            val alpha = (1f - (p - 0.2f).coerceIn(0f, 1f)) * 0.9f
-            if (alpha > 0.01f) {
-                drawCircle(
-                    color = HaloGold.copy(alpha = alpha * 0.85f),
-                    radius = (2.2f + (i % 2)) * density,
-                    center = Offset(x, y),
-                )
-            }
+            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
         }
     }
 }
 
 @Composable
 private fun ErrorContent(
-    backdrop: Backdrop,
     message: String?,
     canRetry: Boolean,
     onClose: () -> Unit,
@@ -1347,9 +1368,10 @@ private fun ErrorContent(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(modifier = Modifier.rememberEnter(delayMillis = 30)) {
-            GlassCard(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(32.dp),
+            NdCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 contentPadding = PaddingValues(24.dp),
             ) {
                 Column(
@@ -1358,27 +1380,29 @@ private fun ErrorContent(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(84.dp)
-                            .background(Danger.copy(alpha = 0.12f), CircleShape),
+                            .size(96.dp)
+                            .clip(MaterialShapes.Cookie9Sided.toShape())
+                            .background(MaterialTheme.colorScheme.error),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "!",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = Danger,
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onError,
                         )
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = "Send failed",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = message ?: "Could not send. Check the Wi-Fi and try again.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Starlight.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.88f),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -1386,24 +1410,31 @@ private fun ErrorContent(
         }
         Spacer(Modifier.height(16.dp))
         Row(
-            modifier = Modifier.rememberEnter(delayMillis = 110),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rememberEnter(delayMillis = 100),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LiquidButton(
+            NdButton(
                 onClick = onClose,
-                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
+                style = NdButtonStyle.Outlined,
             ) {
-                Text("Close", style = MaterialTheme.typography.labelLarge, color = Starlight)
+                Text("Close", style = MaterialTheme.typography.labelLargeEmphasized)
             }
             if (canRetry) {
-                LiquidButton(
+                NdButton(
                     onClick = onRetry,
-                    backdrop = backdrop,
-                    tint = AppSettings.theme.buttonTint,
                     modifier = Modifier.weight(1f),
+                    style = NdButtonStyle.Primary,
                 ) {
-                    Text("Try again", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Try again", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
             }
         }
@@ -1411,67 +1442,19 @@ private fun ErrorContent(
 }
 
 @Composable
-private fun ProgressRing(fraction: Float, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val stroke = 11.dp.toPx()
-        val inset = stroke / 2f
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        val topLeft = Offset(inset, inset)
-        drawArc(
-            color = Starlight.copy(alpha = 0.10f),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-        if (fraction > 0.001f) {
-            drawArc(
-                brush = Brush.sweepGradient(
-                    colors = listOf(HaloBlue, HaloGold, HaloBlue),
-                    center = center,
-                ),
-                startAngle = -90f,
-                sweepAngle = 360f * fraction,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-            // Small bright bead at the tip of the arc.
-            val angle = Math.toRadians((-90f + 360f * fraction).toDouble())
-            val radius = (size.minDimension - stroke) / 2f
-            val cx = center.x + (radius * Math.cos(angle)).toFloat()
-            val cy = center.y + (radius * Math.sin(angle)).toFloat()
-            drawCircle(HaloGold.copy(alpha = 0.35f), radius = 9.dp.toPx(), center = Offset(cx, cy))
-            drawCircle(Starlight, radius = 4.5.dp.toPx(), center = Offset(cx, cy))
-        }
-    }
-}
-
-@Composable
 private fun FileListCard(
-    backdrop: Backdrop,
     files: List<Uri>,
     metas: List<FileMeta>,
     limit: Int,
     title: String,
 ) {
-    GlassCard(
-        backdrop = backdrop,
-        shape = RoundedCornerShape(26.dp),
+    NdCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                letterSpacing = 1.3.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = Starlight.copy(alpha = 0.5f),
-        )
-        Spacer(Modifier.height(10.dp))
+        NdSectionLabel(text = title)
+        Spacer(Modifier.height(8.dp))
         val count = maxOf(files.size, metas.size)
         for (index in 0 until minOf(count, limit)) {
             val meta = metas.getOrNull(index)
@@ -1482,23 +1465,23 @@ private fun FileListCard(
                     .padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .background(Starlight.copy(alpha = 0.07f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
+                NdIconBadge(
+                    size = 34.dp,
+                    shape = MaterialTheme.shapes.small,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 ) {
-                    Text(
-                        text = "▤",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = HaloBlue,
+                    Icon(
+                        imageVector = Icons.Rounded.Description,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = name,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Starlight.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -1508,7 +1491,7 @@ private fun FileListCard(
                     Text(
                         text = formatBytes(meta.size),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -1517,8 +1500,8 @@ private fun FileListCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "+ ${count - limit} more file${if (count - limit > 1) "s" else ""}",
-                style = MaterialTheme.typography.bodySmall,
-                color = HaloGold,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

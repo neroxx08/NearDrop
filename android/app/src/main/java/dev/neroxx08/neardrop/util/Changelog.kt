@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.0.3",
+            summary = "HUGE STYLE UPDATE — NearDrop is now a full Material 3 Expressive app. Every screen, button, card, sheet, slider and navigation bar uses the official Material 3 Expressive components, shapes, color roles and spring motion.",
+            changes = listOf(
+                "HUGE STYLE UPDATE: NearDrop is fully Material 3 Expressive. A new expressive theme (MaterialExpressiveTheme, MotionScheme.expressive, expressive typography and the extended shape scale) drives the whole app.",
+                "Navigation bar rebuilt with the official Material 3 Expressive ShortNavigationBar; mode switches use expressive ToggleButton / ButtonGroup controls with shape morphing.",
+                "Buttons, cards, chips, lists, dialogs and bottom sheets now use the official Material 3 components: Button, SplitButtonLayout, ElevatedCard, FilterChip/AssistChip, ListItem, ModalBottomSheet and expressive text fields.",
+                "Progress and loading use the official wavy progress indicators, LoadingIndicator and decorative MaterialShapes (Sunny, Clover and more).",
+                "The old blur, lens refraction and tinted surface settings are completely removed from the app and its settings, along with the third-party backdrop and shape libraries.",
+                "Unpaired Allow / Deny, the live Receive card, the background request actions, HyperIsland best-effort payload and all 1.0.2 features are kept.",
+                "Version 1.0.3 (versionCode 53).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.0.2",
             summary = "NearDrop 1.0.2 brings unpaired transfers with Allow / Deny, a live receive card, background request actions and a HyperIsland-friendly notification.",
             changes = listOf(

@@ -6,35 +6,26 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.ui.glass.GlassCardTint
-import dev.neroxx08.neardrop.ui.glass.liquidGlass
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.WarmWhite
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -100,63 +91,50 @@ fun NfcGlyph(
     }
 }
 
-/** Glass pill shown on the share screen while the NFC reader waits for a tap. */
+/** Material 3 supportive pill shown on the share screen while the NFC reader waits for a tap. */
 @Composable
 fun NfcTapHint(
     burst: () -> Float,
     enabled: Boolean,
     message: String?,
-    backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(28.dp)
-    val surface = if (AppSettings.liquidGlass) {
-        Modifier.liquidGlass(
-            backdrop = backdrop,
-            shape = shape,
-            tint = GlassCardTint,
-            blurRadius = 14.dp,
-            lensHeight = 10.dp,
-            lensAmount = 16.dp,
-        )
-    } else {
-        val dark = AppSettings.isDark
-        Modifier
-            .background(if (dark) Color(0xFF0D0E12) else Color.White, shape)
-            .border(
-                1.dp,
-                if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f),
-                shape,
-            )
-    }
-    Row(
-        modifier = modifier
-            .then(surface)
-            .clip(shape)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val accent = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
     ) {
-        NfcGlyph(
-            color = if (enabled) HaloGold else Starlight.copy(alpha = 0.5f),
-            modifier = Modifier.size(26.dp),
-            burst = burst,
-        )
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(
-                text = message ?: if (enabled) {
-                    "Tap phones to send"
-                } else {
-                    "Turn on NFC to tap and send"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = WarmWhite,
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NfcGlyph(
+                color = accent,
+                modifier = Modifier.size(28.dp),
+                burst = burst,
             )
-            Text(
-                text = "Hold the two phones together · files fly over Wi-Fi",
-                style = MaterialTheme.typography.labelSmall,
-                color = Starlight.copy(alpha = 0.55f),
-            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = message ?: if (enabled) {
+                        "Tap phones to send"
+                    } else {
+                        "Turn on NFC to tap and send"
+                    },
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Hold the two phones together · files fly over Wi-Fi",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

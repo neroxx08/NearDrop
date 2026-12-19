@@ -1,12 +1,11 @@
 package dev.neroxx08.neardrop.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -28,13 +27,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,18 +43,35 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -67,44 +81,32 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
-import dev.neroxx08.neardrop.data.GlassTint
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.NearDropException
-import dev.neroxx08.neardrop.ui.glass.DeviceKindGlyph
-import dev.neroxx08.neardrop.ui.glass.EmptyHint
-import dev.neroxx08.neardrop.ui.glass.GlassStrongTint
-import dev.neroxx08.neardrop.ui.glass.GlassTag
-import dev.neroxx08.neardrop.ui.glass.GlassTextField
-import dev.neroxx08.neardrop.ui.glass.PulsingDot
-import dev.neroxx08.neardrop.ui.glass.RadarGlyph
-import dev.neroxx08.neardrop.ui.glass.RippleDots
-import dev.neroxx08.neardrop.ui.glass.StatusDot
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
-import dev.neroxx08.neardrop.ui.glass.glassTintBase
-import dev.neroxx08.neardrop.ui.glass.liquidGlass
-import dev.neroxx08.neardrop.ui.glass.rememberEnter
+import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdCard
+import dev.neroxx08.neardrop.ui.m3.NdEmptyHint
+import dev.neroxx08.neardrop.ui.m3.NdIconBadge
+import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.NdTag
+import dev.neroxx08.neardrop.ui.m3.NdTextField
+import dev.neroxx08.neardrop.ui.m3.PulsingDot
+import dev.neroxx08.neardrop.ui.m3.RadarGlyph
+import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.ui.theme.Danger
-import dev.neroxx08.neardrop.ui.theme.HaloBlue
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.Dispatchers
@@ -112,129 +114,74 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Lets any button inside a [GlassSheet] close it with the slide-down animation. */
+/** Lets any button inside a Material bottom sheet close it with the sheet animation. */
 val LocalSheetDismiss = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** Bottom sheet made of dark liquid glass over the app backdrop. */
+/**
+ * Official Material 3 Expressive modal bottom sheet used by every NearDrop
+ * sheet. The content scrolls inside a bounded column so long settings sheets
+ * stay comfortable on every screen size.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlassSheet(
-    backdrop: Backdrop,
+fun NdBottomSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(0f) }
-    val reveal = remember { Animatable(0f) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var closing by remember { mutableStateOf(false) }
-    val latestOnDismiss by rememberUpdatedState(onDismiss)
-    // Slide and fade in on open; the scrim fades with the sheet.
-    LaunchedEffect(Unit) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 420f,
-                visibilityThreshold = 0.001f,
-            ),
-        )
-        reveal.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
-        )
-    }
-    val dismissAnimated: () -> Unit = {
+    val dismissSheet: () -> Unit = {
         if (!closing) {
             closing = true
             scope.launch {
-                progress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                )
-                latestOnDismiss()
+                runCatching { sheetState.hide() }
+                onDismiss()
             }
         }
     }
-    BackHandler(onBack = dismissAnimated)
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                .background(Color.Black.copy(alpha = if (AppSettings.isDark) 0.52f else 0.28f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = dismissAnimated,
-                ),
-        )
-        val shape = RoundedCornerShape(34.dp)
-        val surfaceModifier = if (AppSettings.liquidGlass) {
-            Modifier.liquidGlass(
-                backdrop = backdrop,
-                shape = shape,
-                tint = GlassStrongTint,
-                blurRadius = 24.dp,
-                lensHeight = 14.dp,
-                lensAmount = 22.dp,
-            )
-        } else {
-            val dark = AppSettings.isDark
-            Modifier
-                .background(if (dark) Color(0xFF0E1014) else Color.White, shape)
-                .border(
-                    1.dp,
-                    if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-                    shape,
-                )
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val p = progress.value.coerceIn(0f, 1f)
-                    translationY = (1f - p) * 140.dp.toPx()
-                    alpha = p
-                    val scale = 0.94f + 0.06f * p
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                }
-                .then(surfaceModifier)
-                .clip(shape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 18.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(42.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(Starlight.copy(alpha = 0.28f)),
-            )
-            Spacer(Modifier.height(16.dp))
-            CompositionLocalProvider(LocalSheetDismiss provides dismissAnimated) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val r = reveal.value.coerceIn(0f, 1f)
-                            alpha = r
-                            translationY = (1f - r) * 18.dp.toPx()
-                        },
-                    content = content,
-                )
+    ModalBottomSheet(
+        onDismissRequest = {
+            if (!closing) {
+                closing = true
+                onDismiss()
             }
+        },
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        CompositionLocalProvider(LocalSheetDismiss provides dismissSheet) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 760.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 20.dp)
+                    .navigationBarsPadding(),
+                content = content,
+            )
         }
+    }
+}
+
+/** Full settings panel: expressive title, optional subtitle and scrollable content. */
+@Composable
+fun SettingsPanelSheet(
+    title: String,
+    subtitle: String? = null,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    NdBottomSheet(onDismiss = onDismiss) {
+        SheetTitle(title = title, subtitle = subtitle)
+        Spacer(Modifier.height(16.dp))
+        content()
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -242,22 +189,21 @@ fun GlassSheet(
 fun SheetTitle(title: String, subtitle: String? = null) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = Starlight,
+        style = MaterialTheme.typography.headlineMediumEmphasized,
+        color = MaterialTheme.colorScheme.onSurface,
     )
     if (subtitle != null) {
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.62f),
-            modifier = Modifier.padding(top = 5.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
         )
     }
 }
 
 @Composable
 fun DevicePickerSheet(
-    backdrop: Backdrop,
     devices: List<Device>,
     destinationId: String?,
     onSelect: (Device) -> Unit,
@@ -266,25 +212,21 @@ fun DevicePickerSheet(
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+    NdBottomSheet(onDismiss = onDismiss) {
         SheetTitle("Destination device", "Files, photos and text go to the selected device.")
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         if (devices.isEmpty()) {
-            EmptyHint("No PC paired yet. Pair your PC once to start sending.")
-            Spacer(Modifier.height(12.dp))
+            NdCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                NdEmptyHint("No PC paired yet. Pair your PC once to start sending.")
+            }
+            Spacer(Modifier.height(14.dp))
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 devices.forEachIndexed { index, device ->
-                    val selected = device.id == destinationId
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .rememberEnter(delayMillis = index * 55, slide = 12.dp),
-                    ) {
+                    Box(Modifier.fillMaxWidth().rememberEnter(delayMillis = index * 50, slide = 10.dp)) {
                         DevicePickCard(
-                            backdrop = backdrop,
                             device = device,
-                            selected = selected,
+                            selected = device.id == destinationId,
                             haptics = haptics,
                             onSelect = { onSelect(device) },
                             onDelete = { onDelete(device) },
@@ -292,28 +234,30 @@ fun DevicePickerSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiquidButton(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NdButton(
                 onClick = {
                     haptics.click()
                     onPair()
                 },
-                backdrop = backdrop,
-                tint = AppSettings.theme.buttonTint,
                 modifier = Modifier.weight(1f),
+                style = NdButtonStyle.Tonal,
             ) {
-                Text("Pair a PC", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text("Pair a PC", style = MaterialTheme.typography.labelLarge)
             }
-            LiquidButton(
+            NdButton(
                 onClick = {
                     haptics.tick()
                     onDismiss()
                 },
-                backdrop = backdrop,
+                style = NdButtonStyle.Outlined,
             ) {
-                Text("Close", style = MaterialTheme.typography.labelLarge, color = Starlight.copy(alpha = 0.85f))
+                Text("Close", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -321,110 +265,86 @@ fun DevicePickerSheet(
 
 @Composable
 private fun DevicePickCard(
-    backdrop: Backdrop,
     device: Device,
     selected: Boolean,
     haptics: Haptics,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    val glass = AppSettings.liquidGlass
-    val surface = if (glass) {
-        Modifier.liquidGlass(
-            backdrop = backdrop,
-            shape = shape,
-            tint = if (selected) {
-                HaloBlue.copy(alpha = 0.16f)
-            } else {
-                if (AppSettings.isDark) Color(0x59070C18) else Color.White.copy(alpha = 0.72f)
-            },
-            blurRadius = 14.dp,
-            lensHeight = 10.dp,
-            lensAmount = 14.dp,
-        )
-    } else {
-        Modifier
-            .background(
-                if (selected) HaloBlue.copy(alpha = 0.13f) else Starlight.copy(alpha = 0.05f),
-                shape,
-            )
-            .border(
-                1.dp,
-                if (selected) HaloGold.copy(alpha = 0.42f) else Starlight.copy(alpha = 0.09f),
-                shape,
-            )
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(surface)
-            .clip(shape)
-            .clickable {
-                haptics.select()
-                onSelect()
-            }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    NdCard(
+        onClick = {
+            haptics.select()
+            onSelect()
+        },
+        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        if (selected) {
-            PulsingDot(HaloGold, Modifier.size(20.dp), active = true)
-        } else {
-            StatusDot(Starlight.copy(alpha = 0.4f))
-        }
-        Spacer(Modifier.width(10.dp))
-        DeviceKindGlyph(
-            kind = 0,
-            color = if (selected) HaloGold else Starlight.copy(alpha = 0.55f),
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = device.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${device.host}:${device.port}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.5f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        AnimatedVisibility(visible = selected) {
-            Row {
-                Spacer(Modifier.width(6.dp))
-                GlassTag("Selected", color = HaloGold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            } else {
+                PulsingDot(MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp), active = false)
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Starlight.copy(alpha = 0.06f))
-                .clickable {
+            Spacer(Modifier.width(10.dp))
+            val glyphColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            NdIconBadge(
+                size = 38.dp,
+                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = glyphColor,
+            ) {
+                DeviceKindGlyph(kind = 0, color = glyphColor, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${device.host}:${device.port}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selected) {
+                Spacer(Modifier.width(6.dp))
+                NdTag(
+                    text = "Selected",
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+            IconButton(
+                onClick = {
                     haptics.longPress()
                     onDelete()
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "×",
-                style = MaterialTheme.typography.titleLarge,
-                color = Starlight.copy(alpha = 0.55f),
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Remove ${device.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PairDeviceSheet(
-    backdrop: Backdrop,
     phoneId: String,
     phoneName: String,
     onDismiss: () -> Unit,
@@ -530,7 +450,7 @@ fun PairDeviceSheet(
         }
     }
 
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+    NdBottomSheet(onDismiss = onDismiss) {
         AnimatedContent(
             targetState = step,
             transitionSpec = {
@@ -553,17 +473,19 @@ fun PairDeviceSheet(
             if (currentStep == 0) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(62.dp),
-                            contentAlignment = Alignment.Center,
+                        NdIconBadge(
+                            size = 64.dp,
+                            shape = MaterialShapes.Cookie9Sided.toShape(),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ) {
                             RadarGlyph(
                                 active = scanning,
-                                color = HaloGold,
-                                modifier = Modifier.size(56.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(40.dp),
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             SheetTitle(
                                 title = "Pair a PC",
@@ -571,54 +493,49 @@ fun PairDeviceSheet(
                             )
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                     when {
                         scanning -> Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            RippleDots(
-                                color = HaloGold,
-                                modifier = Modifier
-                                    .width(34.dp)
-                                    .height(12.dp),
-                            )
+                            NdLoadingIndicator(modifier = Modifier.size(28.dp))
                             Text(
                                 text = "Looking for a PC on your Wi-Fi…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Starlight.copy(alpha = 0.8f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        found.isEmpty() -> Text(
-                            text = "No PC found. Check the Wi-Fi, or enter the PC address below.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Starlight.copy(alpha = 0.7f),
-                        )
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        found.isEmpty() -> NdCard(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = MaterialTheme.shapes.largeIncreased,
+                        ) {
+                            Text(
+                                text = "No PC found. Check the Wi-Fi, or enter the PC address below.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             found.forEachIndexed { index, pc ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .rememberEnter(delayMillis = index * 55, slide = 12.dp),
+                                        .rememberEnter(delayMillis = index * 50, slide = 10.dp),
                                 ) {
-                                    PcFoundCard(
-                                        backdrop = backdrop,
-                                        pc = pc,
-                                        onClick = { startPairing(pc) },
-                                    )
+                                    PcFoundCard(pc = pc, onClick = { startPairing(pc) })
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    // Manual address, hidden by default to keep the sheet light.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
+                            .clip(CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -626,13 +543,13 @@ fun PairDeviceSheet(
                                 haptics.tick()
                                 manualOpen = !manualOpen
                             }
-                            .padding(horizontal = 6.dp, vertical = 9.dp),
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "Enter the PC address manually",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = HaloGold,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
                         )
                         val chevron by animateFloatAsState(
@@ -640,10 +557,10 @@ fun PairDeviceSheet(
                             animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
                             label = "manual-chevron",
                         )
-                        Text(
-                            text = "⌄",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = HaloGold,
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.graphicsLayer { rotationZ = chevron },
                         )
                     }
@@ -657,10 +574,9 @@ fun PairDeviceSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                GlassTextField(
+                                NdTextField(
                                     value = manualAddress,
                                     onValueChange = { manualAddress = it.take(40) },
-                                    backdrop = backdrop,
                                     modifier = Modifier.weight(1f),
                                     placeholder = "192.168.1.20",
                                     label = "PC address",
@@ -670,17 +586,17 @@ fun PairDeviceSheet(
                                     ),
                                     keyboardActions = KeyboardActions(onDone = { connectManual() }),
                                 )
-                                LiquidButton(
+                                NdButton(
                                     onClick = { connectManual() },
-                                    backdrop = backdrop,
                                     enabled = manualAddress.isNotBlank() && !manualBusy,
-                                    modifier = Modifier.padding(top = 20.dp),
+                                    style = NdButtonStyle.Tonal,
+                                    height = 52.dp,
                                 ) {
-                                    Text(
-                                        text = if (manualBusy) "…" else "Connect",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Starlight,
-                                    )
+                                    if (manualBusy) {
+                                        NdLoadingIndicator(modifier = Modifier.size(22.dp))
+                                    } else {
+                                        Text("Connect", style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
                             }
                         }
@@ -688,40 +604,42 @@ fun PairDeviceSheet(
                     AnimatedVisibility(visible = error != null) {
                         Text(
                             text = error.orEmpty(),
-                            color = Danger,
+                            color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = 10.dp),
                         )
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidButton(
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        NdButton(
                             onClick = {
                                 haptics.click()
                                 scanRound++
                             },
-                            backdrop = backdrop,
                             enabled = !scanning,
+                            style = NdButtonStyle.Tonal,
                             modifier = Modifier.weight(1f),
                         ) {
+                            if (scanning) {
+                                NdLoadingIndicator(modifier = Modifier.size(20.dp))
+                            }
                             Text(
                                 text = if (scanning) "Scanning…" else "Scan again",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Starlight,
+                                maxLines = 1,
                             )
                         }
-                        LiquidButton(
+                        NdButton(
                             onClick = {
                                 haptics.tick()
                                 onDismiss()
                             },
-                            backdrop = backdrop,
+                            style = NdButtonStyle.Outlined,
                         ) {
-                            Text(
-                                "Cancel",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Starlight.copy(alpha = 0.85f),
-                            )
+                            Text("Cancel", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -744,17 +662,19 @@ fun PairDeviceSheet(
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(62.dp),
-                            contentAlignment = Alignment.Center,
+                        NdIconBadge(
+                            size = 64.dp,
+                            shape = MaterialShapes.Cookie9Sided.toShape(),
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         ) {
                             RadarGlyph(
                                 active = pairing,
-                                color = HaloGold,
-                                modifier = Modifier.size(56.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(40.dp),
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             SheetTitle(
                                 title = "Enter the pair code",
@@ -762,7 +682,7 @@ fun PairDeviceSheet(
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(18.dp))
                     BasicTextField(
                         value = code,
                         onValueChange = { value ->
@@ -793,28 +713,28 @@ fun PairDeviceSheet(
                                         val ch = code.getOrNull(index)
                                         val filled = ch != null
                                         val active = index == code.length && !pairing
-                                        val boxShape = RoundedCornerShape(16.dp)
-                                        val fill by androidx.compose.animation.animateColorAsState(
+                                        val boxShape = MaterialTheme.shapes.large
+                                        val fill by animateColorAsState(
                                             targetValue = if (filled) {
-                                                HaloGold.copy(alpha = 0.16f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                Starlight.copy(alpha = 0.045f)
+                                                MaterialTheme.colorScheme.surfaceContainerHighest
                                             },
                                             animationSpec = tween(180),
                                             label = "code-fill",
                                         )
-                                        val stroke by androidx.compose.animation.animateColorAsState(
+                                        val stroke by animateColorAsState(
                                             targetValue = when {
-                                                error != null -> Danger.copy(alpha = 0.6f)
-                                                filled -> HaloGold.copy(alpha = 0.55f)
-                                                active -> Starlight.copy(alpha = 0.38f)
-                                                else -> Starlight.copy(alpha = 0.10f)
+                                                error != null -> MaterialTheme.colorScheme.error
+                                                filled -> MaterialTheme.colorScheme.primary
+                                                active -> MaterialTheme.colorScheme.outline
+                                                else -> MaterialTheme.colorScheme.outlineVariant
                                             },
                                             animationSpec = tween(180),
                                             label = "code-border",
                                         )
                                         val pop by animateFloatAsState(
-                                            targetValue = if (filled) 1f else 0.93f,
+                                            targetValue = if (filled) 1f else 0.94f,
                                             animationSpec = spring(dampingRatio = 0.5f, stiffness = 500f),
                                             label = "code-pop",
                                         )
@@ -828,14 +748,14 @@ fun PairDeviceSheet(
                                                 }
                                                 .clip(boxShape)
                                                 .background(fill)
-                                                .border(if (active) 1.5.dp else 1.dp, stroke, boxShape),
+                                                .border(if (active) 2.dp else 1.dp, stroke, boxShape),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             if (ch != null) {
                                                 Text(
                                                     text = ch.toString(),
-                                                    style = MaterialTheme.typography.headlineMedium,
-                                                    color = Starlight,
+                                                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                                                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
                                                 )
                                             } else if (active) {
                                                 Box(
@@ -844,7 +764,7 @@ fun PairDeviceSheet(
                                                         .height(22.dp)
                                                         .clip(RoundedCornerShape(50))
                                                         .graphicsLayer { alpha = cursorAlpha }
-                                                        .background(HaloGold),
+                                                        .background(MaterialTheme.colorScheme.primary),
                                                 )
                                             }
                                         }
@@ -859,49 +779,50 @@ fun PairDeviceSheet(
                     AnimatedVisibility(visible = error != null) {
                         Text(
                             text = error.orEmpty(),
-                            color = Danger,
+                            color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 10.dp),
                         )
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(20.dp))
                     val canPair = pc != null && code.length == 6 && !pairing
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        NdButton(
                             onClick = {
                                 haptics.tick()
                                 step = 0
                                 code = ""
                                 error = null
                             },
-                            backdrop = backdrop,
                             enabled = !pairing,
+                            style = NdButtonStyle.Outlined,
                         ) {
-                            Text(
-                                "Back",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Starlight.copy(alpha = 0.85f),
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
                             )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Back", style = MaterialTheme.typography.labelLarge)
                         }
-                        LiquidButton(
+                        NdButton(
                             onClick = { submitPair() },
-                            backdrop = backdrop,
                             enabled = canPair,
-                            tint = AppSettings.theme.buttonTint,
                             modifier = Modifier.weight(1f),
                         ) {
                             if (pairing) {
-                                RippleDots(
-                                    color = Color.White,
-                                    modifier = Modifier
-                                        .width(26.dp)
-                                        .height(10.dp),
+                                NdLoadingIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                 )
+                                Spacer(Modifier.width(8.dp))
                             }
                             Text(
                                 text = if (pairing) "Pairing…" else "Pair",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
                             )
                         }
                     }
@@ -913,75 +834,48 @@ fun PairDeviceSheet(
 
 @Composable
 private fun PcFoundCard(
-    backdrop: Backdrop,
     pc: DiscoveredPc,
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(20.dp)
-    val glass = AppSettings.liquidGlass
-    val surface = if (glass) {
-        Modifier.liquidGlass(
-            backdrop = backdrop,
-            shape = shape,
-            tint = if (AppSettings.isDark) Color(0x59070C18) else Color.White.copy(alpha = 0.72f),
-            blurRadius = 14.dp,
-            lensHeight = 10.dp,
-            lensAmount = 14.dp,
-        )
-    } else {
-        Modifier
-            .background(Starlight.copy(alpha = 0.05f), shape)
-            .border(1.dp, Starlight.copy(alpha = 0.09f), shape)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(surface)
-            .clip(shape)
-            .clickable {
-                haptics.click()
-                onClick()
-            }
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    NdCard(
+        onClick = {
+            haptics.click()
+            onClick()
+        },
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(HaloBlue.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            DeviceKindGlyph(kind = 0, color = HaloBlue, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = pc.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = Starlight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${pc.host}:${pc.port}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.5f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(HaloGold.copy(alpha = 0.16f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Text(
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val glyphColor = MaterialTheme.colorScheme.onSecondaryContainer
+            NdIconBadge(
+                size = 42.dp,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = glyphColor,
+            ) {
+                DeviceKindGlyph(kind = 0, color = glyphColor, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = pc.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${pc.host}:${pc.port}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            NdTag(
                 text = "Pair",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = HaloGold,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
             )
         }
     }
@@ -989,20 +883,19 @@ private fun PcFoundCard(
 
 @Composable
 fun RenameDeviceSheet(
-    backdrop: Backdrop,
     device: Device,
     onRename: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     var name by remember { mutableStateOf(device.name) }
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+    NdBottomSheet(onDismiss = onDismiss) {
         SheetTitle("Rename device", "This name is shown on this phone only.")
-        Spacer(Modifier.height(14.dp))
-        GlassTextField(
+        Spacer(Modifier.height(16.dp))
+        NdTextField(
             value = name,
             onValueChange = { name = it.take(32) },
-            backdrop = backdrop,
+            modifier = Modifier.fillMaxWidth(),
             label = "Device name",
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1013,185 +906,36 @@ fun RenameDeviceSheet(
                 }
             }),
         )
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiquidButton(
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NdButton(
                 onClick = {
                     haptics.tick()
                     onDismiss()
                 },
-                backdrop = backdrop,
+                style = NdButtonStyle.Outlined,
             ) {
-                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = Starlight.copy(alpha = 0.85f))
+                Text("Cancel", style = MaterialTheme.typography.labelLarge)
             }
-            LiquidButton(
+            NdButton(
                 onClick = {
                     haptics.select()
                     onRename(name.trim())
                 },
-                backdrop = backdrop,
                 enabled = name.isNotBlank(),
-                tint = AppSettings.theme.buttonTint,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Save name", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text("Save name", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
-}
-
-/** Liquid glass settings: tint colour and strength of the glass surfaces. */
-@Composable
-fun LiquidGlassSheet(
-    backdrop: Backdrop,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val haptics = rememberHaptics()
-    val tint = AppSettings.glassTint
-    // Loaded after composition so drags never recompose the whole sheet.
-    var strength by remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(Unit) { strength = AppSettings.glassTintStrength }
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
-        val dismissSheet = LocalSheetDismiss.current
-        SheetTitle("Liquid glass settings", "Pick the tint of the glass and how strong it is.")
-        Spacer(Modifier.height(16.dp))
-        Text("Tint", style = MaterialTheme.typography.titleMedium, color = Starlight)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
-            GlassTint.entries.forEach { option ->
-                val selected = option == tint
-                val dotSize by animateDpAsState(
-                    targetValue = if (selected) 38.dp else 30.dp,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f),
-                    label = "tint-dot-size",
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            if (!selected) {
-                                haptics.select()
-                                AppSettings.setGlassTint(context, option)
-                            }
-                        }
-                        .padding(vertical = 2.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.size(40.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(dotSize)
-                                .clip(CircleShape)
-                                .background(glassTintPreview(option))
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) Starlight else Starlight.copy(alpha = 0.24f),
-                                    shape = CircleShape,
-                                ),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (selected) Starlight else Starlight.copy(alpha = 0.5f),
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(22.dp))
-        Text("Tint strength", style = MaterialTheme.typography.titleMedium, color = Starlight)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "Clear keeps the glass almost invisible. Strong gives it a deeper colour.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Starlight.copy(alpha = 0.58f),
-        )
-        Spacer(Modifier.height(12.dp))
-        LiquidSlider(
-            value = { strength },
-            onValueChange = { raw ->
-                strength = raw.coerceIn(0f, 1f)
-                AppSettings.setGlassTintStrength(context, strength)
-            },
-            valueRange = 0f..1f,
-            visibilityThreshold = 0.01f,
-            backdrop = backdrop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-        )
-        Spacer(Modifier.height(10.dp))
-        GlassStrengthLabels(value = { strength })
-        Spacer(Modifier.height(20.dp))
-        LiquidButton(
-            onClick = {
-                haptics.click()
-                dismissSheet()
-            },
-            backdrop = backdrop,
-            tint = AppSettings.theme.buttonTint,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)
-        }
-    }
-}
-
-/** Clear / Strong labels that read the slider value in their own scope. */
-@Composable
-private fun GlassStrengthLabels(value: () -> Float) {
-    val nearClear = value() < 0.5f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = "Clear",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (nearClear) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
-        )
-        Text(
-            text = "Strong",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (!nearClear) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (!nearClear) HaloGold else Starlight.copy(alpha = 0.45f),
-        )
-    }
-}
-
-/** Colour shown on a tint swatch: the glass colour as it looks over the app surface. */
-private fun glassTintPreview(tint: GlassTint): Color {
-    val base = glassTintBase(tint)
-    return if (AppSettings.isDark) lerp(Color(0xFF14171E), base, 0.8f) else base
 }
 
 @Composable
 fun ConfirmSheet(
-    backdrop: Backdrop,
     title: String,
     text: String,
     confirmLabel: String,
@@ -1199,42 +943,55 @@ fun ConfirmSheet(
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
-        SheetTitle(title)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.75f),
-            textAlign = TextAlign.Start,
-        )
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiquidButton(
-                onClick = {
-                    haptics.tick()
-                    onDismiss()
-                },
-                backdrop = backdrop,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = Starlight.copy(alpha = 0.85f))
-            }
-            LiquidButton(
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        iconContentColor = MaterialTheme.colorScheme.error,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+            )
+        },
+        text = {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            NdButton(
                 onClick = {
                     haptics.longPress()
                     onConfirm()
                 },
-                backdrop = backdrop,
-                tint = if (AppSettings.isDark) Color(0xFFA1362F) else Color(0xFFB3261E),
-                modifier = Modifier.weight(1f),
+                style = NdButtonStyle.Danger,
+                height = 44.dp,
+                contentPadding = ButtonDefaults.TextButtonContentPadding,
             ) {
-                Text(
-                    confirmLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (AppSettings.isDark) Color(0xFFFFDAD6) else Color.White,
-                )
+                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
             }
-        }
-    }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    haptics.tick()
+                    onDismiss()
+                },
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.labelLarge)
+            }
+        },
+    )
 }

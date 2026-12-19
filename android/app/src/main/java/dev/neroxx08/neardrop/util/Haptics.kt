@@ -132,7 +132,7 @@ class Haptics(private val view: View) {
         perf(HapticFeedbackConstants.CLOCK_TICK)
     }
 
-    /** Normal click: glass buttons, rows. */
+    /** Normal click: buttons and rows. */
     fun click() {
         perf(HapticFeedbackConstants.CONTEXT_CLICK)
     }

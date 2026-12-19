@@ -1,7 +1,11 @@
 package dev.neroxx08.neardrop.ui.theme
 
 import android.app.Activity
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -11,41 +15,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import dev.neroxx08.neardrop.data.AppSettings
 
-// Simple flat surfaces: pure black in dark mode, soft white in light mode.
-// The dark background follows the Background slider: AMOLED black at 0,
-// soft dark grey at 1. Text, borders and accents flip with AppSettings.isDark.
+// Material 3 Expressive roles. NearDrop uses a dark-only scheme, with surfaces
+// derived from the background slider (AMOLED black at 0, soft charcoal at 1).
 val Night: Color
     get() = if (AppSettings.isDark) {
-        lerp(Color(0xFF000000), Color(0xFF2B2B32), AppSettings.darkBackground)
+        lerp(Color(0xFF08090C), Color(0xFF22242B), AppSettings.darkBackground)
     } else {
         Color(0xFFF2F2F7)
     }
 val Card: Color
     get() = if (AppSettings.isDark) {
-        lerp(Color(0xFF0A0A0A), Color(0xFF35353D), AppSettings.darkBackground)
+        lerp(Color(0xFF0E1015), Color(0xFF2A2D35), AppSettings.darkBackground)
     } else {
         Color(0xFFFFFFFF)
     }
 val CardHigh: Color
     get() = if (AppSettings.isDark) {
-        lerp(Color(0xFF141414), Color(0xFF3F3F48), AppSettings.darkBackground)
+        lerp(Color(0xFF151820), Color(0xFF333742), AppSettings.darkBackground)
     } else {
         Color(0xFFFFFFFF)
     }
 val Starlight: Color get() = if (AppSettings.isDark) Color(0xFFF4F6FA) else Color(0xFF111318)
-val StarlightDim: Color get() = if (AppSettings.isDark) Color(0xFF9BA2AE) else Color(0xFF5F6673)
-val OutlineSoft: Color get() = if (AppSettings.isDark) Color(0xFF282828) else Color(0xFFDFE1E6)
+val StarlightDim: Color get() = if (AppSettings.isDark) Color(0xFFA8AFBD) else Color(0xFF5F6673)
+val OutlineSoft: Color get() = if (AppSettings.isDark) Color(0xFF2C303A) else Color(0xFFDFE1E6)
 val Success: Color get() = if (AppSettings.isDark) Color(0xFF8BE0B0) else Color(0xFF15803D)
 val Danger: Color get() = if (AppSettings.isDark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
 val Ember = Color(0xFFCF8922)
 val ShareNight: Color get() = Night
-val WarmWhite: Color get() = if (AppSettings.isDark) Color(0xFFFFF7EA) else Color(0xFF15171C)
+val WarmWhite: Color get() = if (AppSettings.isDark) Color(0xFFF7F8FC) else Color(0xFF15171C)
 
 /** RGB colour from a hue (0..360), saturation (0..1) and value (0..1). */
 fun hsvColor(hue: Float, saturation: Float, value: Float, alpha: Float = 1f): Color {
@@ -105,61 +106,66 @@ val HaloBlue: Color
 val TabAccent: Color
     get() = if (AppSettings.isDark) AppSettings.theme.tabAccent else AppSettings.theme.tabAccentLight
 
-private val NearDropTypography = Typography(
-    displaySmall = TextStyle(
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.6).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.2).sp,
-    ),
-    titleLarge = TextStyle(
-        fontSize = 20.sp,
-        lineHeight = 27.sp,
-        fontWeight = FontWeight.SemiBold,
-    ),
-    titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-    ),
-    bodyLarge = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodySmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-    ),
-    labelLarge = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold,
-    ),
-    labelMedium = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-    ),
-    labelSmall = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium,
-    ),
+/** Material 3 Expressive shape scale: larger roundings and decorative shapes. */
+val NearDropShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    largeIncreased = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )
+
+/** Material 3 tonal dark scheme built from the chosen accent hue. */
+private fun expressiveDarkScheme(hue: Float, background: Float): ColorScheme {
+    val bg = lerp(Color(0xFF08090C), Color(0xFF22242B), background.coerceIn(0f, 1f))
+    fun step(fraction: Float): Color = lerp(bg, Color.White, fraction)
+    return darkColorScheme(
+        primary = hsvColor(hue, 0.50f, 1f),
+        onPrimary = hsvColor(hue, 0.72f, 0.17f),
+        primaryContainer = hsvColor(hue, 0.68f, 0.40f),
+        onPrimaryContainer = hsvColor(hue, 0.24f, 1f),
+        inversePrimary = hsvColor(hue, 0.70f, 0.42f),
+        secondary = hsvColor(hue + 52f, 0.32f, 0.96f),
+        onSecondary = hsvColor(hue + 52f, 0.55f, 0.18f),
+        secondaryContainer = hsvColor(hue + 52f, 0.42f, 0.29f),
+        onSecondaryContainer = hsvColor(hue + 52f, 0.22f, 0.96f),
+        tertiary = hsvColor(hue + 128f, 0.40f, 0.95f),
+        onTertiary = hsvColor(hue + 128f, 0.55f, 0.17f),
+        tertiaryContainer = hsvColor(hue + 128f, 0.44f, 0.29f),
+        onTertiaryContainer = hsvColor(hue + 128f, 0.22f, 0.96f),
+        background = bg,
+        onBackground = Color(0xFFF3F5FA),
+        surface = bg,
+        onSurface = Color(0xFFF3F5FA),
+        surfaceVariant = step(0.08f),
+        onSurfaceVariant = Color(0xFFB3BAC8),
+        surfaceTint = hsvColor(hue, 0.50f, 1f),
+        inverseSurface = Color(0xFFE4E6EC),
+        inverseOnSurface = Color(0xFF1A1C22),
+        outline = Color(0xFF838B9B),
+        outlineVariant = step(0.14f),
+        surfaceBright = step(0.16f),
+        surfaceDim = bg,
+        surfaceContainerLowest = lerp(bg, Color.Black, 0.25f),
+        surfaceContainerLow = step(0.035f),
+        surfaceContainer = step(0.06f),
+        surfaceContainerHigh = step(0.09f),
+        surfaceContainerHighest = step(0.13f),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        scrim = Color.Black,
+    )
+}
 
 @Composable
 fun NearDropTheme(content: @Composable () -> Unit) {
     val theme = AppSettings.theme
+    val darkBackground = AppSettings.darkBackground
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -171,37 +177,14 @@ fun NearDropTheme(content: @Composable () -> Unit) {
             android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
         )
     }
-    val colors = remember(theme) {
-        darkColorScheme(
-            primary = theme.accent2,
-            onPrimary = Color(0xFF04070F),
-            primaryContainer = Color(0xFF101827),
-            onPrimaryContainer = Color(0xFFF4F6FA),
-            secondary = theme.accent,
-            onSecondary = Color(0xFF1A1204),
-            secondaryContainer = Color(0xFF1F190C),
-            onSecondaryContainer = theme.accent,
-            tertiary = Color(0xFF8BE0B0),
-            background = Color(0xFF000000),
-            onBackground = Color(0xFFF4F6FA),
-            surface = Color(0xFF000000),
-            onSurface = Color(0xFFF4F6FA),
-            surfaceVariant = Color(0xFF0A0A0A),
-            onSurfaceVariant = Color(0xFF9BA2AE),
-            outline = Color(0xFF282828),
-            outlineVariant = Color(0xFF1A1A1A),
-            surfaceContainer = Color(0xFF080808),
-            surfaceContainerHigh = Color(0xFF141414),
-            surfaceContainerHighest = Color(0xFF181818),
-            surfaceContainerLow = Color(0xFF040404),
-            surfaceContainerLowest = Color(0xFF000000),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-        )
+    val colors = remember(theme, darkBackground) {
+        expressiveDarkScheme(theme.hue, darkBackground)
     }
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colors,
-        typography = NearDropTypography,
+        motionScheme = MotionScheme.expressive(),
+        shapes = NearDropShapes,
+        typography = Typography(),
         content = content,
     )
 }

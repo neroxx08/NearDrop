@@ -50,8 +50,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,9 +96,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.neroxx08.neardrop.ui.m3.NdTag
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
@@ -90,16 +104,10 @@ import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.nfc.NfcPhoneReader
 import dev.neroxx08.neardrop.transfer.TransferService
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.formatBytes
-import dev.neroxx08.neardrop.ui.theme.Danger
-import dev.neroxx08.neardrop.ui.theme.HaloBlue
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.ShareNight
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.WarmWhite
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.formatBytes
 import dev.neroxx08.neardrop.util.ImageLoader
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.CancellationException
@@ -396,11 +404,6 @@ fun ShareScreen(
         }
     }
 
-    val shareNight = ShareNight
-    val backdrop = rememberLayerBackdrop {
-        drawRect(if (inApp) Color.Black else shareNight)
-        drawContent()
-    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidth = maxWidth
@@ -453,11 +456,7 @@ fun ShareScreen(
                 .fillMaxSize()
                 .graphicsLayer { alpha = appear },
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop),
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 if (inApp) {
                     // In-app send: a solid black screen with the star animation.
                     Box(
@@ -471,7 +470,7 @@ fun ShareScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                ShareNight.copy(alpha = if (AppSettings.isDark) 0.76f else 0.94f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
                             ),
                     )
                 }
@@ -584,28 +583,27 @@ fun ShareScreen(
             }
             // In-app tap-to-share and Preview: a Cancel pill at the top left, before sending.
             if ((inApp || isDemo) && !textMode && phase == SendPhase.Idle) {
-                LiquidButton(
+                NdButton(
                     onClick = {
                         haptics.click()
                         onFinished()
                     },
-                    backdrop = backdrop,
+                    style = NdButtonStyle.Tonal,
                     height = 44.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
                         .padding(start = 18.dp, top = 12.dp),
                 ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Cancel",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Starlight,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
                         maxLines = 1,
                     )
                 }
             }
-            // The glass button samples the layer behind it, so it must stay
-            // outside that layer to avoid a render loop.
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -619,22 +617,22 @@ fun ShareScreen(
                 if (isDemo) {
                     // Preview: the Send button sucks the sample photo into the light.
                     if (phase == SendPhase.Idle) {
-                        LiquidButton(
+                        NdButton(
                             onClick = {
                                 haptics.select()
                                 startSend(flightPx)
                             },
-                            backdrop = backdrop,
-                            tint = AppSettings.theme.buttonTint,
-                            height = 52.dp,
+                            style = NdButtonStyle.Primary,
+                            height = 56.dp,
                             modifier = Modifier
                                 .widthIn(max = 320.dp)
                                 .fillMaxWidth(),
                         ) {
+                            Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Send",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                                 maxLines = 1,
                             )
                         }
@@ -642,22 +640,23 @@ fun ShareScreen(
                 } else if (inApp) {
                     // Forgot a file? Pick more right here before sending.
                     if (!isDemo && !textMode && phase == SendPhase.Idle) {
-                        LiquidButton(
+                        NdButton(
                             onClick = {
                                 haptics.click()
                                 addFilesPicker.launch(arrayOf("*/*"))
                             },
-                            backdrop = backdrop,
+                            style = NdButtonStyle.Tonal,
                             height = 48.dp,
                             modifier = Modifier
                                 .widthIn(max = 280.dp)
                                 .fillMaxWidth()
                                 .padding(bottom = 14.dp),
                         ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Add other files",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Starlight,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                                 maxLines = 1,
                             )
                         }
@@ -673,7 +672,7 @@ fun ShareScreen(
                             fontWeight = FontWeight.Medium,
                             letterSpacing = 0.2.sp,
                         ),
-                        color = WarmWhite.copy(alpha = 0.78f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(bottom = 26.dp, start = 12.dp, end = 12.dp),
                     )
@@ -683,7 +682,6 @@ fun ShareScreen(
                             burst = { nfcBurst.value },
                             enabled = nfcReader?.isEnabled == true,
                             message = nfcMessage,
-                            backdrop = backdrop,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
@@ -692,7 +690,7 @@ fun ShareScreen(
                         Text(
                             text = "NFC is not available on this phone. Switch to Local.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = HaloGold.copy(alpha = 0.9f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(bottom = 8.dp, start = 12.dp, end = 12.dp),
                         )
@@ -704,12 +702,12 @@ fun ShareScreen(
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 0.2.sp,
                             ),
-                            color = WarmWhite.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
-                    // Local mode: a liquid Choose device button fades in quickly above the tabs.
+                    // Local mode: expressive Choose device action above the mode switch.
                     AnimatedVisibility(
                         visible = mode == SendMode.Local,
                         enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
@@ -718,71 +716,68 @@ fun ShareScreen(
                         exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            LiquidButton(
+                            NdButton(
                                 onClick = {
                                     haptics.click()
                                     showLocalDevices = true
                                 },
-                                backdrop = backdrop,
-                                tint = AppSettings.theme.buttonTint,
-                                height = 52.dp,
+                                style = NdButtonStyle.Primary,
+                                height = 56.dp,
                                 modifier = Modifier
                                     .widthIn(max = 320.dp)
                                     .fillMaxWidth(),
                             ) {
+                                Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Choose device",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
                                     maxLines = 1,
                                 )
                             }
                             Spacer(Modifier.height(10.dp))
                         }
                     }
-                    LiquidBottomTabs(
-                        selectedTabIndex = { mode.ordinal },
-                        onTabSelected = { index ->
-                            val next = SendMode.entries.getOrNull(index)
-                            haptics.select()
-                            if (next != null && next != mode) mode = next
+                    // Official Material 3 Expressive button group with shape-morphing toggles.
+                    ButtonGroup(
+                        overflowIndicator = { state ->
+                            ButtonGroupDefaults.OverflowIndicator(menuState = state)
                         },
-                        backdrop = backdrop,
-                        tabsCount = SendMode.entries.size,
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
-                        SendMode.entries.forEach { entry ->
-                            LiquidBottomTab(
-                                onClick = {
-                                    if (entry != mode) {
-                                        haptics.select()
-                                        mode = entry
-                                    }
-                                },
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    when (entry) {
-                                        SendMode.TapToShare -> NfcLogoGlyph(
-                                            color = Starlight,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        SendMode.Local -> WifiGlyph(
-                                            color = Starlight,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Starlight,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
+                        toggleableItem(
+                            checked = mode == SendMode.TapToShare,
+                            label = SendMode.TapToShare.label,
+                            onCheckedChange = {
+                                haptics.select()
+                                mode = SendMode.TapToShare
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Nfc,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            weight = 1f,
+                        )
+                        toggleableItem(
+                            checked = mode == SendMode.Local,
+                            label = SendMode.Local.label,
+                            onCheckedChange = {
+                                haptics.select()
+                                mode = SendMode.Local
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Wifi,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            weight = 1f,
+                        )
                     }
                 }
             }
@@ -790,7 +785,6 @@ fun ShareScreen(
 
         if (showLocalDevices) {
             LocalDeviceSheet(
-                backdrop = backdrop,
                 pcs = devices.toList(),
                 haptics = haptics,
                 onDismiss = { showLocalDevices = false },
@@ -809,7 +803,6 @@ fun ShareScreen(
 
         if (showPicker) {
             DevicePickerSheet(
-                backdrop = backdrop,
                 devices = devices,
                 destinationId = destination?.id,
                 onSelect = { device ->
@@ -826,7 +819,6 @@ fun ShareScreen(
 
         if (showPair) {
             PairDeviceSheet(
-                backdrop = backdrop,
                 phoneId = store.phoneId,
                 phoneName = store.thisDeviceName,
                 onDismiss = { showPair = false },
@@ -865,7 +857,7 @@ private fun PromptText(
         if (errorMessage != null) {
             Text(
                 text = errorMessage,
-                color = Danger,
+                color = MaterialTheme.colorScheme.error,
                 fontSize = errorSp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
@@ -885,7 +877,7 @@ private fun PromptText(
                 ) { value ->
                     Text(
                         text = value,
-                        color = WarmWhite,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = (baseNameSp * 0.62f).coerceIn(22f, 38f).sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.3).sp,
@@ -902,7 +894,7 @@ private fun PromptText(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = state.first.orEmpty(),
-                        color = WarmWhite.copy(alpha = 0.84f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
                         fontSize = prefixSp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.2.sp,
@@ -912,7 +904,7 @@ private fun PromptText(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = state.second,
-                        color = WarmWhite,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = nameSp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.6).sp,
@@ -927,7 +919,7 @@ private fun PromptText(
         if (!isDemo && textMode && phase == SendPhase.Idle && errorMessage == null) {
             Text(
                 text = "Goes to the PC clipboard",
-                color = HaloBlue.copy(alpha = 0.9f),
+                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.9f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 0.2.sp,
@@ -935,61 +927,13 @@ private fun PromptText(
             )
         }
         AnimatedVisibility(visible = phase == SendPhase.Sending) {
-            SendingDots(modifier = Modifier.padding(top = 10.dp))
-        }
-    }
-}
-
-@Composable
-private fun SendingDots(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "sending-dots")
-    // Read the time inside graphicsLayer: the dots animate without recomposing.
-    val timeState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "sending-dots-time",
-    )
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        repeat(3) { index ->
-            Box(
+            NdLoadingIndicator(
                 modifier = Modifier
-                    .size(6.dp)
-                    .graphicsLayer {
-                        val wave = (sin((timeState.value - index * 0.16f) * 2f * PI.toFloat()) + 1f) / 2f
-                        alpha = 0.25f + 0.75f * wave
-                        scaleX = 0.8f + 0.3f * wave
-                        scaleY = 0.8f + 0.3f * wave
-                    }
-                    .background(HaloGold, CircleShape),
+                    .padding(top = 10.dp)
+                    .size(34.dp),
+                color = MaterialTheme.colorScheme.primary,
             )
         }
-    }
-}
-
-@Composable
-private fun ChangeDeviceButton(
-    onClick: () -> Unit,
-    backdrop: Backdrop,
-    modifier: Modifier = Modifier,
-) {
-    LiquidButton(
-        onClick = onClick,
-        backdrop = backdrop,
-        modifier = modifier,
-    ) {
-        Text(
-            text = "Change destination device",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.2.sp,
-            ),
-            color = WarmWhite.copy(alpha = 0.92f),
-        )
     }
 }
 
@@ -1013,9 +957,8 @@ private fun PhotoStage(
     flightMaster: Float,
     phase: SendPhase,
 ) {
-    val dark = AppSettings.isDark
-    val cardColor = if (dark) Color(0xFF050505) else Color.White
-    val shape = RoundedCornerShape(26.dp)
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val shape = MaterialTheme.shapes.extraLargeIncreased
     val dragFraction = (-dragOffsetY / thresholdPx).coerceIn(0f, 1.3f)
 
     if (textMode) {
@@ -1057,49 +1000,40 @@ private fun PhotoStage(
                 contentAlignment = Alignment.Center,
             ) {
                 val cardWidth = minOf(maxWidth * 0.82f, 340.dp)
-                Column(
+                ElevatedCard(
                     modifier = Modifier
                         .width(cardWidth)
-                        .heightIn(max = maxHeight * 0.8f)
-                        .shadow(
-                            elevation = 28.dp,
-                            shape = shape,
-                            clip = false,
-                            ambientColor = HaloGold.copy(alpha = 0.3f),
-                            spotColor = Color.Black,
-                        )
-                        .clip(shape)
-                        .background(cardColor)
-                        .padding(20.dp),
+                        .heightIn(max = maxHeight * 0.8f),
+                    shape = shape,
+                    colors = CardDefaults.elevatedCardColors(containerColor = cardColor),
                 ) {
-                    Text(
-                        text = "“",
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp),
-                        color = HaloGold,
-                    )
-                    Text(
-                        text = text.orEmpty(),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                        color = WarmWhite,
-                        maxLines = 9,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.padding(22.dp)) {
                         Text(
-                            text = "TEXT",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp,
-                            ),
-                            color = HaloGold,
+                            text = "“",
+                            style = MaterialTheme.typography.displaySmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "${text.orEmpty().length} characters",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.5f),
+                            text = text.orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 9,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NdTag(
+                                text = "TEXT",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${text.orEmpty().length} characters",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -1176,7 +1110,7 @@ private fun PhotoStage(
                             elevation = 28.dp,
                             shape = shape,
                             clip = false,
-                            ambientColor = HaloGold.copy(alpha = 0.3f),
+                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                             spotColor = Color.Black,
                         )
                         .clip(shape)
@@ -1199,7 +1133,7 @@ private fun PhotoStage(
                             ) {
                                 Text(
                                     text = "No preview available",
-                                    color = Starlight.copy(alpha = 0.6f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -1232,8 +1166,8 @@ private fun PhotoStage(
                             Spacer(Modifier.height(16.dp))
                             Text(
                                 text = meta?.name ?: "File",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (dark) Starlight else WarmWhite,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1243,7 +1177,7 @@ private fun PhotoStage(
                                 Text(
                                     text = formatBytes(totalSize),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Starlight.copy(alpha = 0.52f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -1285,7 +1219,7 @@ private fun PhotoStage(
         ),
         label = "fan-sway-time",
     )
-    val fanShape = RoundedCornerShape(22.dp)
+    val fanShape = MaterialTheme.shapes.largeIncreased
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -1394,12 +1328,12 @@ private fun PhotoStage(
                             elevation = 18.dp,
                             shape = fanShape,
                             clip = false,
-                            ambientColor = HaloGold.copy(alpha = 0.24f),
+                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
                             spotColor = Color.Black,
                         )
                         .clip(fanShape)
                         .background(cardColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), fanShape),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), fanShape),
                 ) {
                     when {
                         isDemo -> SamplePhoto(variant = index, modifier = Modifier.fillMaxSize())
@@ -1424,8 +1358,8 @@ private fun PhotoStage(
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = meta?.name ?: "File ${index + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (dark) Starlight else WarmWhite,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -1485,27 +1419,20 @@ private fun PhotoStage(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FileBadge(text: String, size: Dp, fontSize: androidx.compose.ui.unit.TextUnit) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.25f))
-            .background(
-                Brush.linearGradient(
-                    listOf(HaloBlue.copy(alpha = 0.24f), HaloGold.copy(alpha = 0.12f)),
-                ),
-            )
-            .border(1.dp, Starlight.copy(alpha = 0.18f), RoundedCornerShape(size * 0.25f)),
+            .clip(MaterialShapes.Cookie9Sided.toShape())
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = fontSize,
-            ),
-            color = WarmWhite,
+            style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontSize = fontSize),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
 }

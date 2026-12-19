@@ -2,11 +2,19 @@ package dev.neroxx08.neardrop.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,24 +28,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.theme.Starlight
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.util.rememberHaptics
 
 private val PERSONALIZATION_TABS = listOf("Animations", "Appearance")
 
 /**
- * Settings → Personalization sheet with two liquid tabs:
- * Animations (Speed, Stars, Suction force, Preview) and Appearance
- * (Accent color, Liquid glass). Only the active tab is composed.
+ * Settings → Personalization sheet: Animations (Speed, Stars, Suction force,
+ * Preview) and Appearance (Accent color), switched with an official Material 3
+ * Expressive ButtonGroup.
  */
 @Composable
 fun PersonalizationSettingsSheet(
-    backdrop: Backdrop,
     onDismiss: () -> Unit,
     onPreviewAnimation: () -> Unit,
 ) {
@@ -65,42 +69,29 @@ fun PersonalizationSettingsSheet(
         }
     }
 
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
-        SheetTitle(
-            title = "Personalization",
-            subtitle = "Tune the send animation and the look of the app.",
-        )
-        Spacer(Modifier.height(12.dp))
-
-        LiquidBottomTabs(
-            selectedTabIndex = { tab },
-            onTabSelected = { index ->
-                val next = index.coerceIn(0, PERSONALIZATION_TABS.lastIndex)
-                if (next != tab) {
-                    haptics.select()
-                    tab = next
-                }
+    SettingsPanelSheet(
+        title = "Personalization",
+        subtitle = "Tune the send animation and the look of the app.",
+        onDismiss = onDismiss,
+    ) {
+        ButtonGroup(
+            overflowIndicator = { menuState ->
+                ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
             },
-            backdrop = backdrop,
-            tabsCount = PERSONALIZATION_TABS.size,
             modifier = Modifier.fillMaxWidth(),
         ) {
             PERSONALIZATION_TABS.forEachIndexed { index, label ->
-                LiquidBottomTab(
-                    onClick = {
-                        if (index != tab) {
+                toggleableItem(
+                    checked = tab == index,
+                    label = label,
+                    onCheckedChange = {
+                        if (tab != index) {
                             haptics.select()
                             tab = index
                         }
                     },
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Starlight,
-                        maxLines = 1,
-                    )
-                }
+                    weight = 1f,
+                )
             }
         }
 
@@ -108,7 +99,7 @@ fun PersonalizationSettingsSheet(
 
         Crossfade(
             targetState = tab,
-            animationSpec = tween(durationMillis = 200),
+            animationSpec = tween(durationMillis = 220),
             label = "personalization-tabs",
         ) { page ->
             if (page == 0) {
@@ -133,7 +124,6 @@ fun PersonalizationSettingsSheet(
                             },
                             startLabel = "Slow",
                             endLabel = "Fast",
-                            backdrop = backdrop,
                         )
                         SheetDivider()
                         SheetSliderBlock(
@@ -149,7 +139,6 @@ fun PersonalizationSettingsSheet(
                             },
                             startLabel = "Few",
                             endLabel = "Many",
-                            backdrop = backdrop,
                         )
                         SheetDivider()
                         SheetSliderBlock(
@@ -171,7 +160,6 @@ fun PersonalizationSettingsSheet(
                             },
                             startLabel = "Gentle",
                             endLabel = "Strong",
-                            backdrop = backdrop,
                         )
                     }
 
@@ -183,26 +171,35 @@ fun PersonalizationSettingsSheet(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                         ) {
-                            LiquidButton(
+                            NdButton(
                                 onClick = {
                                     haptics.click()
                                     onDismiss()
                                     onPreviewAnimation()
                                 },
-                                backdrop = backdrop,
+                                style = NdButtonStyle.Tonal,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(
-                                    text = "Preview animation",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Starlight,
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = "Preview animation",
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "Opens a sample photo. Tap Send to watch the suction animation with these settings.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.5f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -215,41 +212,29 @@ fun PersonalizationSettingsSheet(
                             onApply = { hue ->
                                 AppSettings.setAccentHue(context, hue)
                             },
-                            backdrop = backdrop,
                             haptics = haptics,
-                            subtitle = "Slide the lens across the spectrum, then tap Apply.",
-                        )
-                        SheetDivider()
-                        SheetToggleRow(
-                            title = "Liquid glass",
-                            subtitle = "Blur, lens and reflections across the app",
-                            selected = AppSettings.liquidGlass,
-                            backdrop = backdrop,
-                            onSelect = { enabled ->
-                                if (enabled) haptics.select() else haptics.tick()
-                                guardPerf { AppSettings.setLiquidGlass(context, enabled) }
-                            },
+                            subtitle = "Slide across the spectrum, then tap Apply.",
                         )
                     }
 
                     Spacer(Modifier.height(10.dp))
                     SheetNote(
-                        "Liquid glass strength is the slider in Performance. Off removes the glass everywhere, like Lite mode but with animations.",
+                        "The accent color drives the Material 3 Expressive color roles across the whole app: buttons, cards, highlights and the navigation bar.",
                     )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        LiquidButton(
+        NdButton(
             onClick = {
                 haptics.click()
                 onDismiss()
             },
-            backdrop = backdrop,
+            style = NdButtonStyle.Primary,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Done", style = MaterialTheme.typography.labelLarge, color = Starlight)
+            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
         }
     }
 

@@ -2,65 +2,35 @@ package dev.neroxx08.neardrop.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.shapes.Capsule
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.ui.glass.GlassCardTint
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidSlider
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
-import dev.neroxx08.neardrop.ui.glass.liquidGlass
-import dev.neroxx08.neardrop.ui.theme.AppTheme
-import dev.neroxx08.neardrop.ui.theme.Danger
-import dev.neroxx08.neardrop.ui.theme.HaloGold
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.TabAccent
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdProgress
+import dev.neroxx08.neardrop.ui.m3.NdWavyLoading
 import dev.neroxx08.neardrop.util.AppUpdater
 import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.LiteMode
@@ -72,17 +42,16 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
-/** Menus opened from the Settings grid tiles. */
+/** Menus opened from the Settings categories. */
 enum class SettingsPanel { Personalization, Performance, Motion, Permissions, About }
 
-/** About sheet: version, updates, NearDrop Lite switch and credits. */
+/** About sheet: version, updates, NearDrop Lite switch and app info. */
 @Composable
 fun AboutSettingsSheet(
-    backdrop: Backdrop,
     onDismiss: () -> Unit,
     onOpenWhatsNew: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
@@ -177,256 +146,291 @@ fun AboutSettingsSheet(
         is UpdateState.Error -> state.message
     }
     val stateColor = when (state) {
-        is UpdateState.Error -> Danger
-        is UpdateState.Available, is UpdateState.Downloading -> HaloGold
-        else -> Starlight.copy(alpha = 0.62f)
+        is UpdateState.Error -> MaterialTheme.colorScheme.error
+        is UpdateState.Available, is UpdateState.Downloading -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val animatedStateColor by animateColorAsState(
         targetValue = stateColor,
         animationSpec = tween(durationMillis = 240),
         label = "update-state-color",
     )
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
+
+    SettingsPanelSheet(
+        title = "About",
+        subtitle = "NearDrop V${BuildConfig.VERSION_NAME} for Android.",
+        onDismiss = onDismiss,
+    ) {
         val dismissSheet = LocalSheetDismiss.current
-        SheetTitle("About", "NearDrop V${BuildConfig.VERSION_NAME} for Android.")
-        Spacer(Modifier.height(12.dp))
         SheetCard {
             SheetCardTitle("Version", "Installed on this phone.")
             Spacer(Modifier.height(4.dp))
             SheetInfoRow("Version", "V${BuildConfig.VERSION_NAME}")
             SheetInfoRow("Build", "${BuildConfig.VERSION_CODE}")
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         SheetCard {
             SheetCardTitle("Updates", "NearDrop checks GitHub for the latest version.")
             Spacer(Modifier.height(2.dp))
-        Crossfade(
-            targetState = stateText,
-            animationSpec = tween(durationMillis = 220),
-            label = "update-state-text",
-        ) { label ->
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = animatedStateColor,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        when (state) {
-            UpdateState.Checking -> Unit
-            is UpdateState.Downloading -> UpdateProgressBar(
-                progress = state.progress,
-                backdrop = backdrop,
-            )
-            is UpdateState.Available -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiquidButton(
-                        onClick = {
-                            haptics.click()
-                            startUpdate(state.info)
-                        },
-                        backdrop = backdrop,
-                        tint = AppSettings.theme.buttonTint,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = "Install update",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1,
+            Crossfade(
+                targetState = stateText,
+                animationSpec = tween(durationMillis = 220),
+                label = "update-state-text",
+            ) { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = animatedStateColor,
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (state) {
+                    UpdateState.Checking -> {
+                        NdWavyLoading(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
                         )
                     }
-                    WhatsNewButton(
-                        backdrop = backdrop,
-                        onClick = {
-                            haptics.click()
-                            onOpenWhatsNew()
-                        },
-                    )
-                }
-            }
-            is UpdateState.Ready -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiquidButton(
-                        onClick = {
-                            haptics.click()
-                            if (AppUpdater.installApk(context, state.file)) {
-                                AppSettings.clearPendingUpdate(context)
-                                updateState = UpdateState.Ready(state.file)
-                            } else {
-                                updateState = UpdateState.Ready(
-                                    state.file,
-                                    "Allow installs from NearDrop, then tap Install again.",
+                    is UpdateState.Downloading -> {
+                        val progress = state.progress
+                        if (progress >= 0f) {
+                            NdProgress(
+                                progress = { progress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                            )
+                        } else {
+                            NdWavyLoading(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                            )
+                        }
+                    }
+                    is UpdateState.Available -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NdButton(
+                                onClick = {
+                                    haptics.click()
+                                    startUpdate(state.info)
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "Install update",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
                                 )
                             }
-                        },
-                        backdrop = backdrop,
-                        tint = AppSettings.theme.buttonTint,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = "Install",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1,
-                        )
+                            WhatsNewButton(onClick = {
+                                haptics.click()
+                                onOpenWhatsNew()
+                            })
+                        }
                     }
-                    WhatsNewButton(
-                        backdrop = backdrop,
-                        onClick = {
-                            haptics.click()
-                            onOpenWhatsNew()
-                        },
-                    )
-                }
-            }
-            else -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiquidButton(
-                        onClick = {
-                            haptics.click()
-                            scope.launch {
-                                updateState = AppUpdater.checkForUpdates(
-                                    BuildConfig.VERSION_NAME,
-                                    force = true,
-                                    includePrerelease = AppSettings.updateBeta,
+                    is UpdateState.Ready -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NdButton(
+                                onClick = {
+                                    haptics.click()
+                                    if (AppUpdater.installApk(context, state.file)) {
+                                        AppSettings.clearPendingUpdate(context)
+                                        updateState = UpdateState.Ready(state.file)
+                                    } else {
+                                        updateState = UpdateState.Ready(
+                                            state.file,
+                                            "Allow installs from NearDrop, then tap Install again.",
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "Install",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
                                 )
                             }
-                        },
-                        backdrop = backdrop,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = "Check for updates",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Starlight,
-                            maxLines = 1,
-                        )
+                            WhatsNewButton(onClick = {
+                                haptics.click()
+                                onOpenWhatsNew()
+                            })
+                        }
                     }
-                    WhatsNewButton(
-                        backdrop = backdrop,
-                        onClick = {
-                            haptics.click()
-                            onOpenWhatsNew()
-                        },
-                    )
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NdButton(
+                                onClick = {
+                                    haptics.click()
+                                    scope.launch {
+                                        updateState = AppUpdater.checkForUpdates(
+                                            BuildConfig.VERSION_NAME,
+                                            force = true,
+                                            includePrerelease = AppSettings.updateBeta,
+                                        )
+                                    }
+                                },
+                                style = NdButtonStyle.Tonal,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "Check for updates",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            }
+                            WhatsNewButton(onClick = {
+                                haptics.click()
+                                onOpenWhatsNew()
+                            })
+                        }
+                    }
                 }
             }
-        }
-        }
-        Spacer(Modifier.height(16.dp))
-        SheetDivider()
-        SheetToggleRow(
-            title = "Receive Beta Version",
-            subtitle = "May be unstable / crash",
-            selected = receiveBeta,
-            onSelect = { enabled ->
-                if (enabled) haptics.select() else haptics.tick()
-                receiveBeta = enabled
-                AppSettings.setUpdateBeta(context, enabled)
-                updateState = UpdateState.Checking
-                scope.launch {
-                    updateState = AppUpdater.checkForUpdates(
-                        BuildConfig.VERSION_NAME,
-                        force = true,
-                        includePrerelease = enabled,
-                    )
-                }
-            },
-            backdrop = backdrop,
-        )
-        SheetDivider()
-        SheetToggleRow(
-            title = "Update Automatically",
-            subtitle = "Downloads new versions in the background and installs them at the next app start",
-            selected = updateAuto,
-            onSelect = { enabled ->
-                if (enabled) haptics.select() else haptics.tick()
-                updateAuto = enabled
-                AppSettings.setUpdateAuto(context, enabled)
-                if (enabled) {
+            Spacer(Modifier.height(16.dp))
+            SheetDivider()
+            SheetToggleRow(
+                title = "Receive Beta Version",
+                subtitle = "May be unstable / crash",
+                selected = receiveBeta,
+                onSelect = { enabled ->
+                    if (enabled) haptics.select() else haptics.tick()
+                    receiveBeta = enabled
+                    AppSettings.setUpdateBeta(context, enabled)
+                    updateState = UpdateState.Checking
                     scope.launch {
-                        val info = (updateState as? UpdateState.Available)?.info
-                            ?: (AppUpdater.checkForUpdates(
-                                BuildConfig.VERSION_NAME,
-                                includePrerelease = AppSettings.updateBeta,
-                            ) as? UpdateState.Available)?.info?.also {
-                                updateState = UpdateState.Available(it)
-                            }
-                        if (info != null) AppUpdater.prepareInstall(context, info)
+                        updateState = AppUpdater.checkForUpdates(
+                            BuildConfig.VERSION_NAME,
+                            force = true,
+                            includePrerelease = enabled,
+                        )
                     }
-                }
-            },
-            backdrop = backdrop,
-        )
-        Spacer(Modifier.height(10.dp))
+                },
+            )
+            SheetDivider()
+            SheetToggleRow(
+                title = "Update Automatically",
+                subtitle = "Downloads new versions in the background and installs them at the next app start",
+                selected = updateAuto,
+                onSelect = { enabled ->
+                    if (enabled) haptics.select() else haptics.tick()
+                    updateAuto = enabled
+                    AppSettings.setUpdateAuto(context, enabled)
+                    if (enabled) {
+                        scope.launch {
+                            val info = (updateState as? UpdateState.Available)?.info
+                                ?: (AppUpdater.checkForUpdates(
+                                    BuildConfig.VERSION_NAME,
+                                    includePrerelease = AppSettings.updateBeta,
+                                ) as? UpdateState.Available)?.info?.also {
+                                    updateState = UpdateState.Available(it)
+                                }
+                            if (info != null) AppUpdater.prepareInstall(context, info)
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         SheetCard {
             SheetCardTitle("NearDrop Lite", "A lighter mode for low-end phones.")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 14.dp),
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 8.dp, bottom = 16.dp),
             ) {
-                LiquidButton(
+                NdButton(
                     onClick = {
                         haptics.select()
                         confirmLite = true
                     },
-                    backdrop = backdrop,
+                    style = NdButtonStyle.Tonal,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "Switch to NearDrop Lite",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Starlight,
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "NearDrop Lite is a mode of this app: every feature, no liquid glass or animations. You can switch back from its Settings.",
+                    text = "NearDrop Lite is a mode of this app: every feature in a lighter Material interface, without the send animations. You can switch back from its Settings.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.55f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        SheetNote("Share files, photos and text in a tap, on Wi-Fi or with NFC.\nLiquid glass components from AndroidLiquidGlass (Kyant0).")
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
+        Spacer(Modifier.height(12.dp))
+        SheetNote("Share files, photos and text in a tap, on Wi-Fi or with NFC.")
+        Spacer(Modifier.height(12.dp))
+        NdButton(
+            onClick = {
+                haptics.click()
+                dismissSheet()
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Done", style = MaterialTheme.typography.labelLarge)
+        }
     }
 
     if (confirmLite) {
         AlertDialog(
             onDismissRequest = { confirmLite = false },
-            containerColor = Color(0xFF111722),
+            shape = MaterialTheme.shapes.extraLargeIncreased,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
-                Text("Switch to NearDrop Lite?", color = Starlight, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Switch to NearDrop Lite?",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
             },
             text = {
                 Text(
-                    "The whole app switches to the flat interface with no liquid glass and no animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Lite Settings.",
-                    color = Starlight.copy(alpha = 0.7f),
+                    text = "The whole app switches to the lighter Material interface without the send animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Lite Settings.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
-                TextButton(
+                NdButton(
                     onClick = {
                         confirmLite = false
                         haptics.select()
                         LiteMode.apply(context, true)
                     },
+                    height = 44.dp,
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
                 ) {
-                    Text("Switch", color = TabAccent)
+                    Text("Switch", style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmLite = false }) {
-                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -434,165 +438,15 @@ fun AboutSettingsSheet(
 }
 
 @Composable
-private fun SheetDoneButton(backdrop: Backdrop, haptics: Haptics, onDismiss: () -> Unit) {
-    Spacer(Modifier.height(18.dp))
-    LiquidButton(
-        onClick = {
-            haptics.click()
-            onDismiss()
-        },
-        backdrop = backdrop,
-        tint = AppSettings.theme.buttonTint,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)
-    }
-}
-
-@Composable
-private fun SheetAnimationSlider(
-    title: String,
-    valueText: String,
-    subtitle: String,
-    value: () -> Float,
-    onValueChange: (Float) -> Unit,
-    startLabel: String,
-    endLabel: String,
-    backdrop: Backdrop,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = Starlight,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = valueText,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = HaloGold,
-        )
-    }
-    Spacer(Modifier.height(2.dp))
-    Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = Starlight.copy(alpha = 0.58f),
-    )
-    Spacer(Modifier.height(10.dp))
-    LiquidSlider(
-        value = value,
-        onValueChange = onValueChange,
-        valueRange = 0f..1f,
-        visibilityThreshold = 0.01f,
-        backdrop = backdrop,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-    )
-    Spacer(Modifier.height(10.dp))
-    val nearStart = value() < 0.5f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = startLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (nearStart) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (nearStart) HaloGold else Starlight.copy(alpha = 0.45f),
-        )
-        Text(
-            text = endLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (!nearStart) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (!nearStart) HaloGold else Starlight.copy(alpha = 0.45f),
-        )
-    }
-}
-
-/** Liquid glass progress bar for the update download. */
-@Composable
-private fun UpdateProgressBar(progress: Float, backdrop: Backdrop) {
-    val shape = Capsule()
-    val trackModifier = if (AppSettings.liquidGlass) {
-        Modifier.liquidGlass(
-            backdrop = backdrop,
-            shape = shape,
-            tint = GlassCardTint,
-            blurRadius = 8.dp,
-            lensHeight = 6.dp,
-            lensAmount = 10.dp,
-        )
-    } else {
-        Modifier.background(
-            if (AppSettings.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
-            shape,
-        )
-    }
-    val animated by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 220),
-        label = "update-progress",
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .then(trackModifier)
-            .clip(shape)
-            .padding(3.dp),
-    ) {
-        if (progress < 0f) {
-            val transition = rememberInfiniteTransition(label = "update-indeterminate")
-            val shift by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1100, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "update-shift",
-            )
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val segment = maxWidth * 0.3f
-                Box(
-                    modifier = Modifier
-                        .offset(x = (maxWidth - segment) * shift)
-                        .width(segment)
-                        .fillMaxHeight()
-                        .clip(shape)
-                        .background(TabAccent),
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(animated)
-                    .clip(shape)
-                    .background(TabAccent),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WhatsNewButton(backdrop: Backdrop, onClick: () -> Unit) {
-    LiquidButton(
+private fun WhatsNewButton(onClick: () -> Unit) {
+    NdButton(
         onClick = onClick,
-        backdrop = backdrop,
+        style = NdButtonStyle.Outlined,
+        height = 54.dp,
     ) {
         Text(
             text = "What's new",
             style = MaterialTheme.typography.labelLarge,
-            color = Starlight,
             maxLines = 1,
         )
     }

@@ -1,19 +1,17 @@
 package dev.neroxx08.neardrop.ui.lite
 
-import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,19 +22,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,12 +59,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -80,11 +85,26 @@ import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.displayName
 import dev.neroxx08.neardrop.ui.fileSize
-import dev.neroxx08.neardrop.ui.glass.formatBytes
-import dev.neroxx08.neardrop.ui.theme.Starlight
-import dev.neroxx08.neardrop.ui.theme.TabAccent
+import dev.neroxx08.neardrop.ui.m3.BrandMark
+import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdCard
+import dev.neroxx08.neardrop.ui.m3.NdHeader
+import dev.neroxx08.neardrop.ui.m3.NdIconBadge
+import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
+import dev.neroxx08.neardrop.ui.m3.NdProgress
+import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
+import dev.neroxx08.neardrop.ui.m3.NdSwitch
+import dev.neroxx08.neardrop.ui.m3.NdTag
+import dev.neroxx08.neardrop.ui.m3.NdTextField
+import dev.neroxx08.neardrop.ui.m3.NdWavyLoading
+import dev.neroxx08.neardrop.ui.m3.RippleDots
+import dev.neroxx08.neardrop.ui.m3.formatBytes
+import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.util.AppUpdater
 import dev.neroxx08.neardrop.util.LiteMode
+import dev.neroxx08.neardrop.util.UpdateInfo
 import dev.neroxx08.neardrop.util.UpdateState
 import dev.neroxx08.neardrop.util.findActivity
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /** Shared files or text sent into Lite from the Android share sheet. */
 data class LiteShare(
@@ -106,8 +127,8 @@ private const val LITE_TAB_SETTINGS = 2
 
 /**
  * NearDrop Lite: every NearDrop feature (send to PC or Android, receive,
- * pairing, NFC tap, background mode, updates, share sheet) on a flat
- * Material UI with no liquid glass and no animations, for low-end phones.
+ * pairing, NFC tap, background mode, updates, share sheet) in a lighter
+ * Material 3 Expressive interface with fewer animations, for low-end phones.
  */
 @Composable
 fun LiteApp(
@@ -300,166 +321,118 @@ fun LiteApp(
         }
     }
 
-    val liteColors = darkColorScheme(
-        primary = TabAccent,
-        onPrimary = Color.White,
-        primaryContainer = TabAccent.copy(alpha = 0.30f),
-        onPrimaryContainer = Starlight,
-        secondary = TabAccent,
-        onSecondary = Color.White,
-        secondaryContainer = TabAccent.copy(alpha = 0.28f),
-        onSecondaryContainer = Starlight,
-        background = Color(0xFF070B12),
-        onBackground = Starlight,
-        surface = Color(0xFF0D1119),
-        onSurface = Starlight,
-        surfaceVariant = Color(0xFF0F1520),
-        onSurfaceVariant = Starlight.copy(alpha = 0.6f),
-        outline = Color(0xFF3A4555),
-    )
-    MaterialTheme(colorScheme = liteColors, typography = MaterialTheme.typography) {
-    Scaffold(
-        containerColor = Color(0xFF070B12),
-        bottomBar = {
-            NavigationBar(containerColor = Color(0xFF0D1119)) {
-                val labels = listOf("Send", "Receive", "Settings")
-                for (index in 0..2) {
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = { LiteTabGlyph(index, if (tab == index) Starlight else Starlight.copy(alpha = 0.55f)) },
-                        label = { Text(labels[index]) },
+    Box(modifier = Modifier.fillMaxSize()) {
+        androidx.compose.material3.Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    val labels = listOf("Send", "Receive", "Settings")
+                    val icons = listOf(Icons.Rounded.Send, Icons.Rounded.Download, Icons.Rounded.Settings)
+                    for (index in 0..2) {
+                        ShortNavigationBarItem(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            icon = { Icon(icons[index], contentDescription = labels[index]) },
+                            label = { Text(labels[index]) },
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                when (tab) {
+                    LITE_TAB_SEND -> LiteSendTab(
+                        context = context,
+                        store = store,
+                        devices = devices,
+                        pickedFiles = pickedFiles,
+                        sharedText = sharedText,
+                        sending = sending,
+                        progressText = progressText,
+                        resultText = resultText,
+                        resultOk = resultOk,
+                        scanning = scanning,
+                        discovered = discovered,
+                        nfcActive = nfcActive,
+                        nfcMessage = nfcMessage,
+                        nfcSupported = nfcReader != null,
+                        onPickFiles = { pickedFiles = it },
+                        onClearFiles = { pickedFiles = emptyList() },
+                        onClearText = { sharedText = null },
+                        onClearResult = { resultText = null },
+                        onScan = { if (!scanning) scanRound += 1 },
+                        onSendFiles = { target -> sendFilesTo(target) },
+                        onSendText = { target -> sendTextTo(target) },
+                        onToggleNfc = {
+                            nfcMessage = null
+                            nfcActive = !nfcActive
+                        },
+                    )
+                    LITE_TAB_RECEIVE -> LiteReceiveTab(
+                        context = context,
+                        received = received,
+                        pending = pendingRequests,
+                        receiving = receiving,
+                    )
+                    else -> LiteSettingsTab(
+                        context = context,
+                        store = store,
+                        devices = devices,
+                        onDevicesChanged = { updated ->
+                            devices.clear()
+                            devices.addAll(updated)
+                            store.saveDevices(updated)
+                        },
                     )
                 }
             }
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .statusBarsPadding(),
-        ) {
-            when (tab) {
-                LITE_TAB_SEND -> LiteSendTab(
-                    context = context,
-                    store = store,
-                    devices = devices,
-                    pickedFiles = pickedFiles,
-                    sharedText = sharedText,
-                    sending = sending,
-                    progressText = progressText,
-                    resultText = resultText,
-                    resultOk = resultOk,
-                    scanning = scanning,
-                    discovered = discovered,
-                    nfcActive = nfcActive,
-                    nfcMessage = nfcMessage,
-                    nfcSupported = nfcReader != null,
-                    onPickFiles = { pickedFiles = it },
-                    onClearFiles = { pickedFiles = emptyList() },
-                    onClearText = { sharedText = null },
-                    onClearResult = { resultText = null },
-                    onScan = {
-                        if (!scanning) scanRound += 1
-                    },
-                    onSendFiles = { target -> sendFilesTo(target) },
-                    onSendText = { target -> sendTextTo(target) },
-                    onToggleNfc = {
-                        nfcMessage = null
-                        nfcActive = !nfcActive
-                    },
-                )
-                LITE_TAB_RECEIVE -> LiteReceiveTab(
-                    context = context,
-                    received = received,
-                    pending = pendingRequests,
-                    receiving = receiving,
-                )
-                else -> LiteSettingsTab(
-                    context = context,
-                    store = store,
-                    devices = devices,
-                    onDevicesChanged = { updated ->
-                        devices.clear()
-                        devices.addAll(updated)
-                        store.saveDevices(updated)
-                    },
-                )
+        }
+
+        // Automatic update download, same rule as NearDrop.
+        LaunchedEffect(Unit) {
+            val path = AppSettings.pendingUpdatePath
+            val version = AppSettings.pendingUpdateVersion
+            val file = path?.let { File(it) }
+            if (file != null && file.exists() && !version.isNullOrBlank() &&
+                AppUpdater.isNewer(version, BuildConfig.VERSION_NAME) && AppSettings.updateAuto
+            ) {
+                delay(1200)
+                if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
+                    AppSettings.clearPendingUpdate(context)
+                }
             }
         }
-    }
-
-    }
-
-    // Automatic update download, same rule as NearDrop.
-    LaunchedEffect(Unit) {
-        val path = AppSettings.pendingUpdatePath
-        val version = AppSettings.pendingUpdateVersion
-        val file = path?.let { File(it) }
-        if (file != null && file.exists() && !version.isNullOrBlank() &&
-            AppUpdater.isNewer(version, BuildConfig.VERSION_NAME) && AppSettings.updateAuto
-        ) {
-            delay(1200)
-            if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
-                AppSettings.clearPendingUpdate(context)
-            }
+        LaunchedEffect(AppSettings.updateBeta, AppSettings.updateAuto) {
+            val result = runCatching {
+                AppUpdater.checkForUpdates(
+                    BuildConfig.VERSION_NAME,
+                    includePrerelease = AppSettings.updateBeta,
+                )
+            }.getOrNull()
+            val info = (result as? UpdateState.Available)?.info ?: return@LaunchedEffect
+            if (AppSettings.updateAuto) runCatching { AppUpdater.prepareInstall(context, info) }
         }
-    }
-    LaunchedEffect(AppSettings.updateBeta, AppSettings.updateAuto) {
-        val result = runCatching {
-            AppUpdater.checkForUpdates(
-                BuildConfig.VERSION_NAME,
-                includePrerelease = AppSettings.updateBeta,
-            )
-        }.getOrNull()
-        val info = (result as? UpdateState.Available)?.info ?: return@LaunchedEffect
-        if (AppSettings.updateAuto) runCatching { AppUpdater.prepareInstall(context, info) }
     }
 }
 
-@Composable
-private fun LiteTabGlyph(index: Int, color: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 1.8.dp.toPx()
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (index) {
-            0 -> {
-                drawLine(color, Offset(w * 0.5f, h * 0.86f), Offset(w * 0.5f, h * 0.2f), sw, StrokeCap.Round)
-                val path = Path().apply {
-                    moveTo(w * 0.22f, h * 0.46f)
-                    lineTo(w * 0.5f, h * 0.18f)
-                    lineTo(w * 0.78f, h * 0.46f)
-                }
-                drawPath(path, color, style = stroke)
-            }
-            1 -> {
-                drawLine(color, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.62f), sw, StrokeCap.Round)
-                val path = Path().apply {
-                    moveTo(w * 0.24f, h * 0.42f)
-                    lineTo(w * 0.5f, h * 0.68f)
-                    lineTo(w * 0.76f, h * 0.42f)
-                }
-                drawPath(path, color, style = stroke)
-                drawLine(color, Offset(w * 0.2f, h * 0.86f), Offset(w * 0.8f, h * 0.86f), sw, StrokeCap.Round)
-            }
-            else -> {
-                val ys = listOf(h * 0.26f, h * 0.5f, h * 0.74f)
-                val knobs = listOf(w * 0.66f, w * 0.34f, w * 0.60f)
-                for (i in 0..2) {
-                    drawLine(color, Offset(w * 0.14f, ys[i]), Offset(w * 0.86f, ys[i]), sw, StrokeCap.Round)
-                    drawCircle(color, radius = w * 0.09f, center = Offset(knobs[i], ys[i]))
-                }
-            }
-        }
+private fun formatSpeed(bytesPerSec: Long): String {
+    if (bytesPerSec <= 0L) return ""
+    val kb = bytesPerSec / 1024.0
+    return when {
+        kb >= 1024 -> String.format(Locale.US, "%.1f MB/s", kb / 1024.0)
+        kb >= 1 -> String.format(Locale.US, "%.0f KB/s", kb)
+        else -> "$bytesPerSec B/s"
     }
 }
 
 @Composable
 private fun LiteSendTab(
-    context: Context,
+    context: android.content.Context,
     store: DeviceStore,
     devices: List<Device>,
     pickedFiles: List<Uri>,
@@ -511,135 +484,237 @@ private fun LiteSendTab(
                 token = null,
             )
         }
+    val total = fileInfos.sumOf { it.second.coerceAtLeast(0L) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Text("Send", style = MaterialTheme.typography.headlineMedium, color = Starlight)
-        Text(
-            "Choose files, then pick a device.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.6f),
-        )
-        Spacer(Modifier.height(16.dp))
+        NdHeader(title = "Send", subtitle = "Pick files, then choose a device.")
+        Spacer(Modifier.height(18.dp))
 
-        Button(
+        NdButton(
             onClick = { picker.launch(arrayOf("*/*")) },
             enabled = !sending,
-            colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rememberEnter(),
         ) {
-            Text("Pick Files")
+            Icon(Icons.Rounded.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Pick Files", style = MaterialTheme.typography.labelLargeEmphasized)
         }
 
         if (pickedFiles.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
+            Spacer(Modifier.height(14.dp))
+            NdCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.rememberEnter(delayMillis = 40),
             ) {
-                val total = fileInfos.sumOf { it.second.coerceAtLeast(0L) }
-                Text(
-                    "${pickedFiles.size} ${if (pickedFiles.size == 1) "file" else "files"}" +
-                        if (total > 0) " · ${formatBytes(total)}" else "",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Starlight,
-                )
-                Spacer(Modifier.height(6.dp))
-                fileInfos.take(6).forEach { (name, size) ->
-                    Text(
-                        text = if (size > 0) "$name · ${formatBytes(size)}" else name,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NdSectionLabel(
+                        text = "${pickedFiles.size} ${if (pickedFiles.size == 1) "file" else "files"}" +
+                            if (total > 0) " · ${formatBytes(total)}" else "",
+                        modifier = Modifier.weight(1f),
                     )
+                    NdTag(text = "Ready", containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Spacer(Modifier.height(8.dp))
+                fileInfos.take(6).forEach { (name, size) ->
+                    Row(
+                        modifier = Modifier.padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Upload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (size > 0) "$name · ${formatBytes(size)}" else name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (pickedFiles.size > 6) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         "+ ${pickedFiles.size - 6} more",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.5f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onClearFiles, enabled = !sending) {
-                    Text("Clear files", color = TabAccent)
+                Spacer(Modifier.height(8.dp))
+                NdButton(
+                    onClick = onClearFiles,
+                    enabled = !sending,
+                    style = NdButtonStyle.Text,
+                    height = 44.dp,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Clear files")
                 }
             }
         }
 
         if (!sharedText.isNullOrBlank()) {
             Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
+            NdCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.rememberEnter(delayMillis = 50),
             ) {
-                Text("Shared text", style = MaterialTheme.typography.titleSmall, color = Starlight)
-                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Shared text",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NdTag(text = "TEXT", containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     sharedText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TextButton(onClick = onClearText, enabled = !sending) {
-                    Text("Clear text", color = TabAccent)
+                Spacer(Modifier.height(6.dp))
+                NdButton(
+                    onClick = onClearText,
+                    enabled = !sending,
+                    style = NdButtonStyle.Text,
+                    height = 44.dp,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Clear text")
                 }
             }
         }
 
         if (resultText != null) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                resultText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (resultOk) Color(0xFF7CE0A3) else Color(0xFFFF8A8A),
-            )
+            NdCard(
+                containerColor = if (resultOk) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer,
+                contentColor = if (resultOk) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (resultOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        resultText,
+                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
         if (progressText != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Sending… $progressText",
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.8f),
-            )
+            Spacer(Modifier.height(12.dp))
+            NdCard(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NdLoadingIndicator(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Sending…",
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                        if (progressText.isNotBlank()) {
+                            Text(
+                                progressText,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                NdWavyLoading(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.2f),
+                )
+            }
         }
 
         if (pickedFiles.isNotEmpty() || !sharedText.isNullOrBlank()) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "SEND TO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Starlight.copy(alpha = 0.55f),
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onScan, enabled = !scanning && !sending) {
-                    Text(if (scanning) "Scanning…" else "Scan Wi-Fi", color = TabAccent)
+                NdSectionLabel(text = "Send to", modifier = Modifier.weight(1f))
+                NdButton(
+                    onClick = onScan,
+                    enabled = !scanning && !sending,
+                    style = NdButtonStyle.Tonal,
+                    height = 40.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                ) {
+                    Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (scanning) "Scanning…" else "Scan Wi-Fi", style = MaterialTheme.typography.labelMediumEmphasized)
                 }
             }
+            if (scanning) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NdLoadingIndicator(modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Looking for devices on this Wi-Fi…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
 
             val hasTargets = devices.isNotEmpty() || androidPhones.isNotEmpty() || nearbyPcs.isNotEmpty()
             if (!hasTargets) {
-                Text(
-                    "No device found yet. Pair your PC in Settings, open NearDrop on the PC, or open Receive on the other phone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.6f),
-                )
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "No device found yet. Pair your PC in Settings, open NearDrop on the PC, or open Receive on the other phone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             nearbyPcs.forEach { device ->
                 LiteTargetRow(
                     title = device.name,
-                    subtitle = "PC · ${device.host}:${device.port} · Allow on PC",
+                    subtitle = "PC · ${device.host}:${device.port}",
+                    badge = "Allow on PC",
+                    iconKind = 0,
                     label = "Send files",
                     enabled = !sending && pickedFiles.isNotEmpty(),
                     onClick = {
@@ -654,17 +729,15 @@ private fun LiteSendTab(
                 LiteTargetRow(
                     title = device.name,
                     subtitle = "Paired PC · ${device.host}:${device.port}",
+                    badge = "Paired",
+                    iconKind = 0,
                     label = if (filesReady) "Send files" else "Send text to PC clipboard",
                     enabled = !sending && (filesReady || textReady),
                     onClick = {
                         onClearResult()
                         if (filesReady) onSendFiles(device) else onSendText(device)
                     },
-                    secondaryLabel = if (filesReady && textReady && !sending) {
-                        "Send text to PC clipboard"
-                    } else {
-                        null
-                    },
+                    secondaryLabel = if (filesReady && textReady && !sending) "Send text to PC clipboard" else null,
                     onSecondary = if (filesReady && textReady && !sending) {
                         { onClearResult(); onSendText(device) }
                     } else {
@@ -676,6 +749,8 @@ private fun LiteSendTab(
                 LiteTargetRow(
                     title = device.name,
                     subtitle = "Nearby Android phone",
+                    badge = "Android",
+                    iconKind = 1,
                     label = if (pickedFiles.isNotEmpty()) "Send files" else "Pick files first",
                     enabled = !sending && pickedFiles.isNotEmpty(),
                     onClick = {
@@ -686,31 +761,37 @@ private fun LiteSendTab(
             }
 
             if (pickedFiles.isNotEmpty() && nfcSupported) {
-                Spacer(Modifier.height(14.dp))
-                OutlinedButton(
+                Spacer(Modifier.height(10.dp))
+                NdButton(
                     onClick = onToggleNfc,
                     enabled = !sending,
+                    style = if (nfcActive) NdButtonStyle.Tonal else NdButtonStyle.Outlined,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        if (nfcActive) "Cancel NFC tap" else "Send by NFC tap (two phones)",
-                        color = Starlight,
-                    )
+                    Icon(Icons.Rounded.Nfc, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (nfcActive) "Cancel NFC tap" else "Send by NFC tap (two phones)", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
                 if (nfcActive) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Touch the back of this phone to the other phone. NearDrop Lite must be open on the other phone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.7f),
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    NdCard(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Touch the back of this phone to the other phone. NearDrop Lite must be open on the other phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 if (nfcMessage != null) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         nfcMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
@@ -723,33 +804,76 @@ private fun LiteSendTab(
 private fun LiteTargetRow(
     title: String,
     subtitle: String,
+    badge: String,
+    iconKind: Int,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
 ) {
-    Column(
+    NdCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentPadding = PaddingValues(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp)
-            .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(bottom = 10.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = Starlight, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Starlight.copy(alpha = 0.55f))
-        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NdIconBadge(
+                size = 40.dp,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                DeviceKindGlyph(kind = iconKind, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    NdTag(
+                        text = badge,
+                        containerColor = if (badge == "Paired") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = if (badge == "Paired") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            NdButton(
                 onClick = onClick,
                 enabled = enabled,
-                colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                style = NdButtonStyle.Primary,
+                height = 44.dp,
+                contentPadding = PaddingValues(horizontal = 18.dp),
             ) {
-                Text(label)
+                Text(label, style = MaterialTheme.typography.labelMediumEmphasized)
             }
             if (secondaryLabel != null && onSecondary != null) {
-                OutlinedButton(onClick = onSecondary, enabled = enabled) {
-                    Text(secondaryLabel, color = Starlight)
+                NdButton(
+                    onClick = onSecondary,
+                    enabled = enabled,
+                    style = NdButtonStyle.Outlined,
+                    height = 44.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Text(secondaryLabel, style = MaterialTheme.typography.labelMediumEmphasized)
                 }
             }
         }
@@ -758,7 +882,7 @@ private fun LiteTargetRow(
 
 @Composable
 private fun LiteReceiveTab(
-    context: Context,
+    context: android.content.Context,
     received: List<ReceivedItem>,
     pending: List<IncomingRequest>,
     receiving: TransferProgress,
@@ -767,103 +891,128 @@ private fun LiteReceiveTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Text("Receive", style = MaterialTheme.typography.headlineMedium, color = Starlight)
-        Text(
-            if (!AndroidReceiver.listening) {
+        NdHeader(
+            title = "Receive",
+            subtitle = if (!AndroidReceiver.listening) {
                 "Starting the receiver…"
             } else if (BackgroundMode.isEnabled(context)) {
                 "Discoverable at all times with Background mode."
             } else {
                 "Discoverable while this tab is open. Keep both devices on the same Wi-Fi."
             },
-            style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.6f),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
 
         pending.forEach { request ->
-            Column(
+            NdCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                contentPadding = PaddingValues(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .background(Color(0xFF141B28), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
+                    .padding(bottom = 12.dp)
+                    .rememberEnter(),
             ) {
-                Text(
-                    "Transfer request",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Starlight,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "${request.fromName} wants to send " +
-                        if (request.files == 1) "1 file" else "${request.files} files",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.72f),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NdIconBadge(
+                        size = 40.dp,
+                        containerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
+                        Text("?", style = MaterialTheme.typography.titleLargeEmphasized)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Transfer request",
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                        )
+                        Text(
+                            "${request.fromName} wants to send " +
+                                if (request.files == 1) "1 file" else "${request.files} files",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
                 if (request.firstFile.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         request.firstFile + if (request.bytes > 0) " · ${formatBytes(request.bytes)}" else "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.5f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NdButton(
                         onClick = { AndroidReceiver.resolveRequest(request.id, false) },
+                        style = NdButtonStyle.Outlined,
+                        height = 46.dp,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Deny", color = Starlight)
+                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Deny", style = MaterialTheme.typography.labelMediumEmphasized)
                     }
-                    Button(
+                    NdButton(
                         onClick = { AndroidReceiver.resolveRequest(request.id, true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                        style = NdButtonStyle.Primary,
+                        height = 46.dp,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Allow")
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Allow", style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                 }
             }
         }
 
         if (receiving.active) {
-            Column(
+            val percent = receiving.percent.toInt().coerceIn(0, 100)
+            NdCard(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                contentPadding = PaddingValues(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
+                    .padding(bottom = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Receiving… ${receiving.percent.toInt().coerceIn(0, 100)}%",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Starlight,
+                        "Receiving… $percent%",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         modifier = Modifier.weight(1f),
                     )
-                    if (receiving.speed > 0) {
-                        Text(
-                            String.format(java.util.Locale.US, "%.1f MB/s", receiving.speed / 1_048_576.0),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TabAccent,
+                    val speed = formatSpeed(receiving.speed)
+                    if (speed.isNotEmpty()) {
+                        NdTag(
+                            text = speed,
+                            containerColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f),
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     receiving.file.ifBlank { "Incoming file" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(10.dp))
+                NdProgress(
+                    progress = { (receiving.percent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.2f),
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(
                     if (receiving.size > 0) {
                         "${formatBytes(receiving.received)} / ${formatBytes(receiving.size)}" +
@@ -873,74 +1022,108 @@ private fun LiteReceiveTab(
                             if (receiving.from.isNotBlank()) " · from ${receiving.from}" else ""
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.5f),
                 )
             }
         }
 
         if (received.isEmpty()) {
-            Text(
-                "Waiting to receive",
-                style = MaterialTheme.typography.titleMedium,
-                color = Starlight,
-                modifier = Modifier.padding(top = 48.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Files and photos sent from your PC or another Android phone appear here. On Android, tap phones with NFC or pick this phone in Send.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Starlight.copy(alpha = 0.6f),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 30.dp)
+                    .rememberEnter(delayMillis = 60),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BrandMark(modifier = Modifier, size = 76.dp)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Waiting to receive",
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Files and photos sent from your PC or another Android phone appear here. On Android, tap phones with NFC or pick this phone in Send.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
+            NdSectionLabel(text = "Received")
+            Spacer(Modifier.height(8.dp))
             received.forEach { item ->
-                Column(
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentPadding = PaddingValues(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
+                        .padding(bottom = 10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         item.preview?.let { bmp ->
                             Image(
                                 bitmap = bmp,
-                                contentDescription = null,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(54.dp)
-                                    .background(Color(0xFF1A2230), RoundedCornerShape(10.dp)),
+                                    .size(56.dp)
+                                    .clip(MaterialTheme.shapes.medium),
                             )
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 item.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Starlight,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 "${formatBytes(item.size)} · from ${item.from}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.55f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                if (item.savedToGallery) "Saved to Gallery" else "Saved to Downloads/NearDrop",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.45f),
-                            )
+                            if (item.savedToGallery) {
+                                Text(
+                                    "Saved to Gallery",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { openReceived(context, item) }) {
-                            Text("Open", color = TabAccent)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        NdButton(
+                            onClick = { openReceived(context, item) },
+                            style = NdButtonStyle.Text,
+                            height = 42.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open")
                         }
-                        TextButton(onClick = { AndroidReceiver.dismiss(item.id) }) {
-                            Text("Dismiss", color = Starlight.copy(alpha = 0.75f))
+                        NdButton(
+                            onClick = { AndroidReceiver.dismiss(item.id) },
+                            style = NdButtonStyle.Text,
+                            height = 42.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Text("Dismiss")
                         }
-                        TextButton(onClick = { AndroidReceiver.deleteFromDevice(context, item.id) }) {
-                            Text("Delete", color = Color(0xFFFF8A8A))
+                        NdButton(
+                            onClick = { AndroidReceiver.deleteFromDevice(context, item.id) },
+                            style = NdButtonStyle.Text,
+                            height = 42.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete")
                         }
                     }
                 }
@@ -949,7 +1132,7 @@ private fun LiteReceiveTab(
     }
 }
 
-private fun openReceived(context: Context, item: ReceivedItem) {
+private fun openReceived(context: android.content.Context, item: ReceivedItem) {
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(item.uri, item.mime.takeIf { it.isNotBlank() } ?: "*/*")
@@ -961,7 +1144,7 @@ private fun openReceived(context: Context, item: ReceivedItem) {
 
 @Composable
 private fun LiteSettingsTab(
-    context: Context,
+    context: android.content.Context,
     store: DeviceStore,
     devices: List<Device>,
     onDevicesChanged: (List<Device>) -> Unit,
@@ -1019,7 +1202,7 @@ private fun LiteSettingsTab(
     }
     val updateScope = rememberCoroutineScope()
 
-    fun installUpdate(info: dev.neroxx08.neardrop.util.UpdateInfo) {
+    fun installUpdate(info: UpdateInfo) {
         val url = info.apkUrl
         if (url == null) {
             updateState = UpdateState.Error("No APK found in the latest release.")
@@ -1051,35 +1234,47 @@ private fun LiteSettingsTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, color = Starlight)
-        Spacer(Modifier.height(14.dp))
+        NdHeader(title = "Settings", subtitle = "NearDrop Lite · V${BuildConfig.VERSION_NAME}")
+        Spacer(Modifier.height(18.dp))
 
         LiteSection("This phone") {
-            OutlinedTextField(
+            NdTextField(
                 value = name,
                 onValueChange = { name = it.take(32) },
-                label = { Text("Phone name") },
-                singleLine = true,
+                label = "Phone name",
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                NdButton(
                     onClick = {
                         store.thisDeviceName = name
                         name = store.thisDeviceName
                         nameStatus = "Saved"
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                    style = NdButtonStyle.Primary,
+                    height = 46.dp,
                 ) {
-                    Text("Save name")
+                    Text("Save name", style = MaterialTheme.typography.labelMediumEmphasized)
                 }
                 if (nameStatus != null) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(nameStatus.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFF7CE0A3))
+                    Spacer(Modifier.width(12.dp))
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        nameStatus.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
                 }
             }
         }
@@ -1088,34 +1283,51 @@ private fun LiteSettingsTab(
             if (devices.isEmpty()) {
                 Text(
                     "No PC paired yet. Pair NearDrop for Linux under the same Wi-Fi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
             }
             devices.forEach { device ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    NdIconBadge(
+                        size = 38.dp,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(device.name, style = MaterialTheme.typography.titleSmall, color = Starlight)
+                        Text(
+                            device.name,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                         Text(
                             "${device.host}:${device.port}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.55f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { onDevicesChanged(devices.filterNot { it.id == device.id }) }) {
-                        Text("Remove", color = Color(0xFFFF8A8A))
+                    NdButton(
+                        onClick = { onDevicesChanged(devices.filterNot { it.id == device.id }) },
+                        style = NdButtonStyle.Text,
+                        height = 40.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
             Spacer(Modifier.height(6.dp))
             if (!showPair) {
-                OutlinedButton(
+                NdButton(
                     onClick = {
                         showPair = true
                         pairError = null
@@ -1123,59 +1335,97 @@ private fun LiteSettingsTab(
                         code = ""
                         pairScanRound += 1
                     },
+                    style = NdButtonStyle.Outlined,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Pair a PC", color = Starlight)
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Pair a PC", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
             } else {
-                Text("Pair a PC", style = MaterialTheme.typography.titleSmall, color = Starlight)
+                Text(
+                    "Pair a PC",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Tap Pair on the PC app to see its 6-digit code. Start from the PC list below or type its address.",
+                    "Start pairing on the PC widget so it shows its 6-digit code. Pick the PC below or type its address.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Starlight.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (pairScanning) "Scanning…" else "Nearby PCs",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.6f),
+                    Row(
                         modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { if (!pairScanning) pairScanRound += 1 }) {
-                        Text("Scan again", color = TabAccent)
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (pairScanning) {
+                            NdLoadingIndicator(modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            if (pairScanning) "Scanning…" else "Nearby PCs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    NdButton(
+                        onClick = { if (!pairScanning) pairScanRound += 1 },
+                        enabled = !pairScanning,
+                        style = NdButtonStyle.Text,
+                        height = 40.dp,
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Scan again")
                     }
                 }
                 pcs.forEach { pc ->
                     val selected = target?.host == pc.host && target?.port == pc.port
-                    OutlinedButton(
+                    NdCard(
                         onClick = {
                             target = pc
                             pairError = null
                         },
+                        containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        shape = MaterialTheme.shapes.largeIncreased,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 3.dp),
                     ) {
-                        Text(
-                            (if (selected) "✓ " else "") + "${pc.name} · ${pc.host}:${pc.port}",
-                            color = if (selected) TabAccent else Starlight,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DeviceKindGlyph(
+                                kind = 0,
+                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "${pc.name} · ${pc.host}:${pc.port}",
+                                style = MaterialTheme.typography.bodyMediumEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
+                Spacer(Modifier.height(8.dp))
+                NdTextField(
                     value = manualAddress,
                     onValueChange = { manualAddress = it.trim() },
-                    label = { Text("PC address (192.168.1.20 or host:port)") },
-                    singleLine = true,
+                    label = "PC address",
+                    placeholder = "192.168.1.20 or host:port",
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
+                Spacer(Modifier.height(8.dp))
+                NdButton(
                     onClick = {
                         val raw = manualAddress.trim()
                         val host = raw.substringBefore(':').trim()
@@ -1194,73 +1444,94 @@ private fun LiteSettingsTab(
                         }
                     },
                     enabled = manualAddress.isNotBlank(),
+                    style = NdButtonStyle.Outlined,
+                    height = 46.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Use this address", color = Starlight)
+                    Text("Use this address", style = MaterialTheme.typography.labelMediumEmphasized)
                 }
                 val currentTarget = target
                 if (currentTarget != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Pairing with ${currentTarget.name} (${currentTarget.host}:${currentTarget.port})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) },
-                        label = { Text("6-digit code from the PC") },
-                        singleLine = true,
+                    Spacer(Modifier.height(12.dp))
+                    NdCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentPadding = PaddingValues(14.dp),
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Button(
-                        onClick = {
-                            if (pairing) return@Button
-                            if (code.length != 6) {
-                                pairError = "Type the 6-digit code shown on the PC."
-                                return@Button
-                            }
-                            pairing = true
-                            pairError = null
-                            scope.launch {
-                                try {
-                                    val device = withContext(Dispatchers.IO) {
-                                        NearDropClient.pair(
-                                            host = currentTarget.host,
-                                            port = currentTarget.port,
-                                            code = code,
-                                            deviceName = store.thisDeviceName,
-                                            deviceId = store.phoneId,
-                                        )
-                                    }
-                                    val updated = devices.filterNot { it.id == device.id } + device
-                                    onDevicesChanged(updated)
-                                    showPair = false
-                                    target = null
-                                    code = ""
-                                    manualAddress = ""
-                                } catch (t: Throwable) {
-                                    pairError = t.message?.takeIf { it.isNotBlank() } ?: "Pairing failed."
-                                } finally {
-                                    pairing = false
-                                }
-                            }
-                        },
-                        enabled = !pairing && code.length == 6,
-                        colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
                     ) {
-                        Text(if (pairing) "Pairing…" else "Pair")
+                        Text(
+                            "Pairing with ${currentTarget.name} (${currentTarget.host}:${currentTarget.port})",
+                            style = MaterialTheme.typography.bodyMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        NdTextField(
+                            value = code,
+                            onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) },
+                            label = "6-digit code from the PC",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        NdButton(
+                            onClick = {
+                                if (pairing) return@NdButton
+                                if (code.length != 6) {
+                                    pairError = "Type the 6-digit code shown on the PC."
+                                    return@NdButton
+                                }
+                                pairing = true
+                                pairError = null
+                                scope.launch {
+                                    try {
+                                        val device = withContext(Dispatchers.IO) {
+                                            NearDropClient.pair(
+                                                host = currentTarget.host,
+                                                port = currentTarget.port,
+                                                code = code,
+                                                deviceName = store.thisDeviceName,
+                                                deviceId = store.phoneId,
+                                            )
+                                        }
+                                        val updated = devices.filterNot { it.id == device.id } + device
+                                        onDevicesChanged(updated)
+                                        showPair = false
+                                        target = null
+                                        code = ""
+                                        manualAddress = ""
+                                    } catch (t: Throwable) {
+                                        pairError = t.message?.takeIf { it.isNotBlank() } ?: "Pairing failed."
+                                    } finally {
+                                        pairing = false
+                                    }
+                                }
+                            },
+                            enabled = !pairing && code.length == 6,
+                            style = NdButtonStyle.Primary,
+                            height = 46.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (pairing) {
+                                NdLoadingIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(if (pairing) "Pairing…" else "Pair", style = MaterialTheme.typography.labelMediumEmphasized)
+                        }
                     }
                 }
                 if (pairError != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(pairError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A8A))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        pairError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = { showPair = false; pairError = null }) {
-                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
+                Spacer(Modifier.height(6.dp))
+                NdButton(
+                    onClick = { showPair = false; pairError = null },
+                    style = NdButtonStyle.Text,
+                    height = 42.dp,
+                ) {
+                    Text("Cancel")
                 }
             }
         }
@@ -1268,14 +1539,19 @@ private fun LiteSettingsTab(
         LiteSection("Background receive") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Background mode", style = MaterialTheme.typography.titleSmall, color = Starlight)
+                    Text(
+                        "Background mode",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         "Keep ready to receive files from nearby phones while NearDrop Lite is away.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
                     checked = backgroundOn,
                     onCheckedChange = { enabled ->
                         if (enabled) {
@@ -1290,8 +1566,8 @@ private fun LiteSettingsTab(
                     },
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(10.dp))
+            NdButton(
                 onClick = {
                     runCatching {
                         context.startActivity(
@@ -1306,30 +1582,39 @@ private fun LiteSettingsTab(
                         }
                     }
                 },
+                style = NdButtonStyle.Outlined,
+                height = 46.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Battery optimization settings", color = Starlight)
+                Text("Battery optimization settings", style = MaterialTheme.typography.labelMediumEmphasized)
             }
-            Spacer(Modifier.height(4.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(8.dp))
+            NdButton(
                 onClick = { AppUpdater.openInstallPermissionSettings(context) },
+                style = NdButtonStyle.Outlined,
+                height = 46.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Allow installing updates", color = Starlight)
+                Text("Allow installing updates", style = MaterialTheme.typography.labelMediumEmphasized)
             }
         }
 
         LiteSection("Updates") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Receive Beta Version", style = MaterialTheme.typography.titleSmall, color = Starlight)
+                    Text(
+                        "Receive Beta Version",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         "Also get beta releases, which may be unstable or crash.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
                     checked = receiveBeta,
                     onCheckedChange = { enabled ->
                         receiveBeta = enabled
@@ -1346,16 +1631,22 @@ private fun LiteSettingsTab(
                     },
                 )
             }
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Update Automatically", style = MaterialTheme.typography.titleSmall, color = Starlight)
+                    Text(
+                        "Update Automatically",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         "Download new releases in the background and install them next time you open NearDrop Lite.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
                     checked = updateAuto,
                     onCheckedChange = { enabled ->
                         updateAuto = enabled
@@ -1367,21 +1658,38 @@ private fun LiteSettingsTab(
                     },
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "NearDrop Lite V${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.6f),
-            )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(12.dp))
+            NdTag(text = "NearDrop Lite V${BuildConfig.VERSION_NAME}")
+            Spacer(Modifier.height(10.dp))
             when (val state = updateState) {
                 UpdateState.Idle, UpdateState.Checking -> {
-                    Text("Checking for updates…", style = MaterialTheme.typography.bodySmall, color = Starlight.copy(alpha = 0.7f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NdLoadingIndicator(modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Checking for updates…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 is UpdateState.UpToDate -> {
-                    Text("You have the latest version.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF7CE0A3))
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "You have the latest version.",
+                            style = MaterialTheme.typography.bodyMediumEmphasized,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    NdButton(
                         onClick = {
                             updateScope.launch {
                                 updateState = UpdateState.Checking
@@ -1394,53 +1702,68 @@ private fun LiteSettingsTab(
                                 }.getOrElse { UpdateState.Error(it.message ?: "Could not reach GitHub.") }
                             }
                         },
+                        style = NdButtonStyle.Outlined,
+                        height = 46.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Check again", color = Starlight)
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Check again", style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                 }
                 is UpdateState.Available -> {
                     val size = state.info.downloadLabel?.let { " (Download: $it)" } ?: ""
                     Text(
                         "Update available: V${state.info.version}$size. You have V${BuildConfig.VERSION_NAME}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Starlight,
+                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (state.info.notes.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             state.info.notes.take(1200),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Starlight.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 12,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
+                    Spacer(Modifier.height(10.dp))
+                    NdButton(
                         onClick = { installUpdate(state.info) },
-                        colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                        style = NdButtonStyle.Primary,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Download & Install")
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download & Install", style = MaterialTheme.typography.labelLargeEmphasized)
                     }
                 }
                 is UpdateState.Downloading -> {
                     Text(
                         if (state.progress >= 0f) "Downloading… ${(state.progress * 100).toInt()}%"
                         else "Downloading…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(Modifier.height(8.dp))
+                    if (state.progress >= 0f) {
+                        NdProgress(
+                            progress = { state.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        NdWavyLoading(modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 is UpdateState.Ready -> {
                     Text(
                         updateNote ?: "Downloaded. Open the installer if it did not open.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Button(
+                    Spacer(Modifier.height(8.dp))
+                    NdButton(
                         onClick = {
                             if (AppUpdater.installApk(context, state.file)) {
                                 updateNote = null
@@ -1448,23 +1771,38 @@ private fun LiteSettingsTab(
                                 updateNote = "Allow installs from NearDrop Lite, then tap Install again."
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                        style = NdButtonStyle.Primary,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Install")
+                        Text("Install", style = MaterialTheme.typography.labelLargeEmphasized)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
+                    Spacer(Modifier.height(8.dp))
+                    NdButton(
                         onClick = { AppUpdater.openInstallPermissionSettings(context) },
+                        style = NdButtonStyle.Outlined,
+                        height = 46.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Allow installing updates", color = Starlight)
+                        Text("Allow installing updates", style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                 }
                 is UpdateState.Error -> {
-                    Text(state.message, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A8A))
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    NdButton(
                         onClick = {
                             updateScope.launch {
                                 updateState = UpdateState.Checking
@@ -1477,9 +1815,11 @@ private fun LiteSettingsTab(
                                 }.getOrElse { UpdateState.Error(it.message ?: "Could not reach GitHub.") }
                             }
                         },
+                        style = NdButtonStyle.Outlined,
+                        height = 46.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Try again", color = Starlight)
+                        Text("Try again", style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                 }
             }
@@ -1488,27 +1828,28 @@ private fun LiteSettingsTab(
         LiteSection("About") {
             Text(
                 "NearDrop Lite mode · V${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.titleSmall,
-                color = Starlight,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Every NearDrop feature without liquid glass or animations. Same app, same local Wi-Fi transfers, no account, no cloud, no cable.",
+                "Every NearDrop feature in a lighter Material 3 Expressive interface without the extra animations. Same app, same local Wi-Fi transfers, no account, no cloud, no cable.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(12.dp))
+            NdButton(
                 onClick = { confirmSwitch = true },
+                style = NdButtonStyle.Outlined,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Switch to NearDrop", color = Starlight)
+                Text("Switch to NearDrop", style = MaterialTheme.typography.labelLargeEmphasized)
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                "NearDrop switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone.",
+                "NearDrop switches to the full Material 3 Expressive interface with animations. Your phone name, paired PCs and settings stay on this phone.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -1517,27 +1858,45 @@ private fun LiteSettingsTab(
     if (confirmSwitch) {
         AlertDialog(
             onDismissRequest = { confirmSwitch = false },
-            containerColor = Color(0xFF111722),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            icon = {
+                NdIconBadge(
+                    size = 44.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            },
             title = {
-                Text("Switch to NearDrop?", color = Starlight, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Switch to NearDrop?",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             },
             text = {
                 Text(
-                    "The whole app switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → About.",
-                    color = Starlight.copy(alpha = 0.7f),
+                    "The whole app switches to the full Material 3 Expressive interface with animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → About.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmSwitch = false
-                    LiteMode.apply(context, false)
-                }) {
-                    Text("Switch", color = TabAccent)
+                NdButton(
+                    onClick = {
+                        confirmSwitch = false
+                        LiteMode.apply(context, false)
+                    },
+                    style = NdButtonStyle.Primary,
+                    height = 44.dp,
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                ) {
+                    Text("Switch", style = MaterialTheme.typography.labelMediumEmphasized)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmSwitch = false }) {
-                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
+                    Text("Cancel")
                 }
             },
         )
@@ -1545,20 +1904,18 @@ private fun LiteSettingsTab(
 }
 
 @Composable
-private fun LiteSection(title: String, content: @Composable () -> Unit) {
-    Text(
-        title.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = TabAccent.copy(alpha = 0.9f),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+private fun LiteSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    NdSectionLabel(
+        text = title,
+        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
     )
-    Column(
+    NdCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(16.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF0D131D), RoundedCornerShape(16.dp))
-            .padding(12.dp),
-    ) {
-        content()
-    }
+            .padding(bottom = 14.dp),
+        content = content,
+    )
 }
