@@ -24,10 +24,10 @@ class HttpTransferService(private val context: Context) : TransferService {
         onProgress: (SendProgress) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val host = destination.host
-        val token = destination.token
-        if (host.isNullOrBlank() || token.isNullOrBlank()) {
-            throw NearDropException("This device is not paired. Open NearDrop and pair your PC.")
+        if (host.isNullOrBlank()) {
+            throw NearDropException("This device has no Wi-Fi address. Check the Wi-Fi.")
         }
+        val token = destination.token?.takeIf { it.isNotBlank() }
         val store = DeviceStore(context)
         val deviceId = store.phoneId
         val fromName = store.thisDeviceName
@@ -39,6 +39,28 @@ class HttpTransferService(private val context: Context) : TransferService {
         val total = files.size
         val sizes = files.map { fileSize(it) }
         val knownTotal = if (sizes.isNotEmpty() && sizes.all { it > 0 } && sizes.sum() > 0) sizes.sum() else -1L
+        // Unpaired PCs show Allow / Deny in the DMS widget before the upload.
+        var requestId: String? = null
+        if (token == null) {
+            val firstName = files.firstOrNull()?.let { displayName(it) } ?: "file"
+            requestId = NearDropClient.requestTransfer(
+                host = host,
+                port = destination.port,
+                pcId = destination.id,
+                phoneId = deviceId,
+                phoneName = fromName,
+                fileCount = total,
+                totalBytes = if (knownTotal > 0) knownTotal else 0L,
+                firstFile = firstName,
+                names = listOf(firstName),
+            )
+            when (NearDropClient.waitForRequest(host, destination.port, requestId, deviceId)) {
+                "allowed" -> Unit
+                "denied" -> throw NearDropException("Transfer declined on the PC.")
+                "expired" -> throw NearDropException("The request expired on the PC. Try again.")
+                else -> throw NearDropException("No answer from the PC. Allow the transfer in the NearDrop widget on the PC.")
+            }
+        }
         var sentBefore = 0L
         for ((offset, uri) in files.withIndex()) {
             val fileName = displayName(uri) ?: "file_${System.currentTimeMillis()}_${offset + 1}"
@@ -50,7 +72,7 @@ class HttpTransferService(private val context: Context) : TransferService {
             val name = NearDropClient.upload(
                 host = host,
                 port = destination.port,
-                token = token,
+                token = token.orEmpty(),
                 deviceId = deviceId,
                 fromName = fromName,
                 fileName = fileName,
@@ -60,6 +82,7 @@ class HttpTransferService(private val context: Context) : TransferService {
                 batchIndex = offset + 1,
                 batchTotal = total,
                 batchBytes = knownTotal,
+                requestId = requestId,
                 onBytes = { fileSent ->
                     lastFileSent = fileSent
                     // Throttle UI updates: big files would otherwise post

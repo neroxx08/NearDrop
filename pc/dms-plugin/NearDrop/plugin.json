@@ -1,8 +1,8 @@
 {
     "id": "nearDrop",
     "name": "NearDrop",
-    "description": "Send files between Android and this PC over Wi-Fi. The DMS widget shows live transfer progress, pairing code, paired phones, nearby Android phones for PC \u2192 phone sending with drag & drop, all PC settings and appearance, and in-app updates.",
-    "version": "1.0.2",
+    "description": "Send files between Android and this PC over Wi-Fi. The DMS widget shows live transfer progress, Allow / Deny for unpaired transfer requests, pairing code, paired phones, nearby Android phones for PC \u2192 phone sending with drag & drop, all PC settings and appearance, and in-app updates.",
+    "version": "1.0.3",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": [

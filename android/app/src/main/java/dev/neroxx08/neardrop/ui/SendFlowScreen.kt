@@ -156,7 +156,13 @@ fun SendFlowScreen(
     var kind by remember {
         mutableStateOf(if (initialAndroid != null) TargetKind.Android else TargetKind.Pc)
     }
-    val pcDevices = remember { mutableStateListOf<Device>().apply { addAll(devices) } }
+    val pcDevices = remember {
+        mutableStateListOf<Device>().apply {
+            addAll(devices)
+            val initial = destination
+            if (initial != null && none { it.id == initial.id }) add(initial)
+        }
+    }
     var selectedPcId by remember {
         mutableStateOf(destination?.id ?: devices.firstOrNull()?.id)
     }
@@ -173,6 +179,7 @@ fun SendFlowScreen(
     var lastBytes by remember { mutableStateOf(0L) }
     var lastTime by remember { mutableStateOf(0L) }
     var speedBytesPerSec by remember { mutableStateOf(0.0) }
+    var awaitingApproval by remember { mutableStateOf(false) }
 
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -240,12 +247,15 @@ fun SendFlowScreen(
         lastBytes = 0L
         lastTime = 0L
         speedBytesPerSec = 0.0
+        awaitingApproval = kind == TargetKind.Pc && dest.token.isNullOrBlank()
         scope.launch {
             haptics.sendStart()
             try {
                 transfer.send(files, dest) { p ->
+                    awaitingApproval = false
                     progressFlow.value = p
                 }
+                awaitingApproval = false
                 val names = if (metas.isNotEmpty()) metas.map { it.name } else files.map { "file" }
                 sentNames = names
                 val now = System.currentTimeMillis()
@@ -267,6 +277,7 @@ fun SendFlowScreen(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (t: Throwable) {
+                awaitingApproval = false
                 errorMessage = t.message?.takeIf { it.isNotBlank() }
                     ?: "Could not send. Check the Wi-Fi and try again."
                 phase = FlowPhase.Error
@@ -363,6 +374,7 @@ fun SendFlowScreen(
                     destinationName = activeName,
                     progress = progress,
                     speedBytesPerSec = speedBytesPerSec,
+                    awaitingApproval = awaitingApproval,
                 )
 
                 FlowPhase.Success -> SuccessContent(
@@ -999,6 +1011,7 @@ private fun SendingContent(
     destinationName: String?,
     progress: SendProgress?,
     speedBytesPerSec: Double,
+    awaitingApproval: Boolean,
 ) {
     val p = progress
     val total = p?.total ?: -1L
@@ -1068,18 +1081,23 @@ private fun SendingContent(
                         ProgressRing(fraction = animated, modifier = Modifier.fillMaxSize())
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (p != null && (total > 0L || p.fileSize > 0L)) {
-                                    "${(fraction * 100).roundToInt()}%"
-                                } else {
-                                    "…"
+                                text = when {
+                                    awaitingApproval -> "?"
+                                    p != null && (total > 0L || p.fileSize > 0L) -> "${(fraction * 100).roundToInt()}%"
+                                    else -> "…"
                                 },
                                 style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp),
-                                color = Starlight,
+                                color = if (awaitingApproval) HaloGold else Starlight,
                             )
                             Text(
-                                text = p?.let { "${it.fileIndex} of ${it.fileCount}" } ?: "Preparing",
+                                text = when {
+                                    awaitingApproval -> "Allow on PC"
+                                    p != null -> "${p.fileIndex} of ${p.fileCount}"
+                                    else -> "Preparing"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Starlight.copy(alpha = 0.55f),
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -1098,17 +1116,17 @@ private fun SendingContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (total > 0L && sent >= 0L) {
-                                "${formatBytes(sent)} / ${formatBytes(total)}"
-                            } else if (sent > 0L) {
-                                formatBytes(sent)
-                            } else {
-                                "Waiting for the device…"
+                            text = when {
+                                awaitingApproval -> "Waiting for approval on the PC…"
+                                total > 0L && sent >= 0L -> "${formatBytes(sent)} / ${formatBytes(total)}"
+                                sent > 0L -> formatBytes(sent)
+                                else -> "Waiting for the device…"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Starlight.copy(alpha = 0.72f),
+                            color = if (awaitingApproval) HaloGold else Starlight.copy(alpha = 0.72f),
+                            textAlign = TextAlign.Center,
                         )
-                        if (speedBytesPerSec > 0.0) {
+                        if (speedBytesPerSec > 0.0 && !awaitingApproval) {
                             Text(
                                 text = "· " + String.format(Locale.US, "%.1f MB/s", speedBytesPerSec / (1024.0 * 1024.0)),
                                 style = MaterialTheme.typography.bodyMedium,

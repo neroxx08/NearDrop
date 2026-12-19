@@ -100,7 +100,9 @@ import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.DiscoveredPc
+import dev.neroxx08.neardrop.net.IncomingRequest
 import dev.neroxx08.neardrop.net.NearDropClient
+import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.glass.AuraSurface
@@ -138,6 +140,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
@@ -193,6 +196,7 @@ fun AppScreen(
     var burstFiles by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showLocalDevices by remember { mutableStateOf(false) }
     var flowAndroid by remember { mutableStateOf<DiscoveredPc?>(null) }
+    var flowUnpairedPc by remember { mutableStateOf<Device?>(null) }
     val burstProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
@@ -388,10 +392,18 @@ fun AppScreen(
             burstDestination = null
             when (choice) {
                 is LocalChoice.Pc -> {
-                    chooseDestination(choice.device)
+                    if (choice.device.isPaired) {
+                        chooseDestination(choice.device)
+                        flowUnpairedPc = null
+                    } else {
+                        flowUnpairedPc = choice.device
+                    }
                     flowAndroid = null
                 }
-                is LocalChoice.Android -> flowAndroid = choice.phone
+                is LocalChoice.Android -> {
+                    flowUnpairedPc = null
+                    flowAndroid = choice.phone
+                }
             }
             sendFiles = filesToShare
         }
@@ -671,17 +683,18 @@ fun AppScreen(
                     SendFlowScreen(
                         backdrop = backdrop,
                         files = files,
-                        destination = destination,
+                        destination = flowUnpairedPc ?: destination,
                         devices = devices,
                         store = store,
                         transfer = transfer,
                         haptics = haptics,
                         initialAndroid = flowAndroid,
                         autoStart = true,
-                        onChoosePc = { device -> chooseDestination(device) },
+                        onChoosePc = { device -> if (device.isPaired) chooseDestination(device) },
                         onClose = {
                             sendFiles = null
                             flowAndroid = null
+                            flowUnpairedPc = null
                             pickedFiles = emptyList()
                         },
                         onSent = { },
@@ -826,6 +839,8 @@ private fun ReceiveTab(freshId: String? = null) {
         }
     }
     val received = AndroidReceiver.received
+    val pending = AndroidReceiver.pendingRequests
+    val receiving = AndroidReceiver.transfer
     val flash by animateFloatAsState(
         targetValue = if (freshId != null) 0.55f else 0f,
         animationSpec = tween(durationMillis = 260),
@@ -853,12 +868,31 @@ private fun ReceiveTab(freshId: String? = null) {
                     center = true,
                 )
             }
+            pending.forEach { request ->
+                key(request.id) {
+                    PendingRequestCard(
+                        request = request,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp)
+                            .rememberEnter(slide = 10.dp, startScale = 0.98f),
+                    )
+                }
+            }
+            if (receiving.active) {
+                ReceivingCard(
+                    progress = receiving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp),
+                )
+            }
             if (received.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .rememberEnter(delayMillis = 130)
-                        .padding(top = 96.dp),
+                        .padding(top = if (pending.isEmpty() && !receiving.active) 96.dp else 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -902,6 +936,210 @@ private fun ReceiveTab(freshId: String? = null) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PendingRequestCard(
+    request: IncomingRequest,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
+            .border(
+                1.dp,
+                if (AppSettings.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                shape,
+            )
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(HaloGold.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "?",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = HaloGold,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Transfer request",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Starlight,
+                )
+                Text(
+                    text = request.fromName + " wants to send " +
+                        if (request.files == 1) "1 file" else "${request.files} files",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Starlight.copy(alpha = 0.68f),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = buildString {
+                if (request.firstFile.isNotBlank()) append(request.firstFile)
+                if (request.bytes > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append(formatBytes(request.bytes))
+                }
+            }.ifBlank { "Not paired with this phone" },
+            style = MaterialTheme.typography.bodySmall,
+            color = Starlight.copy(alpha = 0.52f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            RequestActionButton(
+                label = "Deny",
+                primary = false,
+                onClick = {
+                    haptics.error()
+                    AndroidReceiver.resolveRequest(request.id, false)
+                },
+                modifier = Modifier.weight(1f),
+            )
+            RequestActionButton(
+                label = "Allow",
+                primary = true,
+                onClick = {
+                    haptics.success()
+                    AndroidReceiver.resolveRequest(request.id, true)
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequestActionButton(
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(if (primary) TabAccent else Starlight.copy(alpha = 0.08f))
+            .border(1.dp, if (primary) Color.Transparent else Starlight.copy(alpha = 0.14f), shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (primary) Color.White else Starlight,
+        )
+    }
+}
+
+@Composable
+private fun ReceivingCard(
+    progress: TransferProgress,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    val percent = progress.percent.roundToInt().coerceIn(0, 100)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (AppSettings.isDark) Color(0xFF0D0E12) else Color.White)
+            .border(
+                1.dp,
+                if (AppSettings.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                shape,
+            )
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Receiving… $percent%",
+                style = MaterialTheme.typography.titleMedium,
+                color = Starlight,
+                modifier = Modifier.weight(1f),
+            )
+            if (progress.speed > 0) {
+                Text(
+                    text = formatSpeedText(progress.speed),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = HaloGold,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = progress.file.ifBlank { "Incoming file" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = Starlight.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Starlight.copy(alpha = 0.12f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.percent.coerceIn(0f, 100f) / 100f)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(TabAccent),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (progress.size > 0) {
+                    "${formatBytes(progress.received)} / ${formatBytes(progress.size)}"
+                } else {
+                    formatBytes(progress.received)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Starlight.copy(alpha = 0.55f),
+                modifier = Modifier.weight(1f),
+            )
+            if (progress.from.isNotBlank()) {
+                Text(
+                    text = "from ${progress.from}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.55f),
+                )
+            }
+        }
+    }
+}
+
+private fun formatSpeedText(bytesPerSec: Long): String {
+    if (bytesPerSec <= 0L) return ""
+    val kb = bytesPerSec / 1024.0
+    return when {
+        kb >= 1024 -> String.format(java.util.Locale.US, "%.1f MB/s", kb / 1024.0)
+        kb >= 1 -> String.format(java.util.Locale.US, "%.0f KB/s", kb)
+        else -> "$bytesPerSec B/s"
     }
 }
 
@@ -1505,11 +1743,13 @@ fun LocalDeviceSheet(
     var phones by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     var scanning by remember { mutableStateOf(true) }
     var round by remember { mutableIntStateOf(0) }
+    var unpairedPcs by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     LaunchedEffect(round) {
         scanning = true
-        phones = withContext(Dispatchers.IO) {
-            NearDropClient.discover(2500).filter { it.isAndroid && it.token != null }
-        }
+        val found = withContext(Dispatchers.IO) { NearDropClient.discover(2500) }
+        phones = found.filter { it.isAndroid && it.token != null }
+        val pairedIds = pcs.map { it.id }.toSet()
+        unpairedPcs = found.filter { !it.isAndroid && it.id !in pairedIds }
         scanning = false
     }
     BackHandler(onBack = onDismiss)
@@ -1568,9 +1808,9 @@ fun LocalDeviceSheet(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                if (pcs.isEmpty() && phones.isEmpty() && !scanning) {
+                if (pcs.isEmpty() && phones.isEmpty() && unpairedPcs.isEmpty() && !scanning) {
                     Text(
-                        text = "No device found. Pair a PC in Settings, or open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
+                        text = "No device found. Open NearDrop on the PC or on the other phone's Receive tab, on the same Wi-Fi.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Starlight.copy(alpha = 0.6f),
                     )
@@ -1592,6 +1832,34 @@ fun LocalDeviceSheet(
                                 onClick = { onPick(LocalChoice.Pc(device)) },
                                 modifier = Modifier.rememberEnter(
                                     delayMillis = index * 40,
+                                    slide = 10.dp,
+                                    startScale = 0.98f,
+                                ),
+                            )
+                        }
+                    }
+                    unpairedPcs.forEachIndexed { index, pc ->
+                        key("nearby-pc-${pc.id}") {
+                            LocalDeviceRow(
+                                glyphKind = 0,
+                                title = pc.name,
+                                subtitle = "PC · ${pc.host}:${pc.port} · Allow on PC",
+                                haptics = haptics,
+                                onClick = {
+                                    onPick(
+                                        LocalChoice.Pc(
+                                            Device(
+                                                id = pc.id,
+                                                name = pc.name,
+                                                host = pc.host,
+                                                port = pc.port,
+                                                token = null,
+                                            ),
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.rememberEnter(
+                                    delayMillis = (pcs.size + index) * 40,
                                     slide = 10.dp,
                                     startScale = 0.98f,
                                 ),
@@ -1632,7 +1900,7 @@ fun LocalDeviceSheet(
                                 color = Starlight.copy(alpha = 0.6f),
                             )
                         }
-                    } else if (phones.isEmpty() && pcs.isNotEmpty()) {
+                    } else if (phones.isEmpty() && (pcs.isNotEmpty() || unpairedPcs.isNotEmpty())) {
                         Text(
                             text = "No phone found. Open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
                             style = MaterialTheme.typography.labelSmall,

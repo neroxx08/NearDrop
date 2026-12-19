@@ -23,7 +23,9 @@ import dev.neroxx08.neardrop.util.ImageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -53,6 +55,44 @@ data class ReceivedItem(
     val savedToGallery: Boolean,
     val at: Long,
     val preview: ImageBitmap? = null,
+)
+
+/** An unpaired PC asking to send files to this phone. */
+data class IncomingRequest(
+    val id: String,
+    val fromId: String,
+    val fromName: String,
+    val files: Int,
+    val bytes: Long,
+    val firstFile: String,
+    val createdAt: Long,
+)
+
+/** Live receive progress shown in the app and in the background notification. */
+data class TransferProgress(
+    val active: Boolean = false,
+    val file: String = "",
+    val from: String = "",
+    val index: Int = 1,
+    val total: Int = 1,
+    val received: Long = 0L,
+    val size: Long = 0L,
+    val percent: Float = 0f,
+    val speed: Long = 0L,
+)
+
+private data class RequestRecord(
+    val id: String,
+    val fromId: String,
+    var fromName: String,
+    var files: Int,
+    var bytes: Long,
+    var firstFile: String,
+    var status: String,
+    val createdAt: Long,
+    var updatedAt: Long,
+    var expiresAt: Long,
+    var allowUntil: Long,
 )
 
 /**
@@ -99,11 +139,53 @@ object AndroidReceiver {
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
 
+    /** Pending allow / deny requests from unpaired PCs. */
+    val pendingRequests = mutableStateListOf<IncomingRequest>()
+
+    /** Live receive progress for the in-app card and the background notification. */
+    var transfer by mutableStateOf(TransferProgress())
+        private set
+
+    /** Background service hooks. */
+    @Volatile
+    var onRequest: ((IncomingRequest) -> Unit)? = null
+    @Volatile
+    var onRequestResolved: ((String) -> Unit)? = null
+    @Volatile
+    var onTransferUpdate: ((TransferProgress) -> Unit)? = null
+    @Volatile
+    var onTransferFinished: (() -> Unit)? = null
+
+    private const val REQUEST_TIMEOUT_MS = 60_000L
+    private const val REQUEST_ALLOW_MS = 180_000L
+    private val requestLock = Any()
+    private val requests = HashMap<String, RequestRecord>()
+    private val batchLock = Any()
+    private val batchDone = HashMap<String, Long>()
+    private val progressLock = Any()
+    private var trLastTime = 0L
+    private var trLastBytes = 0L
+    private var trSpeed = 0.0
+    private var trLastEmit = 0L
+    private var trFile = ""
+    private var trFrom = ""
+    private var trIndex = 1
+    private var trTotal = 1
+    private var trSize = -1L
+    private var trBatchBefore = 0L
+    private var trBatchTotal = -1L
+
     fun ensureStarted(context: Context) {
         val app = context.applicationContext
         appContext = app
         if (!started.compareAndSet(false, true)) return
         sessionToken = UUID.randomUUID().toString()
+        scope.launch {
+            while (true) {
+                delay(1000)
+                sweepExpiredRequests()
+            }
+        }
         scope.launch {
             try {
                 val server = ServerSocket(0)
@@ -230,7 +312,9 @@ object AndroidReceiver {
                 val lines = headerText.split("\r\n")
                 val requestLine = lines.firstOrNull()?.split(" ") ?: return
                 val method = requestLine.getOrNull(0).orEmpty()
-                val path = requestLine.getOrNull(1)?.substringBefore('?').orEmpty()
+                val rawPath = requestLine.getOrNull(1).orEmpty()
+                val path = rawPath.substringBefore('?')
+                val query = rawPath.substringAfter('?', "")
                 val headers = HashMap<String, String>()
                 for (index in 1 until lines.size) {
                     val line = lines[index]
@@ -255,11 +339,29 @@ object AndroidReceiver {
                     respond(output, 200, body)
                     return
                 }
+                if (method == "POST" && path == "/v1/request") {
+                    handleRequestPost(context, headers, input, output)
+                    return
+                }
+                if (method == "GET" && path == "/v1/request") {
+                    handleRequestGet(headers, query, output)
+                    return
+                }
                 if (method == "POST" && path == "/v1/transfer") {
                     val token = headers["x-neardrop-token"].orEmpty()
                     if (token != sessionToken) {
                         respond(output, 401, """{"error":"pairing"}""")
                         return
+                    }
+                    val kind = headers["x-neardrop-kind"].orEmpty().ifBlank { "android" }
+                    val fromId = headers["x-neardrop-device"].orEmpty()
+                    val paired = fromId.isNotBlank() && DeviceStore(context).devices().any { it.id == fromId }
+                    if (kind == "pc" && !paired) {
+                        val reqId = headers["x-neardrop-request"].orEmpty()
+                        if (!requestAllowsUpload(reqId, fromId)) {
+                            respond(output, 403, """{"error":"approval_required"}""")
+                            return
+                        }
                     }
                     val fixedLength = headers["content-length"]?.toLongOrNull()
                     val chunked = headers["transfer-encoding"].orEmpty().contains("chunked", ignoreCase = true)
@@ -270,16 +372,35 @@ object AndroidReceiver {
                     val displayName = sanitizeName(decodeHeader(headers["x-neardrop-name"] ?: "file"))
                     val mime = headers["x-neardrop-mime"]?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
                     val from = decodeHeader(headers["x-neardrop-from"] ?: "")
+                        .trim()
+                        .ifBlank { headers["x-neardrop-device"].orEmpty().take(32) }
                     val destination = openDestination(context, displayName, mime)
                     if (destination == null) {
                         respond(output, 500, """{"error":"storage"}""")
                         return
                     }
+                    val batchId = headers["x-neardrop-batch"].orEmpty()
+                    val batchIndex = headers["x-neardrop-batch-index"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    val batchTotal = headers["x-neardrop-batch-total"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    val batchTotalBytes = headers["x-neardrop-batch-bytes"]?.toLongOrNull() ?: -1L
+                    val fileSize = if (chunked) -1L else fixedLength ?: 0L
+                    val batchBefore = synchronized(batchLock) {
+                        if (batchId.isNotBlank()) batchDone[batchId] ?: 0L else 0L
+                    }
+                    startTransferState(
+                        file = displayName,
+                        from = from,
+                        index = batchIndex,
+                        total = batchTotal,
+                        size = fileSize,
+                        batchBefore = batchBefore,
+                        batchTotalBytes = batchTotalBytes,
+                    )
                     val bytesWritten = try {
                         val copied = if (chunked) {
-                            copyChunked(input, destination.stream)
+                            copyChunked(input, destination.stream) { sent -> updateTransferState(sent) }
                         } else {
-                            copyFixed(input, destination.stream, fixedLength ?: 0L)
+                            copyFixed(input, destination.stream, fixedLength ?: 0L) { sent -> updateTransferState(sent) }
                         }
                         destination.stream.close()
                         if (destination.fromMediaStore) {
@@ -292,6 +413,7 @@ object AndroidReceiver {
                         }
                         copied
                     } catch (t: Throwable) {
+                        finishTransferState()
                         runCatching { destination.stream.close() }
                         if (destination.fromMediaStore) {
                             runCatching { context.contentResolver.delete(destination.uri, null, null) }
@@ -301,6 +423,12 @@ object AndroidReceiver {
                         respond(output, 500, """{"error":"write"}""")
                         return
                     }
+                    if (batchId.isNotBlank()) {
+                        synchronized(batchLock) {
+                            batchDone[batchId] = (batchDone[batchId] ?: 0L) + bytesWritten
+                        }
+                    }
+                    finishTransferState()
                     val store = DeviceStore(context)
                     val item = ReceivedItem(
                         id = UUID.randomUUID().toString(),
@@ -329,6 +457,322 @@ object AndroidReceiver {
         } catch (_: Throwable) {
             // Dropped connection or bad request: ignore.
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Unpaired transfer requests (allow / deny) and live progress
+    // ------------------------------------------------------------------
+
+    /** Approves or refuses a pending request from the app UI or a notification action. */
+    fun resolveRequest(id: String, allow: Boolean) {
+        if (id.isBlank()) return
+        val now = System.currentTimeMillis()
+        var changed = false
+        synchronized(requestLock) {
+            pruneRequestsLocked(now)
+            val record = requests[id]
+            if (record != null && record.status == "pending") {
+                record.status = if (allow) "allowed" else "denied"
+                record.allowUntil = if (allow) now + REQUEST_ALLOW_MS else 0L
+                record.updatedAt = now
+                changed = true
+            }
+        }
+        if (changed) {
+            mainHandler.post {
+                pendingRequests.removeAll { it.id == id }
+                onRequestResolved?.invoke(id)
+            }
+        }
+    }
+
+    private fun sweepExpiredRequests() {
+        val now = System.currentTimeMillis()
+        val expired = synchronized(requestLock) {
+            pruneRequestsLocked(now)
+            requests.values.filter { it.status == "expired" }.map { it.id }.toSet()
+        }
+        if (expired.isEmpty()) return
+        mainHandler.post {
+            val removed = pendingRequests.filter { it.id in expired }
+            if (removed.isNotEmpty()) {
+                pendingRequests.removeAll { it.id in expired }
+                removed.forEach { onRequestResolved?.invoke(it.id) }
+            }
+        }
+    }
+
+    private fun pruneRequestsLocked(now: Long) {
+        val iterator = requests.values.iterator()
+        while (iterator.hasNext()) {
+            val record = iterator.next()
+            if (record.status == "pending" && now > record.expiresAt) {
+                record.status = "expired"
+                record.updatedAt = now
+            }
+            if (record.status == "allowed" && record.allowUntil > 0 && now > record.allowUntil) {
+                record.status = "expired"
+                record.updatedAt = now
+            }
+            if ((record.status == "denied" || record.status == "expired") && now - record.updatedAt > 300_000L) {
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun requestAllowsUpload(requestId: String, fromId: String): Boolean {
+        if (requestId.isBlank() || fromId.isBlank()) return false
+        val now = System.currentTimeMillis()
+        synchronized(requestLock) {
+            pruneRequestsLocked(now)
+            val record = requests[requestId] ?: return false
+            return record.fromId == fromId && record.status == "allowed" && now <= record.allowUntil
+        }
+    }
+
+    private fun handleRequestPost(
+        context: Context,
+        headers: Map<String, String>,
+        input: InputStream,
+        output: OutputStream,
+    ) {
+        if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
+            respond(output, 401, """{"error":"pairing"}""")
+            return
+        }
+        val length = headers["content-length"]?.toIntOrNull() ?: 0
+        if (length <= 0 || length > 65536) {
+            respond(output, 400, """{"error":"bad_request"}""")
+            return
+        }
+        val raw = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(raw, offset, length - offset)
+            if (read < 0) break
+            offset += read
+        }
+        val json = try {
+            JSONObject(String(raw, 0, offset, Charsets.UTF_8))
+        } catch (_: Throwable) {
+            respond(output, 400, """{"error":"bad_request"}""")
+            return
+        }
+        val fromId = json.optString("device_id")
+            .ifBlank { json.optString("from_id") }
+            .trim()
+            .take(64)
+        val fromName = json.optString("device_name")
+            .ifBlank { json.optString("from_name") }
+            .trim()
+            .take(48)
+            .ifBlank { "NearDrop PC" }
+        if (fromId.isBlank()) {
+            respond(output, 400, """{"error":"bad_request"}""")
+            return
+        }
+        val files = json.optInt("files", 1).coerceIn(1, 999)
+        val bytes = json.optLong("bytes", 0L).coerceAtLeast(0L)
+        val firstFile = json.optString("first_file").take(120)
+        val now = System.currentTimeMillis()
+        val paired = DeviceStore(context).devices().any { it.id == fromId }
+        var created: IncomingRequest? = null
+        val reply: Pair<String, String> = synchronized(requestLock) {
+            pruneRequestsLocked(now)
+            if (paired) {
+                val rid = "req-" + UUID.randomUUID().toString().take(16)
+                requests[rid] = RequestRecord(
+                    id = rid,
+                    fromId = fromId,
+                    fromName = fromName,
+                    files = files,
+                    bytes = bytes,
+                    firstFile = firstFile,
+                    status = "allowed",
+                    createdAt = now,
+                    updatedAt = now,
+                    expiresAt = now + REQUEST_ALLOW_MS,
+                    allowUntil = now + REQUEST_ALLOW_MS,
+                )
+                Pair(rid, "allowed")
+            } else {
+                val existing = requests.values.firstOrNull {
+                    it.fromId == fromId && it.status == "pending" && now <= it.expiresAt
+                }
+                if (existing != null) {
+                    existing.fromName = fromName
+                    existing.files = files
+                    existing.bytes = bytes
+                    existing.firstFile = firstFile
+                    existing.updatedAt = now
+                    existing.expiresAt = now + REQUEST_TIMEOUT_MS
+                    Pair(existing.id, "pending")
+                } else {
+                    val rid = "req-" + UUID.randomUUID().toString().take(16)
+                    requests[rid] = RequestRecord(
+                        id = rid,
+                        fromId = fromId,
+                        fromName = fromName,
+                        files = files,
+                        bytes = bytes,
+                        firstFile = firstFile,
+                        status = "pending",
+                        createdAt = now,
+                        updatedAt = now,
+                        expiresAt = now + REQUEST_TIMEOUT_MS,
+                        allowUntil = 0L,
+                    )
+                    created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now)
+                    Pair(rid, "pending")
+                }
+            }
+        }
+        val incoming = created
+        if (incoming != null) {
+            mainHandler.post {
+                pendingRequests.removeAll { it.fromId == incoming.fromId && it.id != incoming.id }
+                pendingRequests.add(incoming)
+                onRequest?.invoke(incoming)
+            }
+        }
+        respond(
+            output,
+            200,
+            JSONObject()
+                .put("ok", true)
+                .put("id", reply.first)
+                .put("status", reply.second)
+                .toString(),
+        )
+    }
+
+    private fun handleRequestGet(headers: Map<String, String>, query: String, output: OutputStream) {
+        if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
+            respond(output, 401, """{"error":"pairing"}""")
+            return
+        }
+        val id = queryParam(query, "id")
+        if (id.isBlank()) {
+            respond(output, 400, """{"error":"bad_request"}""")
+            return
+        }
+        val device = headers["x-neardrop-device"].orEmpty()
+        val now = System.currentTimeMillis()
+        val status: String? = synchronized(requestLock) {
+            pruneRequestsLocked(now)
+            val record = requests[id] ?: return@synchronized null
+            if (device.isNotBlank() && record.fromId != device) return@synchronized null
+            record.status
+        }
+        if (status == null) {
+            respond(output, 404, """{"error":"not_found"}""")
+            return
+        }
+        respond(
+            output,
+            200,
+            JSONObject().put("ok", true).put("id", id).put("status", status).toString(),
+        )
+    }
+
+    private fun queryParam(query: String, key: String): String {
+        if (query.isBlank()) return ""
+        for (part in query.split('&')) {
+            val name = part.substringBefore('=')
+            if (name == key) return Uri.decode(part.substringAfter('=', ""))
+        }
+        return ""
+    }
+
+    private fun startTransferState(
+        file: String,
+        from: String,
+        index: Int,
+        total: Int,
+        size: Long,
+        batchBefore: Long,
+        batchTotalBytes: Long,
+    ) {
+        val snapshot: TransferProgress
+        synchronized(progressLock) {
+            trFile = file
+            trFrom = from
+            trIndex = index
+            trTotal = total
+            trSize = size
+            trBatchBefore = batchBefore
+            trBatchTotal = batchTotalBytes
+            trLastTime = System.currentTimeMillis()
+            trLastBytes = 0L
+            trSpeed = 0.0
+            trLastEmit = 0L
+            val totalKnown = if (batchTotalBytes > 0) batchTotalBytes else size
+            snapshot = TransferProgress(
+                active = true,
+                file = file,
+                from = from,
+                index = index,
+                total = total,
+                received = batchBefore,
+                size = if (totalKnown > 0) totalKnown else 0L,
+                percent = if (totalKnown > 0) {
+                    ((batchBefore.toDouble() * 100.0 / totalKnown).coerceIn(0.0, 100.0)).toFloat()
+                } else 0f,
+                speed = 0L,
+            )
+        }
+        mainHandler.post { transfer = snapshot }
+        onTransferUpdate?.invoke(snapshot)
+    }
+
+    private fun updateTransferState(fileReceived: Long) {
+        val now = System.currentTimeMillis()
+        var snapshot: TransferProgress? = null
+        synchronized(progressLock) {
+            val dt = now - trLastTime
+            if (dt >= 80) {
+                val db = fileReceived - trLastBytes
+                if (db > 0) {
+                    val instant = db * 1000.0 / dt
+                    trSpeed = if (trSpeed <= 0.0) instant else trSpeed * 0.65 + instant * 0.35
+                }
+                trLastTime = now
+                trLastBytes = fileReceived
+            }
+            if (now - trLastEmit >= 80 || fileReceived <= 0L) {
+                trLastEmit = now
+                val overall = trBatchBefore + fileReceived
+                val totalKnown = if (trBatchTotal > 0) trBatchTotal else trSize
+                val percent = if (totalKnown > 0) {
+                    ((overall.toDouble() * 100.0 / totalKnown).coerceIn(0.0, 100.0)).toFloat()
+                } else 0f
+                snapshot = TransferProgress(
+                    active = true,
+                    file = trFile,
+                    from = trFrom,
+                    index = trIndex,
+                    total = trTotal,
+                    received = overall,
+                    size = if (totalKnown > 0) totalKnown else 0L,
+                    percent = percent,
+                    speed = trSpeed.toLong(),
+                )
+            }
+        }
+        val value = snapshot ?: return
+        mainHandler.post { transfer = value }
+        onTransferUpdate?.invoke(value)
+    }
+
+    private fun finishTransferState() {
+        synchronized(progressLock) {
+            trLastTime = 0L
+            trLastBytes = 0L
+            trSpeed = 0.0
+            trLastEmit = 0L
+        }
+        mainHandler.post { transfer = TransferProgress() }
+        onTransferFinished?.invoke()
     }
 
     private fun loadPreview(context: Context, item: ReceivedItem) {
@@ -431,7 +875,12 @@ object AndroidReceiver {
         return null
     }
 
-    private fun copyFixed(input: InputStream, out: OutputStream, length: Long): Long {
+    private fun copyFixed(
+        input: InputStream,
+        out: OutputStream,
+        length: Long,
+        onProgress: ((Long) -> Unit)? = null,
+    ): Long {
         val buffer = ByteArray(64 * 1024)
         var remaining = length
         var total = 0L
@@ -441,12 +890,17 @@ object AndroidReceiver {
             out.write(buffer, 0, read)
             remaining -= read
             total += read
+            onProgress?.invoke(total)
         }
         out.flush()
         return total
     }
 
-    private fun copyChunked(input: InputStream, out: OutputStream): Long {
+    private fun copyChunked(
+        input: InputStream,
+        out: OutputStream,
+        onProgress: ((Long) -> Unit)? = null,
+    ): Long {
         val buffer = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
@@ -466,6 +920,7 @@ object AndroidReceiver {
                 out.write(buffer, 0, read)
                 remaining -= read
                 total += read
+                onProgress?.invoke(total)
             }
             readLine(input)
         }
@@ -487,7 +942,9 @@ object AndroidReceiver {
     private fun respond(out: OutputStream, status: Int, body: String) {
         val reason = when (status) {
             200 -> "OK"
+            400 -> "Bad Request"
             401 -> "Unauthorized"
+            403 -> "Forbidden"
             404 -> "Not Found"
             411 -> "Length Required"
             else -> "Internal Server Error"

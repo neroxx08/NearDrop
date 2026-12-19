@@ -5,9 +5,10 @@ Runs on the PC, on the local Wi-Fi network:
   * answers discovery requests from the Android app (UDP 8787)
   * pairs phones with a 6-digit code (HTTP 8787)
   * receives photos and files into the chosen save folder (~/Pictures/NearDrop
-    by default)
-  * launches the native receive overlay (neardrop-overlay) when a transfer
-    starts (no desktop notifications are sent)
+    by default), directly when the phone is paired or after Allow on the PC
+    when it is not paired
+  * feeds the DMS widget: live receive/send progress, bar capsule state and
+    pending transfer requests
 
 Only the Python standard library is used. No root needed.
 """
@@ -35,7 +36,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
@@ -44,7 +45,7 @@ RECENT_KEEP = 20
 # After the done animation the bar pill collapses again.
 DONE_PILL_HOLD = 4.5
 
-# Appearance settings shown by the DMS widget and used by the overlay.
+# Appearance settings shown by the DMS widget and its animations.
 ACCENTS = {
     "ocean": (76, 197, 242),
     "violet": (150, 120, 255),
@@ -75,11 +76,15 @@ UPDATE_STATE = {
 PREPARE_LOCK = threading.Lock()
 PREPARE = {"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0}
 PREPARE_TIMEOUT = 6.0
-WAITING_OVERLAY = {"proc": None, "since": 0.0}
+
+# Transfer requests from unpaired devices (allow / deny in the widget or phone).
+REQUEST_TIMEOUT = 60.0
+REQUEST_ALLOW_TTL = 180.0
+REQUESTS = {}  # id -> request record
 
 # Nearby Android receivers and PC -> phone send job.
 NEARBY_CACHE = {"at": 0.0, "devices": []}
-SEND_JOB = {"active": False}
+SEND_JOB = {"active": False, "waiting": False}
 
 CONFIG_DIR = os.environ.get("NEARDROP_CONFIG_DIR") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
@@ -89,7 +94,6 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 LOCK = threading.Lock()
 STATE = {}
 FAILED_PAIR_ATTEMPTS = []
-OVERLAY_LAUNCHED = {}   # batch id -> launch time
 
 # Live transfer progress and batches.
 TRANSFERS = {}          # active uploads keyed by a per-request id
@@ -201,24 +205,6 @@ def receive_dir():
         return expand_path(override)
     with LOCK:
         return expand_path(STATE.get("receive_dir") or default_receive_dir())
-
-
-def overlay_binary():
-    """Path of the native NearDrop receive overlay (neardrop-overlay)."""
-    override = os.environ.get("NEARDROP_OVERLAY")
-    if override and os.access(expand_path(override), os.X_OK):
-        return expand_path(override)
-    here = os.path.dirname(os.path.realpath(__file__))
-    local = os.path.join(here, "neardrop-overlay")
-    if os.access(local, os.X_OK):
-        return local
-    found = shutil.which("neardrop-overlay")
-    if found:
-        return found
-    installed = os.path.join(os.path.expanduser("~/.local/bin"), "neardrop-overlay")
-    if os.access(installed, os.X_OK):
-        return installed
-    return None
 
 
 def path_in_receive_dir(raw_path):
@@ -352,7 +338,7 @@ def _new_batch(batch_id, total, from_name, now):
 
 
 def _finish_batch(batch_id, partial=False):
-    """Close a batch: keep a summary for the widget and the overlay."""
+    """Close a batch: keep a summary for the widget."""
     now = time.time()
     with LOCK:
         batch = BATCHES.pop(batch_id, None)
@@ -471,15 +457,17 @@ def pill_visible():
     """True while the bar pill must exist (live, done animation, or UI open)."""
     sweep_batches()
     now = time.time()
+    pending = pending_request() is not None
     with LOCK:
-        active = bool(TRANSFERS)
+        active = bool(TRANSFERS) or pending
+        waiting = bool(SEND_JOB.get("waiting"))
         last_at = float(LAST_DONE.get("at") or 0)
         ui_until = float(UI_HOLD.get("until") or 0)
-    return active or (now - last_at) < DONE_PILL_HOLD or ui_until > now
+    return active or waiting or (now - last_at) < DONE_PILL_HOLD or ui_until > now
 
 
 # --------------------------------------------------------------------------
-# Desktop integration (DMS IPC, overlay launch)
+# Desktop integration (DMS IPC)
 # --------------------------------------------------------------------------
 
 def _dms_binary():
@@ -523,7 +511,7 @@ def _wayland_env():
 
 
 def _desktop_env():
-    """Environment for the desktop overlay window (Wayland or X11)."""
+    """Environment for desktop helpers (Wayland or X11)."""
     env = _wayland_env()
     runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     if not env.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -537,47 +525,6 @@ def _desktop_env():
         if os.path.exists(xauth):
             env["XAUTHORITY"] = xauth
     return env
-
-
-def _launch_overlay(batch_id, total, from_name, now):
-    """Start the native receive overlay for a new batch."""
-    overlay = overlay_binary()
-    if not overlay:
-        log("receive overlay skipped: neardrop-overlay is not installed")
-        return
-    if _waiting_overlay_alive():
-        log("receive overlay already open in waiting mode; it switches to receiving")
-        return
-    try:
-        with LOCK:
-            for old_id, started in list(OVERLAY_LAUNCHED.items()):
-                if now - started > 3600:
-                    OVERLAY_LAUNCHED.pop(old_id, None)
-            if batch_id in OVERLAY_LAUNCHED:
-                return
-            OVERLAY_LAUNCHED[batch_id] = now
-            after_seq = int(LAST_DONE.get("seq") or 0)
-        cmd = [
-            overlay,
-            "--port", str(listening_port()),
-            "--after-seq", str(after_seq),
-            "--since", f"{int(now)}",
-            "--count", str(max(1, total)),
-            "--from-name", from_name or "",
-        ]
-        subprocess.Popen(
-            cmd,
-            env=_desktop_env(),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        log(
-            f"receive overlay launched for batch {batch_id} "
-            f"({max(1, total)} file(s) from {from_name or 'Phone'})"
-        )
-    except Exception as exc:
-        log(f"cannot launch receive overlay: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -644,6 +591,66 @@ def pill_presence_loop(stop_event):
 # "Ready to receive…" presence (sent by Android when this PC is picked)
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Unpaired transfer requests (allow / deny)
+# --------------------------------------------------------------------------
+
+def _prune_requests_locked(now):
+    for rid, req in list(REQUESTS.items()):
+        if req["status"] == "pending" and now > float(req.get("expires_at") or 0):
+            req["status"] = "expired"
+            req["updated"] = now
+        if req["status"] == "allowed" and req.get("allow_until") and now > float(req["allow_until"]):
+            req["status"] = "expired"
+            req["updated"] = now
+        if req["status"] in ("denied", "expired"):
+            if now - float(req.get("updated") or req.get("created_at") or now) > 300:
+                REQUESTS.pop(rid, None)
+
+
+def request_public(req):
+    if not req:
+        return None
+    return {
+        "id": req.get("id"),
+        "status": req.get("status", "pending"),
+        "device_id": req.get("device_id", ""),
+        "name": req.get("name", "Phone"),
+        "files": int(req.get("files") or 1),
+        "bytes": int(req.get("bytes") or 0),
+        "first_file": req.get("first_file", ""),
+        "since": req.get("created_at", 0.0),
+    }
+
+
+def pending_request():
+    now = time.time()
+    with LOCK:
+        _prune_requests_locked(now)
+        pending = [r for r in REQUESTS.values() if r["status"] == "pending"]
+        pending.sort(key=lambda r: r.get("created_at", 0.0))
+        return request_public(pending[0]) if pending else None
+
+
+def _approved_request_for_upload(req_id, device_id):
+    if not req_id or not device_id:
+        return None
+    now = time.time()
+    with LOCK:
+        _prune_requests_locked(now)
+        req = REQUESTS.get(req_id)
+        if req is None:
+            return None
+        if req.get("device_id") != device_id or req.get("status") != "allowed":
+            return None
+        if now > float(req.get("allow_until") or 0):
+            req["status"] = "expired"
+            req["updated"] = now
+            return None
+        req["used_at"] = now
+        return dict(req)
+
+
 def prepare_public():
     now = time.time()
     with PREPARE_LOCK:
@@ -660,33 +667,6 @@ def prepare_public():
 def clear_prepare():
     with PREPARE_LOCK:
         PREPARE.update({"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0})
-
-
-def _waiting_overlay_alive():
-    proc = WAITING_OVERLAY.get("proc")
-    return proc is not None and proc.poll() is None
-
-
-def _launch_waiting_overlay():
-    overlay = overlay_binary()
-    if not overlay:
-        log("waiting overlay skipped: neardrop-overlay is not installed")
-        return
-    if _waiting_overlay_alive():
-        return
-    try:
-        proc = subprocess.Popen(
-            [overlay, "--waiting", "--port", str(listening_port())],
-            env=_desktop_env(),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        WAITING_OVERLAY["proc"] = proc
-        WAITING_OVERLAY["since"] = time.time()
-        log("waiting overlay launched (Ready to receive…)")
-    except Exception as exc:
-        log(f"cannot launch waiting overlay: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -994,9 +974,14 @@ def _discover_android(timeout=1.1):
                 "host": host,
                 "port": phone_port,
                 "token": token,
+                "paired": False,
             }
     finally:
         sock.close()
+    with LOCK:
+        paired_ids = {str(d.get("id") or "") for d in STATE.get("devices") or []}
+    for item in found.values():
+        item["paired"] = item["id"] in paired_ids
     return sorted(found.values(), key=lambda item: item["name"].lower())
 
 
@@ -1019,6 +1004,79 @@ def send_public():
         return dict(SEND_JOB)
 
 
+def _phone_request_call(device, method, path, body=None, timeout=8):
+    conn = http.client.HTTPConnection(device["host"], int(device["port"]), timeout=timeout)
+    try:
+        headers = {
+            "X-NearDrop-Token": str(device.get("token") or ""),
+            "X-NearDrop-Device": str(STATE.get("id") or "pc"),
+        }
+        payload = None
+        if body is not None:
+            payload = json.dumps(body, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(payload))
+        conn.request(method, path, body=payload, headers=headers)
+        response = conn.getresponse()
+        raw = response.read()
+        try:
+            data = json.loads(raw.decode("utf-8")) if raw else {}
+        except Exception:
+            data = {}
+        return response.status, data
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _phone_request_access(device, paths, total_bytes):
+    """Ask an unpaired Android phone for permission to send this batch."""
+    body = {
+        "device_id": str(STATE.get("id") or "pc"),
+        "device_name": str(STATE.get("name") or "PC"),
+        "kind": "pc",
+        "files": len(paths),
+        "bytes": total_bytes,
+        "first_file": os.path.basename(paths[0]) if paths else "",
+        "names": [os.path.basename(p) for p in paths[:8]],
+    }
+    try:
+        status, data = _phone_request_call(device, "POST", "/v1/request", body)
+    except Exception as exc:
+        raise RuntimeError(str(exc) or "could not reach the phone")
+    if status == 404:
+        raise RuntimeError("phone needs the new NearDrop update")
+    if status != 200 or not data.get("ok"):
+        raise RuntimeError(str(data.get("error") or f"phone answered {status}"))
+    request_id = str(data.get("id") or "")
+    state = str(data.get("status") or "pending")
+    if state == "allowed":
+        return request_id
+    if state != "pending" or not request_id:
+        raise RuntimeError("declined on the phone")
+    deadline = time.time() + REQUEST_TIMEOUT + 5
+    while time.time() < deadline:
+        time.sleep(0.4)
+        try:
+            status, data = _phone_request_call(
+                device, "GET", f"/v1/request?id={urllib.parse.quote(request_id)}", timeout=5
+            )
+        except Exception:
+            continue
+        if status != 200:
+            continue
+        state = str(data.get("status") or "")
+        if state == "allowed":
+            return request_id
+        if state == "denied":
+            raise RuntimeError("declined on the phone")
+        if state == "expired":
+            raise RuntimeError("request expired on the phone")
+    raise RuntimeError("no answer from the phone")
+
+
 def _send_worker(device, paths):
     total_bytes = 0
     for path in paths:
@@ -1031,12 +1089,18 @@ def _send_worker(device, paths):
     last_t = time.time()
     last_b = 0
     with LOCK:
+        paired = any(
+            str(d.get("id") or "") == str(device.get("id") or "")
+            for d in STATE.get("devices") or []
+        )
         SEND_JOB.clear()
         SEND_JOB.update(
             {
                 "active": True,
+                "waiting": False,
                 "done": False,
                 "error": "",
+                "request": "",
                 "file": "",
                 "index": 0,
                 "total": len(paths),
@@ -1051,8 +1115,23 @@ def _send_worker(device, paths):
             }
         )
     error = ""
+    request_id = ""
+    if not paired:
+        with LOCK:
+            SEND_JOB["waiting"] = True
+        try:
+            request_id = _phone_request_access(device, paths, total_bytes)
+            with LOCK:
+                SEND_JOB["request"] = request_id
+        except RuntimeError as exc:
+            error = str(exc) or "declined on the phone"
+        finally:
+            with LOCK:
+                SEND_JOB["waiting"] = False
     try:
         for index, path in enumerate(paths, 1):
+            if error:
+                break
             size = os.path.getsize(path)
             mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
             name = os.path.basename(path)
@@ -1065,6 +1144,9 @@ def _send_worker(device, paths):
                 conn.putheader("Content-Length", str(size))
                 conn.putheader("X-NearDrop-Token", str(device.get("token") or ""))
                 conn.putheader("X-NearDrop-Device", str(STATE.get("id") or "pc"))
+                conn.putheader("X-NearDrop-Kind", "pc")
+                if request_id:
+                    conn.putheader("X-NearDrop-Request", request_id)
                 conn.putheader("X-NearDrop-Name", base64.b64encode(name.encode("utf-8")).decode("ascii"))
                 conn.putheader("X-NearDrop-Mime", mime)
                 conn.putheader(
@@ -1099,7 +1181,12 @@ def _send_worker(device, paths):
                 response = conn.getresponse()
                 response.read()
                 if response.status != 200:
-                    error = "pairing" if response.status in (401, 403) else f"phone answered {response.status}"
+                    if response.status == 403:
+                        error = "declined on the phone"
+                    elif response.status == 401:
+                        error = "pairing"
+                    else:
+                        error = f"phone answered {response.status}"
                     break
             finally:
                 try:
@@ -1112,6 +1199,7 @@ def _send_worker(device, paths):
         error = str(exc) or "could not reach the phone"
     with LOCK:
         SEND_JOB["active"] = False
+        SEND_JOB["waiting"] = False
         SEND_JOB["finished_at"] = time.time()
         if error:
             SEND_JOB["error"] = error
@@ -1214,6 +1302,7 @@ def admin_status():
         "appearance": appearance(),
         "update": update_public_state(),
         "prepare": prepare_public(),
+        "request": pending_request(),
         "send": send_public(),
     }
 
@@ -1303,6 +1392,8 @@ class Handler(BaseHTTPRequestHandler):
             if pill_visible():
                 return self._send_json(200, {"ok": True, "show": True})
             return self._send_json(404, {"ok": False, "show": False})
+        if path == "/v1/request":
+            return self._handle_request_status(query)
         if path == "/v1/admin/file":
             return self._serve_receive_file(query)
         if path == "/v1/admin/nearby":
@@ -1316,6 +1407,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/v1/pair":
             return self._handle_pair()
+        if path == "/v1/request":
+            return self._handle_request()
         if path == "/v1/prepare":
             return self._handle_prepare()
         if path == "/v1/transfer":
@@ -1325,6 +1418,100 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             return self._handle_admin(path)
         return self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def _handle_request(self):
+        data = self._read_json()
+        device_id = str(data.get("device_id") or data.get("from_id") or "").strip()[:64]
+        name = str(data.get("device_name") or data.get("from_name") or "").strip()[:48] or "Phone"
+        if not device_id:
+            return self._send_json(400, {"ok": False, "error": "bad_request"})
+        try:
+            files = max(1, min(999, int(data.get("files") or 1)))
+        except (TypeError, ValueError):
+            files = 1
+        try:
+            total_bytes = max(0, int(data.get("bytes") or 0))
+        except (TypeError, ValueError):
+            total_bytes = 0
+        first_file = str(data.get("first_file") or data.get("name") or "").strip()[:120]
+        now = time.time()
+        created = False
+        with LOCK:
+            _prune_requests_locked(now)
+            paired = any(str(d.get("id") or "") == device_id for d in STATE.get("devices") or [])
+            if paired:
+                rid = "req_" + secrets.token_hex(12)
+                REQUESTS[rid] = {
+                    "id": rid,
+                    "device_id": device_id,
+                    "name": name,
+                    "files": files,
+                    "bytes": total_bytes,
+                    "first_file": first_file,
+                    "status": "allowed",
+                    "created_at": now,
+                    "updated": now,
+                    "expires_at": now + REQUEST_TIMEOUT,
+                    "allow_until": now + REQUEST_ALLOW_TTL,
+                }
+                status = "allowed"
+            else:
+                existing = next(
+                    (
+                        r
+                        for r in REQUESTS.values()
+                        if r.get("device_id") == device_id and r.get("status") == "pending"
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    rid = existing["id"]
+                    existing.update(
+                        {
+                            "name": name,
+                            "files": files,
+                            "bytes": total_bytes,
+                            "first_file": first_file,
+                            "updated": now,
+                            "expires_at": now + REQUEST_TIMEOUT,
+                        }
+                    )
+                else:
+                    rid = "req_" + secrets.token_hex(12)
+                    REQUESTS[rid] = {
+                        "id": rid,
+                        "device_id": device_id,
+                        "name": name,
+                        "files": files,
+                        "bytes": total_bytes,
+                        "first_file": first_file,
+                        "status": "pending",
+                        "created_at": now,
+                        "updated": now,
+                        "expires_at": now + REQUEST_TIMEOUT,
+                        "allow_until": 0.0,
+                    }
+                    created = True
+                status = "pending"
+        if created:
+            log(f"transfer request {rid} from {name!r} ({device_id})")
+        return self._send_json(200, {"ok": True, "id": rid, "status": status})
+
+    def _handle_request_status(self, query):
+        params = parse_qs(query)
+        rid = (params.get("id") or [""])[0].strip()
+        header_device = (self.headers.get("X-NearDrop-Device") or "").strip()
+        query_device = (params.get("device") or [""])[0].strip()
+        now = time.time()
+        with LOCK:
+            _prune_requests_locked(now)
+            req = REQUESTS.get(rid)
+            if req is None:
+                return self._send_json(404, {"ok": False, "error": "not_found"})
+            device_id = header_device or query_device
+            if device_id and req.get("device_id") != device_id:
+                return self._send_json(403, {"ok": False, "error": "forbidden"})
+            return self._send_json(200, {"ok": True, "id": rid, "status": req["status"]})
 
     def _handle_prepare(self):
         device = self._auth_device()
@@ -1355,7 +1542,6 @@ class Handler(BaseHTTPRequestHandler):
             elif PREPARE.get("device_id") == device.get("id") or not PREPARE["active"]:
                 PREPARE.update({"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0})
         if launch:
-            threading.Thread(target=_launch_waiting_overlay, daemon=True).start()
             log(f"device {device.get('name')!r} is ready to send to this PC")
         return self._send_json(200, {"ok": True, "active": active})
 
@@ -1449,8 +1635,19 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_transfer(self):
         device = self._auth_device()
         if device is None:
-            self.close_connection = True
-            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+            req_id = (self.headers.get("X-NearDrop-Request") or "").strip()
+            phone_id = (self.headers.get("X-NearDrop-Device") or "").strip()
+            approved = _approved_request_for_upload(req_id, phone_id)
+            if approved is None:
+                self.close_connection = True
+                if req_id:
+                    return self._send_json(403, {"ok": False, "error": "approval_required"})
+                return self._send_json(401, {"ok": False, "error": "unauthorized"})
+            device = {
+                "id": approved.get("device_id"),
+                "name": approved.get("name") or "Phone",
+                "unpaired": True,
+            }
         raw_name = decode_header_b64(self.headers.get("X-NearDrop-Name", ""))
         from_name = (
             decode_header_b64(self.headers.get("X-NearDrop-From", "")).strip()[:64]
@@ -1504,11 +1701,6 @@ class Handler(BaseHTTPRequestHandler):
             bytes_before = batch["bytes"]
         if new_batch:
             clear_prepare()
-            threading.Thread(
-                target=_launch_overlay,
-                args=(batch_id, batch_total, from_name, now),
-                daemon=True,
-            ).start()
         final_path = unique_path(target_dir, sanitize_filename(raw_name))
         temp_path = final_path + ".part"
         transfer_id = secrets.token_hex(8)
@@ -1642,6 +1834,30 @@ class Handler(BaseHTTPRequestHandler):
                 save_state()
             log(f"unpaired device {device_id!r}")
             return self._send_json(200, {"ok": True, "removed": len(removed)})
+        if path == "/v1/admin/request":
+            rid = str(data.get("id") or "").strip()
+            if "allow" in data:
+                allow = bool(data.get("allow"))
+            else:
+                allow = str(data.get("decision") or "").strip().lower() in ("allow", "allowed", "yes", "true", "1")
+            now = time.time()
+            with LOCK:
+                _prune_requests_locked(now)
+                req = REQUESTS.get(rid)
+                if req is None:
+                    return self._send_json(404, {"ok": False, "error": "not_found"})
+                if req.get("status") == "pending":
+                    if allow:
+                        req["status"] = "allowed"
+                        req["allow_until"] = now + REQUEST_ALLOW_TTL
+                    else:
+                        req["status"] = "denied"
+                    req["updated"] = now
+                    req["decided_at"] = now
+                status = req.get("status")
+                name = req.get("name") or "Phone"
+            log(f"transfer request {rid} from {name!r}: {status}")
+            return self._send_json(200, {"ok": True, "id": rid, "status": status})
         if path == "/v1/admin/name":
             name = str(data.get("name", "")).strip()[:48]
             if not name:
@@ -1749,6 +1965,10 @@ class Handler(BaseHTTPRequestHandler):
                 "port": phone_port,
                 "token": token,
             }
+            with LOCK:
+                target["paired"] = any(
+                    str(d.get("id") or "") == target["id"] for d in STATE.get("devices") or []
+                )
             threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
             return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
         if path == "/v1/admin/update/check":

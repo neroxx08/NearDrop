@@ -73,8 +73,10 @@ import dev.neroxx08.neardrop.nfc.NfcPhoneReader
 import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.BackgroundMode
 import dev.neroxx08.neardrop.net.DiscoveredPc
+import dev.neroxx08.neardrop.net.IncomingRequest
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.ReceivedItem
+import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.displayName
 import dev.neroxx08.neardrop.ui.fileSize
@@ -120,6 +122,8 @@ fun LiteApp(
     val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
     val transfer = remember { HttpTransferService(context.applicationContext) }
     val received = AndroidReceiver.received
+    val pendingRequests = AndroidReceiver.pendingRequests
+    val receiving = AndroidReceiver.transfer
 
     var pickedFiles by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var sharedText by remember { mutableStateOf<String?>(null) }
@@ -240,7 +244,7 @@ fun LiteApp(
         scope.launch {
             sending = true
             resultText = null
-            progressText = null
+            progressText = if (target.token.isNullOrBlank()) "Waiting for approval on the PC…" else null
             try {
                 transfer.send(files, target) { p ->
                     val percent = if (p.fileSize > 0) ((p.fileSent * 100) / p.fileSize).toInt() else -1
@@ -369,6 +373,8 @@ fun LiteApp(
                 LITE_TAB_RECEIVE -> LiteReceiveTab(
                     context = context,
                     received = received,
+                    pending = pendingRequests,
+                    receiving = receiving,
                 )
                 else -> LiteSettingsTab(
                     context = context,
@@ -494,6 +500,17 @@ private fun LiteSendTab(
     val androidPhones = discovered.mapNotNull { pc ->
         if (pc.isAndroid) pc.toAndroidDevice() else null
     }
+    val nearbyPcs = discovered
+        .filter { !it.isAndroid && devices.none { device -> device.id == it.id } }
+        .map { pc ->
+            Device(
+                id = pc.id,
+                name = pc.name,
+                host = pc.host,
+                port = pc.port,
+                token = null,
+            )
+        }
 
     Column(
         modifier = Modifier
@@ -611,12 +628,24 @@ private fun LiteSendTab(
                 }
             }
 
-            val hasTargets = devices.isNotEmpty() || androidPhones.isNotEmpty()
+            val hasTargets = devices.isNotEmpty() || androidPhones.isNotEmpty() || nearbyPcs.isNotEmpty()
             if (!hasTargets) {
                 Text(
-                    "No device found yet. Pair your PC in Settings or open Receive on the other phone.",
+                    "No device found yet. Pair your PC in Settings, open NearDrop on the PC, or open Receive on the other phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Starlight.copy(alpha = 0.6f),
+                )
+            }
+            nearbyPcs.forEach { device ->
+                LiteTargetRow(
+                    title = device.name,
+                    subtitle = "PC · ${device.host}:${device.port} · Allow on PC",
+                    label = "Send files",
+                    enabled = !sending && pickedFiles.isNotEmpty(),
+                    onClick = {
+                        onClearResult()
+                        onSendFiles(device)
+                    },
                 )
             }
             devices.forEach { device ->
@@ -731,6 +760,8 @@ private fun LiteTargetRow(
 private fun LiteReceiveTab(
     context: Context,
     received: List<ReceivedItem>,
+    pending: List<IncomingRequest>,
+    receiving: TransferProgress,
 ) {
     LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context.applicationContext) }
     Column(
@@ -752,6 +783,100 @@ private fun LiteReceiveTab(
             color = Starlight.copy(alpha = 0.6f),
         )
         Spacer(Modifier.height(16.dp))
+
+        pending.forEach { request ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .background(Color(0xFF141B28), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+            ) {
+                Text(
+                    "Transfer request",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Starlight,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${request.fromName} wants to send " +
+                        if (request.files == 1) "1 file" else "${request.files} files",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.72f),
+                )
+                if (request.firstFile.isNotBlank()) {
+                    Text(
+                        request.firstFile + if (request.bytes > 0) " · ${formatBytes(request.bytes)}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Starlight.copy(alpha = 0.5f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { AndroidReceiver.resolveRequest(request.id, false) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Deny", color = Starlight)
+                    }
+                    Button(
+                        onClick = { AndroidReceiver.resolveRequest(request.id, true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = TabAccent, contentColor = Color.White),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Allow")
+                    }
+                }
+            }
+        }
+
+        if (receiving.active) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .background(Color(0xFF0F1520), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Receiving… ${receiving.percent.toInt().coerceIn(0, 100)}%",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Starlight,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (receiving.speed > 0) {
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f MB/s", receiving.speed / 1_048_576.0),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TabAccent,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    receiving.file.ifBlank { "Incoming file" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (receiving.size > 0) {
+                        "${formatBytes(receiving.received)} / ${formatBytes(receiving.size)}" +
+                            if (receiving.from.isNotBlank()) " · from ${receiving.from}" else ""
+                    } else {
+                        formatBytes(receiving.received) +
+                            if (receiving.from.isNotBlank()) " · from ${receiving.from}" else ""
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.5f),
+                )
+            }
+        }
 
         if (received.isEmpty()) {
             Text(

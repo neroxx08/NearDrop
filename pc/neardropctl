@@ -9,7 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 
 def config_port():

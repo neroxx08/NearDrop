@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Bar widget for the NearDrop PC service. The pill shows a live ring while files arrive; click it to open Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, updates and appearance)."
+        text: "Bar widget for the NearDrop PC service. The capsule shows Receiving… with percent and speed, or a ? while an unpaired transfer request waits for Allow / Deny. Click it to open Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, updates and appearance)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

@@ -109,6 +109,112 @@ object NearDropClient {
         return found.values.toList()
     }
 
+    /**
+     * Asks an unpaired PC for permission to send a batch. The PC shows Allow /
+     * Deny in the DMS widget; paired PCs answer allowed immediately.
+     */
+    fun requestTransfer(
+        host: String,
+        port: Int,
+        pcId: String,
+        phoneId: String,
+        phoneName: String,
+        fileCount: Int,
+        totalBytes: Long,
+        firstFile: String,
+        names: List<String>,
+    ): String {
+        val body = JSONObject()
+            .put("device_id", phoneId)
+            .put("device_name", phoneName)
+            .put("kind", "android")
+            .put("files", fileCount)
+            .put("bytes", totalBytes.coerceAtLeast(0L))
+            .put("first_file", firstFile)
+            .put("names", org.json.JSONArray(names.take(8)))
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val connection = try {
+            (URL("http://$host:$port/v1/request").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 4000
+                readTimeout = 6000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("X-NearDrop-Device", phoneId)
+                setRequestProperty("X-NearDrop-Kind", "android")
+            }
+        } catch (_: IOException) {
+            throw NearDropException("Can't reach this PC. Check that both devices use the same Wi-Fi.")
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val text = try {
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            if (status == 404) {
+                throw NearDropException("This PC needs the new NearDrop update for unpaired sending.")
+            }
+            if (status != 200) throw NearDropException("Could not ask this PC ($status).")
+            val json = JSONObject(text)
+            val id = json.optString("id")
+            if (id.isBlank()) throw NearDropException("The PC did not answer the request.")
+            return id
+        } catch (e: NearDropException) {
+            throw e
+        } catch (_: IOException) {
+            throw NearDropException("Can't reach this PC. Check that both devices use the same Wi-Fi.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Polls an unpaired transfer request: allowed, denied, expired or null on timeout. */
+    fun waitForRequest(
+        host: String,
+        port: Int,
+        requestId: String,
+        phoneId: String,
+        timeoutMs: Long = 65000,
+    ): String? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val connection = try {
+                (URL("http://$host:$port/v1/request?id=${android.net.Uri.encode(requestId)}").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 3000
+                    readTimeout = 5000
+                    setRequestProperty("X-NearDrop-Device", phoneId)
+                }
+            } catch (_: IOException) {
+                null
+            }
+            if (connection != null) {
+                try {
+                    val status = connection.responseCode
+                    if (status == 200) {
+                        val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val state = JSONObject(text).optString("status")
+                        if (state == "allowed" || state == "denied" || state == "expired") return state
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            try {
+                Thread.sleep(450)
+            } catch (_: InterruptedException) {
+                return null
+            }
+        }
+        return null
+    }
+
     fun info(address: String, defaultPort: Int = DEFAULT_PORT): DiscoveredPc {
         val trimmed = address.trim()
             .removePrefix("http://")
@@ -224,6 +330,7 @@ object NearDropClient {
         batchIndex: Int = 0,
         batchTotal: Int = 0,
         batchBytes: Long = -1L,
+        requestId: String? = null,
         onBytes: ((Long) -> Unit)? = null,
         open: () -> InputStream,
     ): String? {
@@ -240,7 +347,9 @@ object NearDropClient {
         try {
             connection.setRequestProperty("Content-Type", "application/octet-stream")
             connection.setRequestProperty("X-NearDrop-Device", deviceId)
-            connection.setRequestProperty("X-NearDrop-Token", token)
+            connection.setRequestProperty("X-NearDrop-Kind", "android")
+            if (token.isNotBlank()) connection.setRequestProperty("X-NearDrop-Token", token)
+            if (!requestId.isNullOrBlank()) connection.setRequestProperty("X-NearDrop-Request", requestId)
             connection.setRequestProperty("X-NearDrop-Name", encodeHeader(fileName))
             connection.setRequestProperty("X-NearDrop-Mime", mimeType)
             connection.setRequestProperty("X-NearDrop-From", encodeHeader(fromName))
@@ -276,7 +385,12 @@ object NearDropClient {
                 }
             }
             when (status) {
-                401, 403 -> throw NearDropException("Pairing expired. Open NearDrop on your phone and pair this PC again.")
+                403 -> throw if (!requestId.isNullOrBlank()) {
+                    NearDropException("Transfer declined on the PC.")
+                } else {
+                    NearDropException("Pairing expired. Open NearDrop on your phone and pair this PC again.")
+                }
+                401 -> throw NearDropException("Pairing expired. Open NearDrop on your phone and pair this PC again.")
                 413 -> throw NearDropException("This file is too big for NearDrop.")
                 else -> throw NearDropException("Could not send ($status). Try again.")
             }
@@ -311,7 +425,7 @@ object NearDropClient {
 
     /**
      * Tells the PC that this phone is getting ready to send files to it, so the
-     * PC can show "Ready to receive…" on its overlay. Best-effort heartbeat.
+     * PC widget can show "Ready to receive…". Best-effort heartbeat.
      */
     fun prepare(device: Device, deviceId: String, active: Boolean) {
         val host = device.host

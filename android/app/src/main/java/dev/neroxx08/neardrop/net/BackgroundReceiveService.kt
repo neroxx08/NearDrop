@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.neroxx08.neardrop.ui.ReceiveOverlay
 import dev.neroxx08.neardrop.util.ImageLoader
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import dev.neroxx08.neardrop.MainActivity
 import dev.neroxx08.neardrop.R
 
@@ -41,6 +43,10 @@ class BackgroundReceiveService : Service() {
         AndroidReceiver.ensureStarted(applicationContext)
         AndroidReceiver.setBackgroundActive(true)
         AndroidReceiver.onArrival = { item -> onArrival(item) }
+        AndroidReceiver.onRequest = { request -> onRequest(request) }
+        AndroidReceiver.onRequestResolved = { id -> cancelRequestNotification(id) }
+        AndroidReceiver.onTransferUpdate = { progress -> updateTransferNotification(progress) }
+        AndroidReceiver.onTransferFinished = { updateStatusNotification(AndroidReceiver.transfer) }
         createChannels()
         running = true
         val started = runCatching { startInForeground() }.isSuccess
@@ -63,12 +69,21 @@ class BackgroundReceiveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REQUEST_ALLOW || intent?.action == ACTION_REQUEST_DENY) {
+            val id = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
+            AndroidReceiver.resolveRequest(id, intent.action == ACTION_REQUEST_ALLOW)
+            cancelRequestNotification(id)
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
         AndroidReceiver.onArrival = null
+        AndroidReceiver.onRequest = null
+        AndroidReceiver.onRequestResolved = null
+        AndroidReceiver.onTransferUpdate = null
+        AndroidReceiver.onTransferFinished = null
         AndroidReceiver.setBackgroundActive(false)
         super.onDestroy()
     }
@@ -109,9 +124,18 @@ class BackgroundReceiveService : Service() {
                 description = "Alerts when a file arrives while NearDrop is in the background."
             },
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_REQUEST,
+                "Transfer requests",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Allow or deny files from an unpaired PC."
+            },
+        )
     }
 
-    private fun buildStatusNotification(): Notification {
+    private fun buildStatusNotification(progress: TransferProgress = AndroidReceiver.transfer): Notification {
         val open = openAppIntent()
         val stop = PendingIntent.getService(
             this,
@@ -119,10 +143,8 @@ class BackgroundReceiveService : Service() {
             Intent(this, BackgroundReceiveService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL_STATUS)
+        val builder = NotificationCompat.Builder(this, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("NearDrop is ready")
-            .setContentText("Receiving files in the background")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -130,7 +152,151 @@ class BackgroundReceiveService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(R.drawable.ic_notification, "Turn off", stop)
-            .build()
+        if (progress.active) {
+            val percent = progress.percent.toInt().coerceIn(0, 100)
+            val speed = formatSpeed(progress.speed)
+            val title = "Receiving… $percent%"
+            val detail = buildString {
+                if (progress.file.isNotBlank()) append(progress.file)
+                if (speed.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(speed)
+                }
+                if (progress.from.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append("from ${progress.from}")
+                }
+            }
+            builder.setContentTitle(title)
+                .setContentText(detail.ifBlank { "Incoming file" })
+                .setProgress(100, percent, false)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            attachIsland(builder, title, detail.ifBlank { "Incoming file" })
+        } else {
+            builder.setContentTitle("NearDrop is ready")
+                .setContentText("Receiving files in the background")
+            attachIsland(builder, "NearDrop is ready", "Receiving files in the background")
+        }
+        return builder.build()
+    }
+
+    private fun updateStatusNotification(progress: TransferProgress) {
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIF_STATUS, buildStatusNotification(progress))
+        }
+    }
+
+    private fun updateTransferNotification(progress: TransferProgress) {
+        if (!progress.active) return
+        updateStatusNotification(progress)
+    }
+
+    private fun onRequest(request: IncomingRequest) {
+        if (isAppInForeground()) return
+        showRequestNotification(request)
+    }
+
+    private fun showRequestNotification(request: IncomingRequest) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+        val requestCode = request.id.hashCode() and 0x7FFFFFFF
+        val allow = PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, BackgroundReceiveService::class.java)
+                .setAction(ACTION_REQUEST_ALLOW)
+                .putExtra(EXTRA_REQUEST_ID, request.id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val deny = PendingIntent.getService(
+            this,
+            requestCode + 1,
+            Intent(this, BackgroundReceiveService::class.java)
+                .setAction(ACTION_REQUEST_DENY)
+                .putExtra(EXTRA_REQUEST_ID, request.id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val count = if (request.files == 1) "1 file" else "${request.files} files"
+        val size = if (request.bytes > 0) " · ${formatBytes(request.bytes)}" else ""
+        val text = "${request.fromName} wants to send $count$size"
+        val builder = NotificationCompat.Builder(this, CHANNEL_REQUEST)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Transfer request")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openAppIntent())
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(R.drawable.ic_notification, "Allow", allow)
+            .addAction(R.drawable.ic_notification, "Deny", deny)
+        attachIsland(builder, "Transfer request", text)
+        runCatching { manager.notify(requestNotificationId(request.id), builder.build()) }
+    }
+
+    private fun cancelRequestNotification(id: String) {
+        if (id.isBlank()) return
+        runCatching { NotificationManagerCompat.from(this).cancel(requestNotificationId(id)) }
+    }
+
+    private fun requestNotificationId(id: String): Int =
+        NOTIF_REQUEST_BASE + (id.hashCode() and 0x0FFF)
+
+    /** Best-effort Xiaomi HyperOS focus notification / HyperIsland payload. */
+    private fun attachIsland(builder: NotificationCompat.Builder, title: String, content: String) {
+        val pic = JSONObject().put("type", 1).put("pic", "miui.focus.pic_icon")
+        val text = JSONObject()
+            .put("frontTitle", "NearDrop")
+            .put("title", title.take(40))
+            .put("content", content.take(80))
+            .put("useHighLight", false)
+        val island = JSONObject()
+            .put("islandProperty", 1)
+            .put("bigIslandArea", JSONObject()
+                .put("picInfo", pic)
+                .put("textInfo", text))
+            .put("smallIslandArea", JSONObject().put("picInfo", pic))
+        val param = JSONObject()
+            .put("protocol", 1)
+            .put("business", "neardrop")
+            .put("updatable", true)
+            .put("enableFloat", false)
+            .put("ticker", "NearDrop · ${title.take(30)}")
+            .put("aodTitle", "NearDrop")
+            .put("param_island", island)
+            .put("baseInfo", JSONObject()
+                .put("title", title.take(40))
+                .put("content", content.take(80))
+                .put("type", 2))
+        val extras = Bundle().apply {
+            putString("miui.focus.param", JSONObject().put("param_v2", param).toString())
+        }
+        runCatching { builder.addExtras(extras) }
+    }
+
+    private fun formatSpeed(bytesPerSec: Long): String {
+        if (bytesPerSec <= 0L) return ""
+        val kb = bytesPerSec / 1024.0
+        return when {
+            kb >= 1024 -> String.format(java.util.Locale.US, "%.1f MB/s", kb / 1024.0)
+            kb >= 1 -> String.format(java.util.Locale.US, "%.0f KB/s", kb)
+            else -> "$bytesPerSec B/s"
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes >= 1_073_741_824L) return String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
+        if (bytes >= 1_048_576L) return String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
+        if (bytes >= 1024L) return "${bytes / 1024} KB"
+        return "$bytes B"
     }
 
     private fun onArrival(item: ReceivedItem) {
@@ -203,10 +369,15 @@ class BackgroundReceiveService : Service() {
         const val ACTION_START = "dev.neroxx08.neardrop.action.START_BACKGROUND"
         const val ACTION_STOP = "dev.neroxx08.neardrop.action.STOP_BACKGROUND"
         const val ACTION_REFRESH = "dev.neroxx08.neardrop.action.REFRESH_BACKGROUND"
+        const val ACTION_REQUEST_ALLOW = "dev.neroxx08.neardrop.action.REQUEST_ALLOW"
+        const val ACTION_REQUEST_DENY = "dev.neroxx08.neardrop.action.REQUEST_DENY"
+        const val EXTRA_REQUEST_ID = "request_id"
         private const val CHANNEL_STATUS = "background_mode"
         private const val CHANNEL_RECEIVED = "received_files"
+        private const val CHANNEL_REQUEST = "transfer_requests"
         private const val NOTIF_STATUS = 1101
         private const val NOTIF_RECEIVED = 1102
+        private const val NOTIF_REQUEST_BASE = 1200
 
         /** True while the foreground service is alive; the UI observes it. */
         var running by mutableStateOf(false)

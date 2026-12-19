@@ -7,7 +7,11 @@ import qs.Widgets
 import qs.Modules.Plugins
 
 /*
- * NearDrop bar widget for DankMaterialShell / Dux Shell (1.0.2).
+ * NearDrop bar widget for DankMaterialShell / Dux Shell (1.0.3).
+ *
+ * Android-like dark glass look shared with the Android app: near-black cards,
+ * soft icy accent, pill buttons, transfer request Allow / Deny and a lively
+ * receive animation.
  *
  * Everything lives in the widget popout:
  *   Receive  - live ring, speed/size, recent files
@@ -32,30 +36,30 @@ PluginComponent {
     readonly property string baseUrl: "http://127.0.0.1:" + root.portText
     readonly property bool calm: Theme.reduceMotion === true
     readonly property color ink: {
-        if (root.themeName === "dark") return "#eef3fb";
+        if (root.themeName === "dark") return "#f4f6fa";
         if (root.themeName === "light") return "#0f1722";
         return Theme.surfaceText;
     }
     readonly property color muted: {
-        if (root.themeName === "dark") return "#a9b4c4";
+        if (root.themeName === "dark") return "#9ba2ae";
         if (root.themeName === "light") return "#51607a";
         return Theme.surfaceVariantText !== undefined ? Theme.surfaceVariantText : Qt.rgba(0.65, 0.69, 0.76, 1);
     }
     readonly property color card: {
-        if (root.themeName === "dark") return "#171d27";
+        if (root.themeName === "dark") return "#0d0e12";
         if (root.themeName === "light") return "#ffffff";
         return Theme.surfaceContainerHigh !== undefined ? Theme.surfaceContainerHigh : Theme.surfaceContainer;
     }
     readonly property color cardInner: {
-        if (root.themeName === "dark") return "#10151d";
+        if (root.themeName === "dark") return "#08090c";
         if (root.themeName === "light") return "#eef2f8";
         return Theme.surfaceContainer !== undefined ? Theme.surfaceContainer : Theme.surfaceContainerHigh;
     }
     readonly property color accent: {
-        if (root.accentName === "violet") return "#9678ff";
-        if (root.accentName === "emerald") return "#3ddc84";
-        if (root.accentName === "sunset") return "#ff8a65";
-        if (root.accentName === "ocean") return "#4cc5f2";
+        if (root.accentName === "violet") return "#a78bfa";
+        if (root.accentName === "emerald") return "#4ade80";
+        if (root.accentName === "sunset") return "#ff9a76";
+        if (root.accentName === "ocean") return "#7dd3fc";
         return Theme.primary;
     }
     readonly property color accentInk: (root.accentName === "emerald" || root.accentName === "sunset" || root.accentName === "ocean") ? "#08121a" : "#ffffff"
@@ -70,7 +74,7 @@ PluginComponent {
     property string pairCode: "------"
     property string addressText: "no Wi-Fi address"
     property string receiveDir: ""
-    property string versionText: "1.0.2"
+    property string versionText: "1.0.3"
     property var devices: []
     property string devicesSig: ""
     property var recent: []
@@ -98,7 +102,7 @@ PluginComponent {
     property real doneFlash: 0
     property real liveGlow: 0
 
-    // Appearance (stored by neardropd, shared with the receive overlay)
+    // Appearance (stored by neardropd, shared with the widget animations)
     property string themeName: "dark"
     property string accentName: "ocean"
     property real animSpeed: 1.0
@@ -115,6 +119,9 @@ PluginComponent {
     property string prepareSig: ""
     property var sendJob: ({})
     property string sendSig: ""
+    property var incomingRequest: ({})
+    property string incomingRequestSig: ""
+    property real receiveClock: 0
     property var nearby: []
     property string nearbySig: ""
     property string nearbyTargetId: ""
@@ -129,7 +136,26 @@ PluginComponent {
     readonly property bool sending: root.online && root.sendJob.active === true
     readonly property bool preparing: root.online && root.prepare.active === true
     readonly property bool sendDoneIdle: root.sendJob.done === true && root.sendJob.active !== true
-    readonly property bool sendReady: root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending
+    readonly property bool requestPending: root.online && root.incomingRequest && root.incomingRequest.status === "pending"
+    readonly property bool sendWaiting: root.online && root.sendJob.waiting === true
+    readonly property bool pillQuestion: !root.receiving && (root.requestPending || root.sendWaiting)
+    readonly property string pillReceiveText: "Receiving… " + Math.round(root.shownPercent) + "%"
+    readonly property string pillSpeedText: root.receiving ? root.formatSpeed(root.transfer.speed) : ""
+    readonly property string pillQuestionText: root.requestPending
+        ? ((root.incomingRequest.name || "Phone") + " asks to send files ?")
+        : "Waiting for phone approval ?"
+    readonly property string requestTitleText: root.requestPending
+        ? ((root.incomingRequest.name || "Phone") + " wants to send " + ((root.incomingRequest.files || 1) === 1 ? "1 file" : ((root.incomingRequest.files || 1) + " files")))
+        : ""
+    readonly property string requestDetailText: {
+        if (!root.requestPending) return "";
+        const parts = [];
+        if (root.incomingRequest.first_file) parts.push(String(root.incomingRequest.first_file));
+        if (root.incomingRequest.bytes > 0) parts.push(root.formatSize(root.incomingRequest.bytes));
+        parts.push("Not paired · Allow or deny on this PC");
+        return parts.join(" · ");
+    }
+    readonly property bool sendReady: root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending && !root.sendWaiting
     readonly property int activeTab: root.uiTab
     readonly property var sendTarget: {
         for (let i = 0; i < root.nearby.length; i++) {
@@ -154,22 +180,26 @@ PluginComponent {
         if (root.lastDone.duration > 0) parts.push(root.formatDuration(root.lastDone.duration));
         return parts.join(" · ");
     }
-    readonly property string heroPercentText: root.receiving ? (Math.round(root.shownPercent) + "%") : (root.showDone ? String(root.lastDone.count || 1) : "Ready")
+    readonly property string heroPercentText: root.receiving
+        ? (Math.round(root.shownPercent) + "%")
+        : (root.requestPending ? "?" : (root.showDone ? String(root.lastDone.count || 1) : "Ready"))
     readonly property string heroLabelText: root.receiving
-        ? (root.transfer.total > 1 ? ((root.transfer.index || 1) + " of " + root.transfer.total) : "Receiving")
-        : (root.showDone ? ((root.lastDone.count || 1) === 1 ? "file" : "files") : (root.preparing ? "Get ready" : "Waiting for phone"))
+        ? (root.transfer.total > 1 ? ((root.transfer.index || 1) + " of " + root.transfer.total) : "Receiving…")
+        : (root.requestPending ? "Allow or deny" : (root.showDone ? ((root.lastDone.count || 1) === 1 ? "file" : "files") : (root.preparing ? "Get ready" : "Waiting for phone")))
     readonly property string heroTitleText: root.receiving
         ? ("Receiving from " + (root.transfer.from || "Phone"))
-        : (root.showDone ? root.doneTitle : (root.preparing ? "Ready to receive…" : "Ready for your phone"))
+        : (root.requestPending ? ("Transfer request from " + (root.incomingRequest.name || "Phone")) : (root.showDone ? root.doneTitle : (root.preparing ? "Ready to receive…" : "Ready for your phone")))
     readonly property string heroSubtitleText: root.receiving
         ? (root.transfer.file || "Incoming file…")
-        : (root.showDone ? root.doneSubtitle : (root.preparing ? "NearDrop is opening on your phone. Keep both devices on this Wi-Fi." : "Open NearDrop on Android and send files to this PC."))
+        : (root.requestPending ? "Unpaired device · Allow or deny above" : (root.showDone ? root.doneSubtitle : (root.preparing ? "NearDrop is opening on your phone. Keep both devices on this Wi-Fi." : "Open NearDrop on Android and send files to this PC.")))
     readonly property string sendTitle: {
         if (root.sending) return "Sending to " + (root.sendJob.to || "phone");
+        if (root.sendWaiting) return "Waiting for the phone…";
         if (root.sendDoneIdle) return "Files sent";
         return "Send to a phone";
     }
     readonly property string sendSubtitle: {
+        if (root.sendWaiting) return "Accept the transfer request on the phone ?";
         if (root.sendJob.active === true) return (root.sendJob.file || "Sending…");
         if (root.sendJob.error) return String(root.sendJob.error);
         if (root.sendJob.done === true) {
@@ -281,6 +311,20 @@ PluginComponent {
         }
     }
 
+    function decideRequest(allow) {
+        const req = root.incomingRequest || {};
+        if (!req.id || req.status !== "pending") return;
+        const id = String(req.id);
+        const nextRequest = {};
+        for (const key in req) nextRequest[key] = req[key];
+        nextRequest.status = allow ? "allowed" : "denied";
+        root.incomingRequest = nextRequest;
+        root.incomingRequestSig = "";
+        root.post("/v1/admin/request", { id: id, allow: allow === true }, function() {
+            root.flashAction(allow ? "Transfer allowed. Keep both devices on this Wi-Fi." : "Transfer request denied.", allow === true);
+            root.refresh();
+        }, allow ? "Could not allow this transfer." : "Could not deny this transfer.");
+    }
     function refresh() {
         if (root.pollBusy) return;
         root.pollBusy = true;
@@ -346,7 +390,7 @@ PluginComponent {
         if (addr !== root.addressText) root.addressText = addr;
         const dir = data.receive_dir ? String(data.receive_dir) : "";
         if (dir !== root.receiveDir) root.receiveDir = dir;
-        const ver = data.version ? String(data.version) : "1.0.2";
+        const ver = data.version ? String(data.version) : "1.0.3";
         if (ver !== root.versionText) root.versionText = ver;
 
         const devs = data.devices || [];
@@ -468,9 +512,24 @@ PluginComponent {
             root.prepare = pr;
         }
 
+        const rq = data.request || {};
+        const rqSig = [
+            rq.id || "",
+            rq.status || "",
+            rq.name || "",
+            rq.files || 0,
+            Math.round(Number(rq.bytes || 0) / 8192),
+            rq.first_file || ""
+        ].join("|");
+        if (rqSig !== root.incomingRequestSig) {
+            root.incomingRequestSig = rqSig;
+            root.incomingRequest = rq;
+        }
+
         const sj = data.send || {};
         const sgsig = [
             sj.active ? 1 : 0,
+            sj.waiting ? 1 : 0,
             sj.done ? 1 : 0,
             sj.error || "",
             sj.file || "",
@@ -727,7 +786,7 @@ PluginComponent {
         root.sendFiles = [];
     }
     function startSend() {
-        if (root.sending) return;
+        if (root.sending || root.sendWaiting) return;
         if (!root.sendTarget) {
             root.flashAction("Pick a phone first.", false);
             return;
@@ -761,7 +820,7 @@ PluginComponent {
     // ------------------------------------------------------------------
     Timer {
         id: pollTimer
-        interval: (root.receiving || root.sending || root.preparing) ? 160 : (root.activeTab === 2 ? 900 : 1200)
+        interval: (root.receiving || root.sending || root.preparing || root.requestPending || root.sendWaiting) ? 160 : (root.activeTab === 2 ? 900 : 1200)
         repeat: true
         running: true
         triggeredOnStart: true
@@ -781,6 +840,13 @@ PluginComponent {
         repeat: true
         running: root.sending && root.activeTab === 1 && !root.calm
         onTriggered: root.starTick = root.starTick + 1
+    }
+    Timer {
+        id: receiveAnimTimer
+        interval: 40
+        repeat: true
+        running: root.receiving && !root.calm
+        onTriggered: root.receiveClock = root.receiveClock + 0.04
     }
     Timer {
         id: doneHideTimer
@@ -1022,6 +1088,10 @@ PluginComponent {
         Item {
             id: hRoot
             readonly property real th: (parent && parent.widgetThickness !== undefined) ? parent.widgetThickness : 30
+            // DMS sizes the pill from implicit*; without these the capsule
+            // overflowed its slot and overlapped the clock / date next to it.
+            implicitWidth: width
+            implicitHeight: height
             width: hCapsule.width
             height: th
 
@@ -1035,7 +1105,9 @@ PluginComponent {
                 border.width: 1
                 border.color: root.receiving
                     ? root.rgba(root.accent, 0.55)
-                    : (root.showDone ? root.rgba(root.okColor, 0.5) : root.rgba(root.ink, 0.12))
+                    : (root.pillQuestion
+                        ? root.rgba(root.accent, 0.60)
+                        : (root.showDone ? root.rgba(root.okColor, 0.5) : root.rgba(root.ink, 0.12)))
                 Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 Behavior on border.color { ColorAnimation { duration: 200 } }
 
@@ -1043,14 +1115,14 @@ PluginComponent {
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    width: Math.min(parent.width * 0.6, 88)
+                    width: Math.min(parent.width * 0.6, 110)
                     radius: parent.radius
-                    visible: root.receiving || root.showDone
+                    visible: root.receiving || root.pillQuestion || root.showDone
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop {
                             position: 0.0
-                            color: root.rgba(root.receiving ? root.accent : root.okColor, root.receiving ? 0.24 : 0.14)
+                            color: root.rgba(root.receiving || root.pillQuestion ? root.accent : root.okColor, root.receiving ? 0.26 : (root.pillQuestion ? 0.20 : 0.14))
                         }
                         GradientStop { position: 1.0; color: root.rgba(root.accent, 0.0) }
                     }
@@ -1093,11 +1165,41 @@ PluginComponent {
                             value: root.receiving ? root.shownPercent / 100 : (root.showDone ? 1 : 0)
                             fillColor: (root.showDone && !root.receiving) ? root.okColor : root.accent
                         }
+                        Rectangle {
+                            visible: root.pillQuestion
+                            anchors.fill: parent
+                            radius: 10
+                            color: root.rgba(root.accent, 0.16)
+                            border.width: 1
+                            border.color: root.rgba(root.accent, 0.5)
+                            StyledText {
+                                anchors.centerIn: parent
+                                text: "?"
+                                color: root.accent
+                                font.pixelSize: 13
+                                font.weight: Font.Bold
+                            }
+                        }
                         NdIcon {
                             anchors.centerIn: parent
+                            visible: !root.receiving && !root.showDone && !root.pillQuestion
                             name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : "send")
                             size: 11
                             color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.ink)
+                        }
+                        NdIcon {
+                            anchors.centerIn: parent
+                            visible: root.receiving
+                            name: "arrow_downward"
+                            size: 11
+                            color: root.accent
+                        }
+                        NdIcon {
+                            anchors.centerIn: parent
+                            visible: root.showDone && !root.receiving
+                            name: "check"
+                            size: 11
+                            color: root.okColor
                         }
                     }
                     Item {
@@ -1107,14 +1209,40 @@ PluginComponent {
                         StyledText {
                             id: hPct
                             anchors.verticalCenter: parent.verticalCenter
-                            text: Math.round(root.shownPercent) + "%"
+                            text: root.pillReceiveText
                             color: root.ink
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Font.Bold
                         }
                     }
                     Item {
-                        visible: !root.receiving && root.showDone
+                        visible: root.receiving && root.pillSpeedText !== ""
+                        width: hSpeed.implicitWidth
+                        height: 20
+                        StyledText {
+                            id: hSpeed
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.pillSpeedText
+                            color: root.accent
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                        }
+                    }
+                    Item {
+                        visible: root.pillQuestion
+                        width: hQuestion.implicitWidth
+                        height: 20
+                        StyledText {
+                            id: hQuestion
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.pillQuestionText
+                            color: root.accent
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Bold
+                        }
+                    }
+                    Item {
+                        visible: !root.receiving && !root.pillQuestion && root.showDone
                         width: hDone.implicitWidth
                         height: 20
                         StyledText {
@@ -1127,7 +1255,7 @@ PluginComponent {
                         }
                     }
                     Item {
-                        visible: !root.receiving && !root.showDone
+                        visible: !root.receiving && !root.pillQuestion && !root.showDone
                         width: hIdle.implicitWidth
                         height: 20
                         StyledText {
@@ -1148,6 +1276,8 @@ PluginComponent {
         Item {
             id: vRoot
             readonly property real th: (parent && parent.widgetThickness !== undefined) ? parent.widgetThickness : 34
+            implicitWidth: width
+            implicitHeight: height
             width: th
             height: vCapsule.height
 
@@ -1161,7 +1291,9 @@ PluginComponent {
                 border.width: 1
                 border.color: root.receiving
                     ? root.rgba(root.accent, 0.55)
-                    : (root.showDone ? root.rgba(root.okColor, 0.5) : root.rgba(root.ink, 0.12))
+                    : (root.pillQuestion
+                        ? root.rgba(root.accent, 0.60)
+                        : (root.showDone ? root.rgba(root.okColor, 0.5) : root.rgba(root.ink, 0.12)))
                 Behavior on height { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
                 Rectangle {
@@ -1187,11 +1319,41 @@ PluginComponent {
                             value: root.receiving ? root.shownPercent / 100 : (root.showDone ? 1 : 0)
                             fillColor: (root.showDone && !root.receiving) ? root.okColor : root.accent
                         }
+                        Rectangle {
+                            visible: root.pillQuestion
+                            anchors.fill: parent
+                            radius: 10
+                            color: root.rgba(root.accent, 0.16)
+                            border.width: 1
+                            border.color: root.rgba(root.accent, 0.5)
+                            StyledText {
+                                anchors.centerIn: parent
+                                text: "?"
+                                color: root.accent
+                                font.pixelSize: 13
+                                font.weight: Font.Bold
+                            }
+                        }
                         NdIcon {
                             anchors.centerIn: parent
-                            name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : "send")
+                            visible: root.receiving
+                            name: "arrow_downward"
                             size: 11
-                            color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.ink)
+                            color: root.accent
+                        }
+                        NdIcon {
+                            anchors.centerIn: parent
+                            visible: root.showDone && !root.receiving
+                            name: "check"
+                            size: 11
+                            color: root.okColor
+                        }
+                        NdIcon {
+                            anchors.centerIn: parent
+                            visible: !root.receiving && !root.showDone && !root.pillQuestion
+                            name: "send"
+                            size: 11
+                            color: root.ink
                         }
                     }
                     StyledText {
@@ -1201,6 +1363,16 @@ PluginComponent {
                         text: Math.round(root.shownPercent) + "%"
                         rotation: 90
                         color: root.ink
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                    }
+                    StyledText {
+                        visible: root.pillQuestion
+                        width: 20
+                        horizontalAlignment: Text.AlignHCenter
+                        text: root.requestPending ? "Allow ?" : "Send ?"
+                        rotation: 90
+                        color: root.accent
                         font.pixelSize: 9
                         font.weight: Font.Bold
                     }
@@ -1383,6 +1555,98 @@ PluginComponent {
                                 width: receivePage.width
                                 spacing: 12
 
+                                // Unpaired transfer request: Allow / Deny banner
+                                Rectangle {
+                                    visible: root.requestPending
+                                    width: parent.width
+                                    height: reqCol.implicitHeight + 28
+                                    radius: 22
+                                    color: root.card
+                                    border.width: 1
+                                    border.color: root.rgba(root.accent, 0.55)
+                                    clip: true
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        height: 96
+                                        gradient: Gradient {
+                                            GradientStop { position: 0.0; color: root.rgba(root.accent, 0.20) }
+                                            GradientStop { position: 1.0; color: root.rgba(root.accent, 0.0) }
+                                        }
+                                    }
+
+                                    Column {
+                                        id: reqCol
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.leftMargin: 16
+                                        anchors.rightMargin: 16
+                                        spacing: 10
+
+                                        Row {
+                                            spacing: 10
+                                            Rectangle {
+                                                width: 36
+                                                height: 36
+                                                radius: 18
+                                                color: root.rgba(root.accent, 0.18)
+                                                border.width: 1
+                                                border.color: root.rgba(root.accent, 0.5)
+                                                StyledText {
+                                                    anchors.centerIn: parent
+                                                    text: "?"
+                                                    color: root.accent
+                                                    font.pixelSize: 18
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+                                            Column {
+                                                width: reqCol.width - 46
+                                                spacing: 2
+                                                SectionLabel { text: "TRANSFER REQUEST" }
+                                                StyledText {
+                                                    width: parent.width
+                                                    text: root.requestTitleText
+                                                    color: root.ink
+                                                    font.pixelSize: Theme.fontSizeMedium
+                                                    font.weight: Font.Bold
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                                StyledText {
+                                                    width: parent.width
+                                                    visible: root.requestDetailText !== ""
+                                                    text: root.requestDetailText
+                                                    color: root.muted
+                                                    font.pixelSize: Theme.fontSizeSmall
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                            }
+                                        }
+                                        Row {
+                                            spacing: 8
+                                            NdButton {
+                                                width: (reqCol.width - 8) / 2
+                                                height: 38
+                                                danger: true
+                                                icon: "close"
+                                                text: "Deny"
+                                                onClicked: root.decideRequest(false)
+                                            }
+                                            NdButton {
+                                                width: (reqCol.width - 8) / 2
+                                                height: 38
+                                                primary: true
+                                                icon: "check"
+                                                text: "Allow"
+                                                onClicked: root.decideRequest(true)
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Rectangle {
                                     id: heroCard
                                     width: parent.width
@@ -1413,6 +1677,67 @@ PluginComponent {
                                         opacity: root.doneFlash
                                     }
 
+                                    // Receive animation: stars and sparks flow into the ring.
+                                    Canvas {
+                                        id: receiveStars
+                                        anchors.fill: parent
+                                        visible: root.receiving
+                                        opacity: root.receiving ? 1 : 0
+                                        property real ticker: root.receiveClock * root.animSpeed + root.liveGlow + root.shownPercent * 0.01 + root.starDensity
+                                        onTickerChanged: requestPaint()
+                                        onWidthChanged: requestPaint()
+                                        onHeightChanged: requestPaint()
+                                        onPaint: {
+                                            var ctx = getContext("2d");
+                                            var w = width;
+                                            var h = height;
+                                            ctx.clearRect(0, 0, w, h);
+                                            var accentHex = root.accentName === "violet" ? "#a78bfa"
+                                                : (root.accentName === "emerald" ? "#4ade80"
+                                                : (root.accentName === "sunset" ? "#ff9a76" : "#7dd3fc"));
+                                            var cx = w / 2;
+                                            var cy = 83;
+                                            var t = root.receiveClock * Math.max(0.35, root.animSpeed);
+                                            // Pulsing halo around the ring.
+                                            var pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+                                            var halo = ctx.createRadialGradient(cx, cy, 38, cx, cy, 118);
+                                            halo.addColorStop(0, root.rgbaCss(accentHex, 0.16 + 0.08 * pulse));
+                                            halo.addColorStop(0.6, root.rgbaCss(accentHex, 0.05));
+                                            halo.addColorStop(1, root.rgbaCss(accentHex, 0));
+                                            ctx.fillStyle = halo;
+                                            ctx.fillRect(0, 0, w, h);
+                                            var count = Math.round(30 * Math.max(0.4, Math.min(1.5, root.starDensity)));
+                                            for (var i = 0; i < count; i++) {
+                                                var sx = Math.abs(Math.sin((i + 1) * 12.9898) * 43758.5453) % 1;
+                                                var sp = Math.abs(Math.sin((i + 1) * 78.233) * 12345.678) % 1;
+                                                var rr = 0.7 + (Math.abs(Math.sin((i + 1) * 3.17) * 99.13) % 1) * 1.8;
+                                                var gold = i % 4 === 0;
+                                                var phase = (sx + t * (0.34 + sp * 0.42)) % 1.0;
+                                                var angle = (i / count) * Math.PI * 2 + t * 0.45 + sp * 0.8;
+                                                var radius = 86 + (1.0 - phase) * 64;
+                                                var x = cx + Math.cos(angle) * radius;
+                                                var y = cy + Math.sin(angle) * radius * 0.82;
+                                                var a = Math.sin(Math.min(1, phase) * Math.PI) * (0.45 + 0.55 * sp);
+                                                ctx.globalAlpha = Math.max(0, Math.min(1, a));
+                                                ctx.fillStyle = gold ? "#f5cd82" : accentHex;
+                                                ctx.beginPath();
+                                                ctx.arc(x, y, rr, 0, Math.PI * 2);
+                                                ctx.fill();
+                                                // Short trail toward the ring.
+                                                var tx = cx + Math.cos(angle) * (radius - 10);
+                                                var ty = cy + Math.sin(angle) * (radius - 10) * 0.82;
+                                                ctx.globalAlpha = Math.max(0, Math.min(1, a * 0.4));
+                                                ctx.strokeStyle = accentHex;
+                                                ctx.lineWidth = 1;
+                                                ctx.beginPath();
+                                                ctx.moveTo(x, y);
+                                                ctx.lineTo(tx, ty);
+                                                ctx.stroke();
+                                            }
+                                            ctx.globalAlpha = 1;
+                                        }
+                                    }
+
                                     Column {
                                         id: heroCol
                                         anchors.horizontalCenter: parent.horizontalCenter
@@ -1430,6 +1755,7 @@ PluginComponent {
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                                 width: 150
                                                 height: 150
+                                                scale: root.receiving ? (0.97 + 0.05 * root.liveGlow) : 1.0
                                                 Repeater {
                                                     model: 44
                                                 Rectangle {
@@ -1484,10 +1810,20 @@ PluginComponent {
                                                     height: 28
                                                     NdIcon {
                                                         anchors.centerIn: parent
+                                                        visible: !root.requestPending
                                                         name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : (root.preparing ? "wifi_tethering" : "wifi"))
                                                         size: 26
                                                         color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.muted)
                                                     }
+                                                }
+                                                StyledText {
+                                                    visible: root.requestPending
+                                                    width: parent.width
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: "?"
+                                                    color: root.accent
+                                                    font.pixelSize: 24
+                                                    font.weight: Font.Bold
                                                 }
                                                 StyledText {
                                                     width: parent.width
@@ -1804,18 +2140,20 @@ PluginComponent {
                                             height: 28
                                             NdIcon {
                                                 anchors.centerIn: parent
-                                                name: root.sending ? "upload" : (root.sendDoneIdle ? "check_circle" : "north")
+                                                name: root.sendWaiting ? "hourglass_top" : (root.sending ? "upload" : (root.sendDoneIdle ? "check_circle" : "north"))
                                                 size: 26
-                                                color: root.sending ? root.accent : (root.sendDoneIdle ? root.okColor : root.muted)
+                                                color: (root.sending || root.sendWaiting) ? root.accent : (root.sendDoneIdle ? root.okColor : root.muted)
                                             }
                                         }
                                         StyledText {
                                             width: parent.width
                                             horizontalAlignment: Text.AlignHCenter
-                                            text: root.sending
-                                                ? (Math.round(root.sendShownPercent) + "%")
-                                                : (root.sendDoneIdle ? "Sent" : "Drop files here")
-                                            color: root.ink
+                                            text: root.sendWaiting
+                                                ? "?"
+                                                : (root.sending
+                                                    ? (Math.round(root.sendShownPercent) + "%")
+                                                    : (root.sendDoneIdle ? "Sent" : "Drop files here"))
+                                            color: root.sendWaiting ? root.accent : root.ink
                                             font.pixelSize: 24
                                             font.weight: Font.Bold
                                         }
@@ -1839,7 +2177,7 @@ PluginComponent {
                                         Item {
                                             width: parent.width
                                             height: 6
-                                            visible: root.sending || root.sendDoneIdle
+                                            visible: (root.sending || root.sendDoneIdle) && !root.sendWaiting
                                             Rectangle {
                                                 anchors.centerIn: parent
                                                 width: 240
@@ -2070,7 +2408,7 @@ PluginComponent {
                                                             width: parent.width
                                                             spacing: 1
                                                             StyledText { width: parent.width; text: modelData.name || "Android"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium; elide: Text.ElideRight }
-                                                            StyledText { width: parent.width; text: (modelData.host || "") + ":" + (modelData.port || 0); color: root.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                                                            StyledText { width: parent.width; text: (modelData.host || "") + ":" + (modelData.port || 0) + " · " + (modelData.paired ? "Paired" : "Not paired · Allow on phone"); color: modelData.paired ? root.muted : root.accent; font.pixelSize: 11; elide: Text.ElideRight }
                                                         }
                                                     }
                                                     Item {
@@ -2101,14 +2439,16 @@ PluginComponent {
                                     icon: root.sending ? "hourglass_top" : "send"
                                     text: root.sending
                                         ? "Sending…"
-                                        : (root.sendReady
+                                        : (root.sendWaiting
+                                            ? "Waiting for approval on the phone…"
+                                            : (root.sendReady
                                             ? ("Send " + root.sendFiles.length + (root.sendFiles.length === 1 ? " file to " : " files to ") + (root.sendTarget.name || "phone"))
-                                            : "Pick a phone and files")
+                                            : "Pick a phone and files"))
                                     onClicked: root.startSend()
                                 }
                                 StyledText {
                                     width: parent.width
-                                    text: "The phone must be paired with this PC or visible in the Android Local screen. Sending uses the same Wi-Fi network."
+                                    text: "Paired phones receive files without asking. For an unpaired phone, accept the Allow / Deny request on the phone. Sending uses the same Wi-Fi network."
                                     color: root.muted
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -2827,7 +3167,7 @@ PluginComponent {
                                         }
                                         StyledText {
                                             width: parent.width
-                                            text: "Theme, accent, animation speed and star density apply to the receive overlay (Ready to receive…, stars, accent) and to this widget's animations."
+                                            text: "Theme, accent, animation speed and star density apply to this widget's cards, capsule and receive animation."
                                             color: root.muted
                                             font.pixelSize: 11
                                             wrapMode: Text.WordWrap
@@ -2925,7 +3265,7 @@ PluginComponent {
 
                                 StyledText {
                                     width: parent.width
-                                    text: "Tip: while files arrive the bar pill shows a live ring and percent; when the batch finishes it turns into a green check for a few seconds. Escape closes the receive overlay. The CLI fallback is neardropctl (status, code, folder, check-update)."
+                                    text: "Tip: while files arrive the capsule shows Receiving… with the percent and speed; an unpaired request shows a “?” until you Allow or Deny it. When the batch finishes it turns into a green check for a few seconds. The CLI fallback is neardropctl (status, code, folder, check-update)."
                                     color: root.muted
                                     font.pixelSize: Theme.fontSizeSmall
                                     wrapMode: Text.WordWrap

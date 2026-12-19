@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.0.2",
+            summary = "NearDrop 1.0.2 brings unpaired transfers with Allow / Deny, a live receive card, background request actions and a HyperIsland-friendly notification.",
+            changes = listOf(
+                "Unpaired PCs can now send files to your phone: a Transfer request card appears in Receive (or as a notification with Allow / Deny while NearDrop runs in the background). Paired PCs still send without asking.",
+                "New Receive card and background notification with “Receiving… 42%”, the file name, the amount received and the live speed.",
+                "Sending to an unpaired PC discovered on the same Wi-Fi now shows “? · Allow on PC” while waiting for Allow on the PC, then uploads without pairing.",
+                "Best-effort Xiaomi HyperIsland / focus notification payload on the transfer and status notifications, with the normal Android notification as fallback.",
+                "Version 1.0.2 (versionCode 52).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.0.1",
             summary = "NearDrop 1.0.1 adds the Ready to receive signal on the PC and sending files from the PC to the phone. On the PC everything now lives in the DMS widget.",
             changes = listOf(

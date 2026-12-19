@@ -150,7 +150,6 @@ require_sources() {
     for f in \
         "$SCRIPT_DIR/neardropd" \
         "$SCRIPT_DIR/neardropctl" \
-        "$SCRIPT_DIR/neardrop-overlay" \
         "$SCRIPT_DIR/systemd/neardropd.service" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" \
@@ -194,123 +193,29 @@ remove_legacy_install() {
     ok "Old SimpleDrop service, binaries and DMS plugin removed (old config and received files are kept)."
 }
 
-gtk_available() {
-    python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk; import cairo' >/dev/null 2>&1
-}
-
-layer_shell_available() {
-    python3 -c 'import gi; gi.require_version("GtkLayerShell", "0.1"); from gi.repository import GtkLayerShell' >/dev/null 2>&1
-}
-
-ensure_layer_shell() {
-    if layer_shell_available; then
-        ok "Layer shell ready (borderless dimmed receive overlay on Wayland)"
-        return 0
-    fi
-    if [ "${NEARDROP_LAYER_SHELL_AUTO_INSTALL:-1}" != "0" ]; then
-        if command -v apt-get >/dev/null 2>&1; then
-            run_pkg_install apt-get install -y gir1.2-gtklayershell-0.1 >/dev/null 2>&1 || true
-        elif command -v dnf >/dev/null 2>&1; then
-            run_pkg_install dnf install -y gtk-layer-shell >/dev/null 2>&1 || true
-        elif command -v pacman >/dev/null 2>&1; then
-            run_pkg_install pacman -S --noconfirm gtk-layer-shell >/dev/null 2>&1 || true
-        elif command -v zypper >/dev/null 2>&1; then
-            run_pkg_install zypper install -y typelib-1_0-GtkLayerShell-0_1 >/dev/null 2>&1 || true
-        fi
-    fi
-    if layer_shell_available; then
-        ok "Layer shell installed (borderless dimmed receive overlay on Wayland)"
-    else
-        info "gtk-layer-shell not installed: the receive overlay works as a fullscreen window. Install gtk-layer-shell for a borderless dimmed overlay."
-    fi
-    return 0
-}
-
-run_pkg_install() {
-    if [ "$(id -u)" = "0" ]; then
-        "$@"
-    elif command -v sudo >/dev/null 2>&1; then
-        sudo "$@"
-    else
-        return 1
-    fi
-}
-
-ensure_gtk_deps() {
-    if gtk_available; then
-        ok "GTK3 + PyGObject ready for the receive overlay"
-        return 0
-    fi
-    if [ "${NEARDROP_GTK_AUTO_INSTALL:-1}" = "0" ]; then
-        warn "GTK3 / PyGObject missing; the receive overlay will not start."
-        warn "Install python3-gi, python3-gi-cairo and gir1.2-gtk-3.0 (Debian/Ubuntu) or python3-gobject, gtk3 and python3-cairo (Fedora)."
-        return 1
-    fi
-    local hint=""
-    if command -v apt-get >/dev/null 2>&1; then
-        step "Installing GTK3 / PyGObject for the receive overlay: python3-gi python3-gi-cairo gir1.2-gtk-3.0"
-        hint="sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0"
-        if run_pkg_install apt-get update -qq >/dev/null 2>&1 \
-            && run_pkg_install apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 >/dev/null 2>&1 \
-            && gtk_available; then
-            ok "GTK3 + PyGObject installed"
-            return 0
-        fi
-    elif command -v dnf >/dev/null 2>&1; then
-        step "Installing GTK3 / PyGObject for the receive overlay: python3-gobject gtk3 python3-cairo"
-        hint="sudo dnf install -y python3-gobject gtk3 python3-cairo"
-        if run_pkg_install dnf install -y python3-gobject gtk3 python3-cairo >/dev/null 2>&1 && gtk_available; then
-            ok "GTK3 + PyGObject installed"
-            return 0
-        fi
-    elif command -v pacman >/dev/null 2>&1; then
-        step "Installing GTK3 / PyGObject for the receive overlay: python-gobject gtk3 python-cairo"
-        hint="sudo pacman -S --noconfirm python-gobject gtk3 python-cairo"
-        if run_pkg_install pacman -S --noconfirm python-gobject gtk3 python-cairo >/dev/null 2>&1 && gtk_available; then
-            ok "GTK3 + PyGObject installed"
-            return 0
-        fi
-    elif command -v zypper >/dev/null 2>&1; then
-        step "Installing GTK3 / PyGObject for the receive overlay: python3-gobject gtk3 python3-cairo"
-        hint="sudo zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0"
-        if run_pkg_install zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0 >/dev/null 2>&1 && gtk_available; then
-            ok "GTK3 + PyGObject installed"
-            return 0
-        fi
-    else
-        hint="install GTK3 and PyGObject (python3-gi, gir1.2-gtk-3.0) with your package manager"
-    fi
-    warn "GTK3 / PyGObject could not be installed automatically; the receive overlay will not start."
-    warn "Install them with: $hint"
-    warn "Then run: ./install.sh update"
-    return 1
-}
-
 install_binaries() {
     install -d -m 0755 "$BIN_DIR"
     install -m 0755 "$SCRIPT_DIR/neardropd" "$BIN_DIR/neardropd"
     install -m 0755 "$SCRIPT_DIR/neardropctl" "$BIN_DIR/neardropctl"
-    install -m 0755 "$SCRIPT_DIR/neardrop-overlay" "$BIN_DIR/neardrop-overlay"
-    # 1.0.1 removes the separate GTK settings app: everything lives in the DMS widget.
-    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui"
+    # 1.0.1 removed the separate GTK settings app; 1.0.3 removes the fullscreen overlay.
+    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-overlay"
     install -d -m 0755 "$UNIT_DIR"
     install -m 0644 "$SCRIPT_DIR/systemd/neardropd.service" "$UNIT_DIR/$SERVICE_NAME.service"
-    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-overlay)"
+    ok "Programs installed in $BIN_DIR (neardropd, neardropctl)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
 }
 
 install_ui() {
-    # Remove the old browser web UI, the separate GTK settings app and its menu entry.
+    # Remove the old browser web UI, the separate GTK settings app, the old overlay and its menu entry.
     rm -rf "$LEGACY_UI_DIR"
-    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$APPS_DIR/neardrop.desktop" "$ICON_DIR/neardrop.svg"
+    rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-overlay" "$APPS_DIR/neardrop.desktop" "$ICON_DIR/neardrop.svg"
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database -q "$APPS_DIR" >/dev/null 2>&1 || true
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
     fi
-    ok "Receive overlay installed: $BIN_DIR/neardrop-overlay (GTK3, borderless on Wayland)"
-    ok "Settings live in the NearDrop DMS widget (no separate PC window)"
+    ok "All PC controls and receive animation live in the NearDrop DMS widget"
 }
 
 install_plugin() {
@@ -421,8 +326,6 @@ action_install() {
     require_sources || return 1
     remove_legacy_install
     step "Installing NearDrop $(source_version) from $SCRIPT_DIR"
-    ensure_gtk_deps || true
-    ensure_layer_shell || true
     install_binaries || return 1
     install_ui
     install_plugin
@@ -438,8 +341,6 @@ action_update() {
     old="$(installed_version)"
     remove_legacy_install
     step "Updating NearDrop: ${old:-not installed} -> $(source_version)"
-    ensure_gtk_deps || true
-    ensure_layer_shell || true
     install_binaries || return 1
     install_ui
     install_plugin
@@ -500,21 +401,6 @@ action_status() {
         echo "  DMS plugin       : $(plugin_version "$dir" || echo missing)  ($dir)"
     done < <(plugin_targets)
     [ "$plugin_ok" -eq 1 ] || echo "  DMS plugin       : not found"
-    if [ -x "$BIN_DIR/neardrop-overlay" ]; then
-        echo "  Overlay          : installed  ($BIN_DIR/neardrop-overlay)"
-    else
-        echo "  Overlay          : not installed"
-    fi
-    if gtk_available; then
-        echo "  GTK3 / PyGObject : ready"
-    else
-        echo "  GTK3 / PyGObject : missing (overlay cannot start)"
-    fi
-    if layer_shell_available; then
-        echo "  Layer shell      : ready (borderless dimmed overlay)"
-    else
-        echo "  Layer shell      : not installed (overlay falls back to a fullscreen window)"
-    fi
     echo
     if [ -n "$svc" ] && [ -n "$src" ] && [ "$svc" != "$src" ]; then
         warn "The running service ($svc) is not the version in this folder ($src)."
@@ -561,23 +447,6 @@ action_doctor() {
         problems=$((problems + 1))
     fi
 
-    if [ -x "$BIN_DIR/neardrop-overlay" ]; then
-        ok "Receive overlay found: $BIN_DIR/neardrop-overlay"
-    else
-        fail "Receive overlay missing: $BIN_DIR/neardrop-overlay -> ./install.sh update"
-        problems=$((problems + 1))
-    fi
-    if gtk_available; then
-        ok "GTK3 + PyGObject ready"
-    else
-        fail "GTK3 / PyGObject missing -> ./install.sh update (installs python3-gi, python3-gi-cairo, gir1.2-gtk-3.0 or Fedora equivalents)"
-        problems=$((problems + 1))
-    fi
-    if layer_shell_available; then
-        ok "gtk-layer-shell ready (borderless dimmed overlay on Wayland)"
-    else
-        warn "gtk-layer-shell not installed: the overlay falls back to a fullscreen window (install gtk-layer-shell)"
-    fi
     if service_active; then
         svc="$(service_version)"
         if [ -n "$svc" ] && [ "$svc" = "$src" ]; then
@@ -677,10 +546,10 @@ NearDrop installer and manager (source version $(source_version))
 
 Usage: ./install.sh [action]
 
-  install     install or update everything (programs, overlay, service, DMS plugin)
+  install     install or update everything (programs, service, DMS plugin)
   update      update to the version in this folder and restart the service
   status      show the version of this folder, the installed files and the running service
-  doctor      full check: versions, service, overlay, GTK3, plugin, firewall
+  doctor      full check: versions, service, plugin, firewall
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
   plugin      reinstall the DMS plugin only
