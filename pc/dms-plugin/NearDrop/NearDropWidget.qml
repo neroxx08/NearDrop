@@ -7,7 +7,7 @@ import qs.Widgets
 import qs.Modules.Plugins
 
 /*
- * NearDrop bar widget for DankMaterialShell / Dux Shell (0.9.3).
+ * NearDrop bar widget for DankMaterialShell / Dux Shell (1.0.0).
  *
  * The widget is the main control surface:
  *   bar pill - NearDrop at rest, live ring + percent while receiving,
@@ -45,7 +45,7 @@ PluginComponent {
     property string pairCode: "------"
     property string addressText: "no Wi-Fi address"
     property string receiveDir: ""
-    property string versionText: "0.9.3"
+    property string versionText: "1.0.0"
     property var devices: []
     property string devicesSig: ""
     property var recent: []
@@ -218,7 +218,7 @@ PluginComponent {
         if (addr !== root.addressText) root.addressText = addr;
         const dir = data.receive_dir ? String(data.receive_dir) : "";
         if (dir !== root.receiveDir) root.receiveDir = dir;
-        const ver = data.version ? String(data.version) : "0.9.3";
+        const ver = data.version ? String(data.version) : "1.0.0";
         if (ver !== root.versionText) root.versionText = ver;
 
         const devs = data.devices || [];

@@ -13,6 +13,15 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.0.0",
+            summary = "NearDrop 1.0.0 restarts releases on a clean base: one release for Android (android-v) and one for Linux (linux-v). In-app updates keep working with the new Android tag.",
+            changes = listOf(
+                "Version 1.0.0 (versionCode 50); Android and Linux releases now use separate tags (android-v and linux-v) and old releases were removed.",
+                "Updates: the in-app update check now reads the android-v tag and ignores Linux releases, so Android updates install from inside the app again.",
+                "Everything from 0.9.3 is kept: Ready to send with star suction and liquid Send, liquid Profiles tabs, refresh rate picker and Preview Send button.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.9.3",
             summary = "Version aligned with NearDrop PC 0.9.3, now published as its own Android release. The Android app keeps everything from 0.9.2.",
             changes = listOf(

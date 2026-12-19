@@ -1,6 +1,6 @@
 # NearDrop for Linux (PC)
 
-Current PC version: **0.9.3**. The PC side is a background service, a command
+Current PC version: **1.0.0** (Linux release `linux-v1.0.0`). The PC side is a background service, a command
 line tool, a native GTK3 **settings window**, a borderless **receive overlay**
 and a DMS/Dux **bar widget** that is the main control surface. It works on
 Fedora Workstation (Niri + DankMaterialShell / Dux Shell) and was checked on
@@ -24,7 +24,8 @@ This folder holds the PC side of NearDrop:
   (`neardropctl ui`).
 - `neardrop-app`: the native PC **settings window** (Python 3 + PyGObject +
   GTK3). Configuration only: PC name, pair code, paired phones, save folder
-  with a folder picker, service info.
+  with a folder picker, service info, and **in-app updates** (check GitHub,
+  download and install the latest `linux-v` release).
 - `neardrop-overlay`: the native receive overlay (Python 3 + PyGObject + GTK3 +
   Cairo). On Wayland it uses gtk-layer-shell so it is a layer-shell surface,
   not a normal window: it covers the screen, dims the desktop underneath and
@@ -40,9 +41,30 @@ This folder holds the PC side of NearDrop:
   system package manager to install GTK3 / PyGObject when they are missing,
   and tries to install `gtk-layer-shell` for the borderless overlay.
 
-## What is new in 0.9.3
+## What is new in 1.0.0
 
-### Settings-only PC app
+### In-app updates (Linux)
+
+The **UPDATES** card at the bottom of the settings window checks GitHub for
+the newest stable `linux-v` release (draft and pre-release entries are
+skipped). It shows the available version and download size; **Install update**
+downloads the `.tar.gz` from the official GitHub release URL, checks every
+path in the archive before extracting it, runs `install.sh update` (your
+settings and received files are kept, the service restarts) and then offers
+**Restart settings** to reopen the new version. The **Check for updates**
+button is the only online request on the PC side, and it runs only when you
+click it. Errors show the reason (for example GitHub unreachable or installer
+output). The manual `./install.sh update` route still works.
+
+### Clean 1.0.0 releases
+
+Releases restart on a clean base at 1.0.0: `android-v1.0.0` for Android and
+`linux-v1.0.0` for Linux, with old 0.x releases and tags removed. Windows is
+not available yet; a future Windows build will use `pc-windows-v`.
+
+### Highlights from 0.9.3
+
+#### Settings-only PC app
 
 Open the settings window with `neardrop-ui`, `neardropctl ui`, `./install.sh ui`
 or the **NearDrop** entry in your application menu. It holds only the
@@ -154,23 +176,27 @@ Xvfb).
 Unpack the release archive, then run the manager:
 
 ```bash
-tar -xzf NearDrop-pc-0.9.3.tar.gz
-cd NearDrop-pc-0.9.3
+tar -xzf NearDrop-linux-1.0.0.tar.gz
+cd NearDrop-linux-1.0.0
 ./install.sh
 ```
 
-Coming from SimpleDrop: `./install.sh install` removes the old SimpleDrop
-service and binaries first. Old config and received files are kept.
-Coming from NearDrop PC 0.9.2 or older: `./install.sh update` replaces the
-binaries, installs `neardrop-app` (settings window) and `neardrop-overlay`,
-removes the old web UI folder `~/.local/share/neardrop/ui/`, updates the
-launcher, icon, menu entry and DMS widget, then restarts the service. Your
-settings and received files are kept.
+To update later, open the PC settings window and use **UPDATES → Check for
+updates → Install update**, then **Restart settings**; or unpack a newer
+`linux-v` archive and run `./install.sh update`. Your settings and received
+files are kept.
+
+Coming from 0.9.3 or older: install 1.0.0 once by hand from this archive
+(`./install.sh update`); from 1.0.0 on, later Linux releases install from the
+settings window. Coming from SimpleDrop: `./install.sh install` removes the
+old SimpleDrop service and binaries first, then installs `neardrop-app`
+(settings window) and `neardrop-overlay`, removes the old web UI folder and
+updates the launcher, icon, menu entry and DMS widget.
 
 With no argument, `./install.sh` opens a menu:
 
 ```
-1) Install / update   -> NearDrop 0.9.3 (keeps settings and files)
+1) Install / update   -> NearDrop 1.0.0 (keeps settings and files)
 2) Status and versions
 3) Full check (doctor)
 4) Restart the service
@@ -233,7 +259,7 @@ to `neardrop-app`.
 On the PC:
 
 ```bash
-neardropctl status          # first line: NearDrop 0.9.3 - <name> (neardropctl 0.9.3)
+neardropctl status          # first line: NearDrop 1.0.0 - <name> (neardropctl 1.0.0)
 neardropctl version         # client and running service versions
 neardropd --version         # version of the installed binary
 neardrop-overlay --version  # version of the overlay
@@ -242,14 +268,15 @@ neardrop-overlay --version  # version of the overlay
 ```
 
 On the phone: open the NearDrop app, the version is shown in **About** or the
-footer (`NearDrop V0.9.3 for Android`).
+footer (`NearDrop V1.0.0 for Android`).
 
 NearDrop 0.4.0 renamed the protocol strings to `NEARDROP_*` and the HTTP
 headers to `X-NearDrop-*`. Android and PC must both run 0.4.0 or newer to talk
-to each other; an old SimpleDrop install cannot connect to NearDrop. PC 0.9.3
-keeps the same protocol and works with Android 0.8.x and 0.9.x. Android and PC
-are published as separate releases since 0.9.3 (`android-v0.9.3`,
-`pc-v0.9.3`).
+to each other; an old SimpleDrop install cannot connect to NearDrop. PC 1.0.0
+keeps the same protocol and works with Android 0.8.x, 0.9.x and 1.0.x. Android
+and Linux are published as separate releases with their own tags:
+`android-v1.0.0` and `linux-v1.0.0` (Windows will use `pc-windows-v` when it
+exists).
 
 ## Pair and send
 
@@ -319,6 +346,9 @@ firewalld rule:
   The answer includes the saved name, size and `server_name` (so the phone
   picks up a rename made on the PC).
 - Clipboard endpoints (`/v1/clip`) were removed in 0.9.3.
+- In-app updates are handled by the settings window `neardrop-app` (it reads
+  `https://api.github.com/repos/neroxx08/NearDrop/releases` and downloads the
+  `linux-v` `.tar.gz` asset from the GitHub release URL).
 - Admin API (loopback only, `127.0.0.1` / `::1`; there is no `/ui` web app):
   - `GET /v1/admin/status`: full state, including `transfer` (active file,
     index/total, percent, overall_percent, speed in bytes/s), `last_done`

@@ -423,7 +423,7 @@ except Exception:
         echo "  Current code   : $code"
     fi
     echo
-    echo "NearDrop 0.9.3 ships separate PC and Android releases (protocol compatible)."
+    echo "NearDrop $(source_version) ships separate Android (android-v) and Linux (linux-v) releases (protocol compatible)."
 }
 
 action_install() {

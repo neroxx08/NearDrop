@@ -54,9 +54,9 @@ sealed interface UpdateState {
 
 /** Checks GitHub releases and installs the latest Android APK. */
 object AppUpdater {
-    // 10 releases is enough for the stable and beta channels and keeps the JSON small.
+    // Releases are split per platform; keep enough of them for the Android ones.
     private const val RELEASES_URL =
-        "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=10"
+        "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=30"
     private const val USER_AGENT = "NearDrop-Android"
 
     private var cached: UpdateState? = null
@@ -122,7 +122,19 @@ object AppUpdater {
 
     private fun parseRelease(json: JSONObject): UpdateInfo? {
         if (json.optBoolean("draft", false)) return null
-        val version = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
+        val tag = json.optString("tag_name").trim()
+        val lowerTag = tag.lowercase(Locale.US)
+        // Releases are split per platform: ignore PC (Linux/Windows) releases.
+        if (lowerTag.startsWith("linux-") || lowerTag.startsWith("pc-") ||
+            lowerTag.startsWith("windows-")
+        ) {
+            return null
+        }
+        // Android tags look like "android-v1.0.0"; older tags are "v0.9.2" or "0.9.2".
+        val version = (if (lowerTag.startsWith("android-")) tag.substring("android-".length) else tag)
+            .trim()
+            .removePrefix("v")
+            .removePrefix("V")
         if (version.isBlank()) return null
         var apkUrl: String? = null
         var apkSizeBytes: Long? = null
@@ -141,6 +153,8 @@ object AppUpdater {
                 }
             }
         }
+        // Only a release with an APK can update the Android app.
+        if (apkUrl == null) return null
         val flagged = json.optBoolean("prerelease", false)
         val parsed = parseVersion(version)
         return UpdateInfo(
