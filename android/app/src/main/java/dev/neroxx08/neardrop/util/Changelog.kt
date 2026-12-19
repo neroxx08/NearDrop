@@ -13,6 +13,14 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.9.3",
+            summary = "Version aligned with NearDrop PC 0.9.3, now published as its own Android release. The Android app keeps everything from 0.9.2.",
+            changes = listOf(
+                "Version 0.9.3 (versionCode 49); Android and PC now have separate releases.",
+                "Everything from 0.9.2 is kept: Ready to send with star suction and liquid Send, liquid Profiles tabs, refresh rate picker and Preview Send button.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.9.2",
             summary = "Local send is one tap: pick files and the Send tab shows Ready to send with stars on top and a liquid Send button. Performance is simpler, with profiles in liquid tabs and a refresh rate picker for every rate the screen reports. No setup on first start, and Preview sends with a Send button.",
             changes = listOf(

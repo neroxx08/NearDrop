@@ -4,9 +4,10 @@
 Runs on the PC, on the local Wi-Fi network:
   * answers discovery requests from the Android app (UDP 8787)
   * pairs phones with a 6-digit code (HTTP 8787)
-  * receives photos and files into ~/Pictures/NearDrop
-  * launches the native NearDrop PC app in full-screen overlay mode when a
-    transfer starts (no desktop notifications are sent)
+  * receives photos and files into the chosen save folder (~/Pictures/NearDrop
+    by default)
+  * launches the native receive overlay (neardrop-overlay) when a transfer
+    starts (no desktop notifications are sent)
 
 Only the Python standard library is used. No root needed.
 """
@@ -28,7 +29,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
@@ -53,11 +54,6 @@ BATCHES = {}            # batch id -> batch record
 LAST_DONE = {}          # summary of the last completed batch
 UI_HOLD = {"until": 0.0}  # keep the bar pill alive while the widget UI is open
 
-# Shared clipboard (in memory only, never written to the config file).
-CLIP = {"seq": 0, "text": "", "from": "", "at": 0.0, "history": []}
-CLIP_MAX_CHARS = 100_000
-CLIP_HISTORY_KEEP = 20
-_CLIP_TOOL = {"wl-copy": None, "wl-paste": None, "dms": None, "env": None}
 _DMS_WIDGET_ID = {"value": None, "at": 0.0}
 BATCH_IDLE_TIMEOUT = float(os.environ.get("NEARDROP_BATCH_TIMEOUT") or "10")
 _SPEED_ALPHA = 0.35
@@ -143,19 +139,19 @@ def receive_dir():
         return expand_path(STATE.get("receive_dir") or default_receive_dir())
 
 
-def app_binary():
-    """Path of the native NearDrop PC app (neardrop-app)."""
-    override = os.environ.get("NEARDROP_APP")
+def overlay_binary():
+    """Path of the native NearDrop receive overlay (neardrop-overlay)."""
+    override = os.environ.get("NEARDROP_OVERLAY")
     if override and os.access(expand_path(override), os.X_OK):
         return expand_path(override)
     here = os.path.dirname(os.path.realpath(__file__))
-    local = os.path.join(here, "neardrop-app")
+    local = os.path.join(here, "neardrop-overlay")
     if os.access(local, os.X_OK):
         return local
-    found = shutil.which("neardrop-app")
+    found = shutil.which("neardrop-overlay")
     if found:
         return found
-    installed = os.path.join(os.path.expanduser("~/.local/bin"), "neardrop-app")
+    installed = os.path.join(os.path.expanduser("~/.local/bin"), "neardrop-overlay")
     if os.access(installed, os.X_OK):
         return installed
     return None
@@ -419,7 +415,7 @@ def pill_visible():
 
 
 # --------------------------------------------------------------------------
-# Shared clipboard (PC side: wl-clipboard, fallback dms cl copy for writes)
+# Desktop integration (DMS IPC, overlay launch)
 # --------------------------------------------------------------------------
 
 def _dms_binary():
@@ -480,10 +476,10 @@ def _desktop_env():
 
 
 def _launch_overlay(batch_id, total, from_name, now):
-    """Start the native PC app in full-screen overlay mode for a new batch."""
-    app = app_binary()
-    if not app:
-        log("receive overlay skipped: neardrop-app is not installed")
+    """Start the native receive overlay for a new batch."""
+    overlay = overlay_binary()
+    if not overlay:
+        log("receive overlay skipped: neardrop-overlay is not installed")
         return
     try:
         with LOCK:
@@ -495,8 +491,7 @@ def _launch_overlay(batch_id, total, from_name, now):
             OVERLAY_LAUNCHED[batch_id] = now
             after_seq = int(LAST_DONE.get("seq") or 0)
         cmd = [
-            app,
-            "--overlay",
+            overlay,
             "--port", str(listening_port()),
             "--after-seq", str(after_seq),
             "--since", f"{int(now)}",
@@ -516,108 +511,6 @@ def _launch_overlay(batch_id, total, from_name, now):
         )
     except Exception as exc:
         log(f"cannot launch receive overlay: {exc}")
-
-
-def detect_clipboard_tools():
-    _CLIP_TOOL["wl-copy"] = shutil.which("wl-copy")
-    _CLIP_TOOL["wl-paste"] = shutil.which("wl-paste")
-    _CLIP_TOOL["dms"] = _dms_binary()
-    _CLIP_TOOL["env"] = _wayland_env()
-    if _CLIP_TOOL["wl-copy"] and _CLIP_TOOL["wl-paste"]:
-        kind = "wl-clipboard"
-    elif _CLIP_TOOL["wl-copy"]:
-        kind = "wl-copy only"
-    elif _CLIP_TOOL["dms"]:
-        kind = "dms cl copy only"
-    else:
-        kind = "unavailable"
-    log(f"clipboard: {kind}")
-
-
-def _read_pc_clipboard():
-    wl_paste = _CLIP_TOOL.get("wl-paste")
-    if not wl_paste:
-        return None
-    env = _CLIP_TOOL.get("env")
-    for args in (["--no-newline", "--type", "text/plain;charset=utf-8"], ["--no-newline"]):
-        code, out = _run_quiet([wl_paste] + args, env=env, timeout=1.5)
-        if code == 0:
-            return out
-    return None
-
-
-def _write_pc_clipboard(text):
-    wl_copy = _CLIP_TOOL.get("wl-copy")
-    if wl_copy:
-        try:
-            res = subprocess.run(
-                [wl_copy],
-                input=text.encode("utf-8"),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=2.5,
-                env=_CLIP_TOOL.get("env"),
-                start_new_session=True,
-            )
-            if res.returncode == 0:
-                return True
-        except Exception:
-            pass
-    dms = _CLIP_TOOL.get("dms")
-    if dms:
-        code, _ = _run_quiet([dms, "cl", "copy", text], timeout=4)
-        if code == 0:
-            return True
-    return False
-
-
-def _store_clipboard(text, origin):
-    now = time.time()
-    with LOCK:
-        seq = int(CLIP.get("seq", 0)) + 1
-        CLIP.update({"seq": seq, "text": text, "from": origin, "at": now})
-        history = CLIP.setdefault("history", [])
-        history.insert(0, {"seq": seq, "text": text, "from": origin, "at": now})
-        del history[CLIP_HISTORY_KEEP:]
-    return {"seq": seq, "text": text, "from": origin, "at": now}
-
-
-def clipboard_snapshot(include_history=False):
-    with LOCK:
-        payload = {
-            "seq": int(CLIP.get("seq", 0)),
-            "text": CLIP.get("text", ""),
-            "from": CLIP.get("from", ""),
-            "at": CLIP.get("at", 0.0),
-        }
-        if include_history:
-            payload["history"] = list(CLIP.get("history", []))
-    return payload
-
-
-def clip_watch_loop(stop_event):
-    """Watch the PC clipboard and keep the latest shared clipboard in memory."""
-    if not _CLIP_TOOL.get("wl-paste"):
-        return
-    last = None
-    warned = 0
-    while not stop_event.is_set():
-        text = _read_pc_clipboard()
-        if text is None:
-            warned += 1
-            if warned in (1, 30):
-                log("clipboard: cannot read the PC clipboard (check Wayland / wl-clipboard)")
-            stop_event.wait(2.0)
-            continue
-        warned = 0
-        if text and text != last:
-            last = text
-            with LOCK:
-                current = CLIP.get("text", "")
-            if text != current:
-                _store_clipboard(text, "PC")
-                log(f"clipboard from PC ({len(text)} chars)")
-        stop_event.wait(0.7)
 
 
 # --------------------------------------------------------------------------
@@ -706,24 +599,7 @@ def admin_status():
         "last_done": dict(LAST_DONE),
         "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
         "recent_dir": receive_dir(),
-        "clipboard": {
-            "seq": int(CLIP.get("seq", 0)),
-            "at": float(CLIP.get("at") or 0.0),
-            "from": CLIP.get("from", ""),
-            "preview": (CLIP.get("text", "") or "")[:80],
-            "tools": clipboard_tools_label(),
-        },
     }
-
-
-def clipboard_tools_label():
-    if _CLIP_TOOL.get("wl-copy") and _CLIP_TOOL.get("wl-paste"):
-        return "wl-clipboard"
-    if _CLIP_TOOL.get("wl-copy"):
-        return "wl-copy only"
-    if _CLIP_TOOL.get("dms"):
-        return "dms cl copy only"
-    return "unavailable"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -813,18 +689,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(404, {"ok": False, "show": False})
         if path == "/v1/admin/file":
             return self._serve_receive_file(query)
-        if path == "/v1/admin/clipboard":
-            if not self._is_loopback():
-                return self._send_json(403, {"ok": False, "error": "loopback_only"})
-            payload = {"ok": True, "tools": clipboard_tools_label()}
-            payload.update(clipboard_snapshot(include_history=True))
-            return self._send_json(200, payload)
-        if path == "/v1/clip":
-            if self._auth_device() is None:
-                return self._send_json(401, {"ok": False, "error": "unauthorized"})
-            payload = {"ok": True}
-            payload.update(clipboard_snapshot(include_history=True))
-            return self._send_json(200, payload)
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
@@ -833,8 +697,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._handle_pair()
         if path == "/v1/transfer":
             return self._handle_transfer()
-        if path == "/v1/clip":
-            return self._handle_clip()
         if path.startswith("/v1/admin/"):
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
@@ -1095,23 +957,6 @@ class Handler(BaseHTTPRequestHandler):
             },
         )
 
-    def _handle_clip(self):
-        device = self._auth_device()
-        if device is None:
-            return self._send_json(401, {"ok": False, "error": "unauthorized"})
-        data = self._read_json(limit=1_000_000)
-        text = data.get("text")
-        if not isinstance(text, str):
-            return self._send_json(400, {"ok": False, "error": "bad_request"})
-        text = text.replace("\r\n", "\n")[:CLIP_MAX_CHARS]
-        if not text.strip():
-            return self._send_json(400, {"ok": False, "error": "empty"})
-        origin = str(device.get("name") or "Phone")[:64]
-        rec = _store_clipboard(text, origin)
-        copied = _write_pc_clipboard(text)
-        log(f"clipboard from {origin!r} ({len(text)} chars, copied={copied})")
-        return self._send_json(200, {"ok": True, "seq": rec["seq"], "at": rec["at"], "copied": bool(copied)})
-
     def _handle_admin(self, path):
         if path == "/v1/admin/code":
             self._read_json()
@@ -1149,17 +994,23 @@ class Handler(BaseHTTPRequestHandler):
                 save_state()
             log(f"renamed to {name!r}")
             return self._send_json(200, {"ok": True, "name": name})
-        if path == "/v1/admin/clipboard":
-            text = data.get("text")
-            if not isinstance(text, str):
-                return self._send_json(400, {"ok": False, "error": "bad_request"})
-            text = text.replace("\r\n", "\n")[:CLIP_MAX_CHARS]
-            if not text.strip():
-                return self._send_json(400, {"ok": False, "error": "empty"})
-            rec = _store_clipboard(text, "PC")
-            copied = _write_pc_clipboard(text)
-            log(f"clipboard set from the PC app ({len(text)} chars, copied={copied})")
-            return self._send_json(200, {"ok": True, "seq": rec["seq"], "at": rec["at"], "copied": bool(copied)})
+        if path == "/v1/admin/receive_dir":
+            raw = str(data.get("path", "")).strip()
+            if not raw:
+                return self._send_json(400, {"ok": False, "error": "bad_path"})
+            target = expand_path(raw)
+            try:
+                os.makedirs(target, exist_ok=True)
+            except OSError as exc:
+                log(f"cannot create save folder {target}: {exc}")
+                return self._send_json(500, {"ok": False, "error": "receive_dir_failed"})
+            if not os.path.isdir(target) or not os.access(target, os.W_OK):
+                return self._send_json(400, {"ok": False, "error": "folder_not_writable"})
+            with LOCK:
+                STATE["receive_dir"] = target
+                save_state()
+            log(f"save folder set to {target!r}")
+            return self._send_json(200, {"ok": True, "receive_dir": target})
         if path == "/v1/admin/open":
             raw = str(data.get("path", "")).strip()
             target = path_in_receive_dir(raw) if raw else os.path.realpath(receive_dir())
@@ -1218,7 +1069,6 @@ def main():
     os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
     STATE = load_state()
     save_state()
-    detect_clipboard_tools()
     port = listening_port()
     try:
         httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
@@ -1228,7 +1078,6 @@ def main():
     httpd.daemon_threads = True
     stop = threading.Event()
     threading.Thread(target=udp_loop, args=(port, stop), daemon=True).start()
-    threading.Thread(target=clip_watch_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
 
     def on_signal(signum, frame):

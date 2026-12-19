@@ -1,50 +1,32 @@
 #!/usr/bin/env python3
-"""NearDrop PC app: native GTK3 desktop app (PyGObject + Cairo).
+"""NearDrop PC settings: native GTK3 window used only for configuration.
 
-Two modes:
-  neardrop-app                 main window (Receive, Clipboard, Devices, Settings)
-  neardrop-app --overlay ...   full-screen receive animation (started by neardropd)
+The main window holds the PC settings: PC name, pair code, paired phones and
+the receive folder (with a folder picker). Everything else (live transfer,
+recent files, open folder) lives in the DMS widget and the receive overlay is
+a separate process (neardrop-overlay) started by neardropd.
 
-No desktop notifications are sent: the app and its full-screen overlay are the
-only receive feedback. Only the Python standard library plus GTK3 are used.
+No browser and no desktop notification are used. Only the Python standard
+library plus GTK3 are needed.
 """
 
 import argparse
 import json
-import math
 import os
-import random
-import signal
 import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-try:
-    import cairo  # noqa: F401
-except Exception:  # pragma: no cover - PyGObject still provides cairo contexts
-    cairo = None
-
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 APP_NAME = "NearDrop"
-OVERLAY_HOLD = 2.8
-OVERLAY_IDLE_CLOSE = 18.0
-
-ACCENT = (76 / 255, 197 / 255, 242 / 255)
-GOLD = (245 / 255, 205 / 255, 130 / 255)
-STARLIGHT = (0.95, 0.97, 1.0)
-MUTED = (0.58, 0.65, 0.76)
-NIGHT = (0.025, 0.04, 0.065)
-
 
 # ---------------------------------------------------------------------------
 # Config and HTTP helpers
@@ -102,45 +84,6 @@ def api_post(path, payload=None, timeout=4.0, port=None):
     return data
 
 
-# ---------------------------------------------------------------------------
-# Formatting helpers
-# ---------------------------------------------------------------------------
-
-def fmt_size(value):
-    try:
-        b = float(value or 0)
-    except (TypeError, ValueError):
-        b = 0.0
-    if b >= 1073741824:
-        return f"{b / 1073741824:.2f} GB"
-    if b >= 1048576:
-        return f"{b / 1048576:.1f} MB"
-    if b >= 1024:
-        return f"{round(b / 1024)} KB"
-    return f"{round(b)} B"
-
-
-def fmt_speed(value):
-    try:
-        b = float(value or 0)
-    except (TypeError, ValueError):
-        b = 0.0
-    return f"{fmt_size(b)}/s" if b > 0 else ""
-
-
-def fmt_duration(seconds):
-    try:
-        s = float(seconds or 0)
-    except (TypeError, ValueError):
-        s = 0.0
-    if s <= 0:
-        return ""
-    if s < 60:
-        return f"{s:.1f} s"
-    m = int(s // 60)
-    return f"{m} min {round(s - m * 60)} s"
-
-
 def fmt_time(epoch):
     try:
         t = float(epoch or 0)
@@ -153,123 +96,6 @@ def fmt_time(epoch):
     if (lt.tm_year, lt.tm_yday) == (now.tm_year, now.tm_yday):
         return time.strftime("%H:%M", lt)
     return time.strftime("%d/%m %H:%M", lt)
-
-
-def file_ext(name):
-    name = str(name or "")
-    if "." in name:
-        return name.rsplit(".", 1)[1].lower()[:4] or "file"
-    return "file"
-
-
-def is_image_name(name):
-    return str(name or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".heic"))
-
-
-def truncate(text, limit=46):
-    text = str(text or "")
-    return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
-
-
-def load_pixbuf_scaled(path, width, height):
-    """Load an image thumbnail (standard loader, with a typed fallback)."""
-    try:
-        return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, False)
-    except Exception:
-        pass
-    try:
-        ext = os.path.splitext(path)[1].lower().lstrip(".")
-        kind = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "gif": "gif",
-                "bmp": "bmp", "tif": "tiff", "tiff": "tiff", "ico": "ico",
-                "svg": "svg", "webp": "webp"}.get(ext)
-        if not kind:
-            return None
-        with open(path, "rb") as handle:
-            data = handle.read()
-        loader = GdkPixbuf.PixbufLoader.new_with_type(kind)
-        loader.set_size(width, height)
-        loader.write(data)
-        loader.close()
-        pixbuf = loader.get_pixbuf()
-        if pixbuf is None:
-            return None
-        pw, ph = pixbuf.get_width(), pixbuf.get_height()
-        scale = min(width / max(1, pw), height / max(1, ph), 1.0)
-        if scale < 1.0:
-            pixbuf = pixbuf.scale_simple(max(1, int(pw * scale)), max(1, int(ph * scale)),
-                                         GdkPixbuf.InterpType.BILINEAR)
-        return pixbuf
-    except Exception:
-        return None
-
-
-# ---------------------------------------------------------------------------
-# Cairo drawing helpers
-# ---------------------------------------------------------------------------
-
-def rgba(color, alpha=1.0):
-    return color[0], color[1], color[2], max(0.0, min(1.0, alpha))
-
-
-def rounded_rect(cr, x, y, w, h, radius):
-    r = min(radius, w / 2, h / 2)
-    cr.new_sub_path()
-    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
-    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
-    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
-    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
-    cr.close_path()
-
-
-def text_layout(widget, text, font, width=None, align="left", ellipsize=False):
-    layout = widget.create_pango_layout(str(text))
-    layout.set_font_description(Pango.FontDescription(font))
-    if width is not None:
-        layout.set_width(max(1, int(width * Pango.SCALE)))
-        layout.set_wrap(Pango.WrapMode.WORD_CHAR)
-    layout.set_alignment(Pango.Alignment.LEFT)
-    if ellipsize:
-        layout.set_ellipsize(Pango.EllipsizeMode.END)
-        layout.set_width(max(1, int((width or 100) * Pango.SCALE)))
-        layout.set_ellipsize(Pango.EllipsizeMode.END)
-    return layout
-
-
-def draw_text(cr, widget, text, x, y, font, color, alpha=1.0, width=None,
-              align="left", ellipsize=False):
-    layout = text_layout(widget, text, font, width, align, ellipsize)
-    lw, lh = layout.get_pixel_size()
-    if width is not None:
-        if align == "center":
-            x = x + (width - lw) / 2
-        elif align == "right":
-            x = x + width - lw
-    cr.set_source_rgba(*rgba(color, alpha))
-    cr.move_to(x, y)
-    PangoCairo.show_layout(cr, layout)
-    return lw, lh
-
-
-def draw_glass_panel(cr, x, y, w, h, radius, alpha=0.78, border_alpha=0.11):
-    grad = cairo.LinearGradient(x, y, x, y + h) if cairo else None
-    rounded_rect(cr, x, y, w, h, radius)
-    if grad is not None:
-        grad.add_color_stop_rgba(0, 0.10, 0.14, 0.22, alpha)
-        grad.add_color_stop_rgba(1, 0.05, 0.08, 0.13, alpha)
-        cr.set_source(grad)
-    else:
-        cr.set_source_rgba(0.08, 0.11, 0.18, alpha)
-    cr.fill_preserve()
-    cr.set_source_rgba(1, 1, 1, border_alpha)
-    cr.set_line_width(1)
-    cr.stroke()
-
-
-def ellipsize_text(text, max_chars):
-    text = str(text or "")
-    if len(text) <= max_chars:
-        return text
-    return text[: max(1, max_chars - 1)] + "…"
 
 
 # ---------------------------------------------------------------------------
@@ -297,23 +123,10 @@ headerbar button { background-color: transparent; border: none; box-shadow: none
 .topbar {
   background-color: #0a0f1b;
   border-bottom: 1px solid rgba(255,255,255,.07);
-  padding: 12px 22px;
+  padding: 14px 24px;
 }
 .brand-title { font-size: 19px; font-weight: 700; letter-spacing: .2px; }
 .brand-sub { font-size: 11px; color: rgba(238,244,255,.48); }
-.tabbar { background-color: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08);
-          border-radius: 999px; padding: 4px; }
-button.tab {
-  background-color: transparent; border: none; box-shadow: none;
-  border-radius: 999px; padding: 8px 18px; color: rgba(238,244,255,.68);
-  font-size: 13px; font-weight: 600;
-}
-button.tab:hover { background-color: rgba(255,255,255,.07); color: #eef4ff; }
-button.tab.active {
-  background-color: rgba(76,197,242,.20);
-  color: #eef4ff;
-  border: 1px solid rgba(76,197,242,.42);
-}
 .page { padding: 22px 24px 30px 24px; }
 .glass-card {
   background-color: rgba(14,21,35,.86);
@@ -325,12 +138,17 @@ button.tab.active {
   font-size: 11px; font-weight: 700; letter-spacing: 1.3px;
   color: rgba(238,244,255,.48);
 }
-.muted { color: rgba(238,244,255,.58); font-size: 13px; }
+.muted { color: rgba(238,244,255,.66); font-size: 13px; }
 .small { font-size: 11px; color: rgba(238,244,255,.46); }
-.gold { color: #f5cd82; }
 .accent { color: #4cc5f2; }
-.title-big { font-size: 27px; font-weight: 700; }
 .card-title { font-size: 16px; font-weight: 600; }
+.folder-path {
+  background-color: rgba(255,255,255,.045);
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #eef4ff; font-size: 13px;
+}
 button.primary {
   background-color: #3db7e8;
   color: #04121c; font-weight: 700;
@@ -355,14 +173,6 @@ entry {
   box-shadow: none;
 }
 entry:focus { border-color: rgba(76,197,242,.55); }
-textview, textview text {
-  background-color: transparent; color: #eef4ff; font-size: 13px;
-}
-.clip-frame {
-  background-color: rgba(255,255,255,.045);
-  border: 1px solid rgba(255,255,255,.09);
-  border-radius: 14px; padding: 4px;
-}
 .code-digit {
   background-color: rgba(255,255,255,.055);
   border: 1px solid rgba(245,205,130,.30);
@@ -387,26 +197,13 @@ textview, textview text {
   border: 1px solid rgba(255,170,110,.35);
   border-radius: 14px; padding: 10px 14px; color: #ffd4b5; font-size: 13px;
 }
-.toast {
-  background-color: #101826;
-  border: 1px solid rgba(76,197,242,.32);
-  border-radius: 999px; padding: 7px 16px; color: #eef4ff; font-size: 12px;
-}
 .list-row {
   background-color: rgba(255,255,255,.04);
   border: 1px solid rgba(255,255,255,.075);
   border-radius: 16px; padding: 11px 13px;
 }
-.recent-card {
-  background-color: rgba(255,255,255,.045);
-  border: 1px solid rgba(255,255,255,.085);
-  border-radius: 16px; padding: 10px;
-  box-shadow: none;
-}
-.recent-card:hover { background-color: rgba(76,197,242,.10); border-color: rgba(76,197,242,.30); }
 scrollbar { background-color: transparent; border: none; }
 scrollbar slider { background-color: rgba(255,255,255,.16); border-radius: 99px; min-width: 5px; min-height: 5px; }
-window.overlay-root { background-color: transparent; }
 """
 
 
@@ -444,336 +241,39 @@ def style_label(label, *classes):
     ctx = label.get_style_context()
     for cls in classes:
         ctx.add_class(cls)
+    if any(cls in ("section-title", "small", "muted") for cls in classes):
+        label.set_xalign(0)
     return label
 
 
 # ---------------------------------------------------------------------------
-# Hero widget (animated ring + ambient stars)
+# Settings window
 # ---------------------------------------------------------------------------
 
-class HeroView(Gtk.DrawingArea):
-    def __init__(self):
-        super().__init__()
-        self.set_size_request(360, 372)
-        self.set_hexpand(True)
-        self.mode = "idle"
-        self.title = "Ready for your phone"
-        self.subtitle = "Open NearDrop on Android, pick files and send them to this PC."
-        self.chip = "Ready"
-        self.percent = 0.0
-        self.show_percent = 0.0
-        self.core_value = ""
-        self.core_label = "Waiting"
-        self.stats = []
-        self.done_count = 0
-        self.burst_at = 0.0
-        self._particles = []
-        self._stars = self._make_stars()
-        self._last = time.time()
-        self._demo = None
-        self.connect("draw", self._on_draw)
-        GLib.timeout_add(33, self._tick)
-
-    @staticmethod
-    def _make_stars():
-        return [
-            {
-                "x": random.random(),
-                "y": random.random(),
-                "r": 0.5 + random.random() * 1.3,
-                "v": 0.06 + random.random() * 0.22,
-                "ph": random.random() * math.tau,
-                "sp": 0.5 + random.random() * 1.4,
-                "gold": random.random() < 0.24,
-                "a": 0.12 + random.random() * 0.4,
-            }
-            for _ in range(54)
-        ]
-
-    def set_state(self, **kwargs):
-        for key, value in kwargs.items():
-            setattr(self, key, value)
-        self.queue_draw()
-
-    def trigger_burst(self):
-        self.burst_at = time.time()
-        w = self.get_allocated_width() or 600
-        h = self.get_allocated_height() or 330
-        cx, cy = w / 2, h * 0.46
-        for i in range(70):
-            ang = random.random() * math.tau
-            speed = 70 + random.random() * 230
-            self._particles.append({
-                "x": cx + math.cos(ang) * 10,
-                "y": cy + math.sin(ang) * 10,
-                "vx": math.cos(ang) * speed,
-                "vy": math.sin(ang) * speed,
-                "life": 0.0,
-                "max": 0.6 + random.random() * 0.8,
-                "size": 1.2 + random.random() * 2.2,
-                "color": random.choice([ACCENT, ACCENT, STARLIGHT, GOLD]),
-                "homing": False,
-            })
-
-    def _tick(self):
-        now = time.time()
-        dt = min(0.06, max(0.001, now - self._last))
-        self._last = now
-        if self.mode == "receiving" and not self._demo_active(now):
-            w = self.get_allocated_width() or 600
-            h = self.get_allocated_height() or 330
-            cx, cy = w / 2, h * 0.46
-            for _ in range(2):
-                if len(self._particles) < 120:
-                    side = random.randrange(4)
-                    if side == 0:
-                        px, py = random.random() * w, h + 10
-                    elif side == 1:
-                        px, py = -10, h * (0.25 + random.random() * 0.75)
-                    elif side == 2:
-                        px, py = w + 10, h * (0.15 + random.random() * 0.8)
-                    else:
-                        px, py = random.random() * w, -10
-                    dx, dy = cx - px, cy - py
-                    dist = math.hypot(dx, dy) or 1
-                    speed = 80 + random.random() * 100
-                    perp = (random.random() - 0.5) * 50
-                    self._particles.append({
-                        "x": px,
-                        "y": py,
-                        "vx": dx / dist * speed + (-dy / dist) * perp,
-                        "vy": dy / dist * speed + (dx / dist) * perp,
-                        "life": 0.0,
-                        "max": 1.3 + random.random() * 0.9,
-                        "size": 1.1 + random.random() * 1.8,
-                        "color": random.choice([ACCENT, ACCENT, STARLIGHT, GOLD]),
-                        "homing": True,
-                    })
-        self._step_particles(dt)
-        if abs(self.percent - self.show_percent) > 0.05:
-            self.show_percent += (self.percent - self.show_percent) * min(1.0, dt * 10)
-        self.queue_draw()
-        return True
-
-    def _demo_active(self, now):
-        return bool(self._demo and now < self._demo.get("until", 0))
-
-    def _step_particles(self, dt):
-        w = self.get_allocated_width() or 600
-        h = self.get_allocated_height() or 330
-        cx, cy = w / 2, h * 0.46
-        alive = []
-        for p in self._particles:
-            p["life"] += dt
-            if p["homing"]:
-                dx, dy = cx - p["x"], cy - p["y"]
-                dist = math.hypot(dx, dy) or 1
-                pull = 170 + (1 - min(1.0, dist / max(w, h))) * 400
-                p["vx"] += dx / dist * pull * dt
-                p["vy"] += dy / dist * pull * dt
-                p["vx"] *= 0.986
-                p["vy"] *= 0.986
-                if dist < 26:
-                    continue
-            else:
-                p["vx"] *= 0.975
-                p["vy"] *= 0.975
-                p["vy"] += 40 * dt
-            p["x"] += p["vx"] * dt
-            p["y"] += p["vy"] * dt
-            if p["life"] < p["max"]:
-                alive.append(p)
-        self._particles = alive[-220:]
-
-    def _on_draw(self, widget, cr):
-        w = widget.get_allocated_width()
-        h = widget.get_allocated_height()
-        if w < 10 or h < 10:
-            return False
-        now = time.time()
-
-        # Soft halo at the top and ambient stars.
-        for star in self._stars:
-            x = star["x"] * w
-            y = ((star["y"] + now * star["v"]) % 1.0) * h
-            tw = 0.55 + 0.45 * math.sin(now * star["sp"] + star["ph"])
-            color = GOLD if star["gold"] else ACCENT
-            cr.set_source_rgba(*rgba(color, star["a"] * tw))
-            cr.arc(x, y, star["r"], 0, math.tau)
-            cr.fill()
-
-        cx, cy = w / 2, h * 0.40
-        radius = min(88.0, max(62.0, min(w * 0.16, h * 0.24)))
-        halo = cairo.RadialGradient(cx, cy, radius * 0.3, cx, cy, radius * 1.9)
-        halo.add_color_stop_rgba(0, *rgba(ACCENT, 0.16))
-        halo.add_color_stop_rgba(1, *rgba(ACCENT, 0.0))
-        cr.set_source(halo)
-        cr.arc(cx, cy, radius * 1.9, 0, math.tau)
-        cr.fill()
-
-        # Particles.
-        for p in self._particles:
-            t = p["life"] / max(0.01, p["max"])
-            alpha = (1 - t) * 0.9 if not p["homing"] else (math.sin(min(1.0, t * 1.2) * math.pi) * 0.75 + 0.1)
-            cr.set_source_rgba(*rgba(p["color"], alpha))
-            cr.arc(p["x"], p["y"], p["size"] * (1.0 if not p["homing"] else 0.85), 0, math.tau)
-            cr.fill()
-
-        # Ring.
-        cr.set_line_cap(1)  # cairo.LINE_CAP_ROUND
-        cr.set_line_width(9)
-        cr.set_source_rgba(1, 1, 1, 0.08)
-        cr.arc(cx, cy, radius, 0, math.tau)
-        cr.stroke()
-        pct = max(0.0, min(100.0, self.show_percent)) / 100.0
-        if pct > 0.001:
-            grad = cairo.LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius)
-            grad.add_color_stop_rgb(0, *ACCENT)
-            grad.add_color_stop_rgb(1, *GOLD)
-            cr.set_source(grad)
-            cr.set_line_width(9)
-            cr.arc(cx, cy, radius, -math.pi / 2, -math.pi / 2 + math.tau * pct)
-            cr.stroke()
-            # Bright tip.
-            tip = -math.pi / 2 + math.tau * pct
-            tx, ty = cx + math.cos(tip) * radius, cy + math.sin(tip) * radius
-            cr.set_source_rgba(*rgba((1, 1, 1), 0.9))
-            cr.arc(tx, ty, 4.5, 0, math.tau)
-            cr.fill()
-
-        # Inner disc.
-        disc = cairo.RadialGradient(cx, cy - radius * 0.3, 4, cx, cy, radius)
-        disc.add_color_stop_rgba(0, 0.13, 0.18, 0.28, 0.92)
-        disc.add_color_stop_rgba(1, 0.04, 0.06, 0.11, 0.94)
-        cr.set_source(disc)
-        cr.arc(cx, cy, radius - 8, 0, math.tau)
-        cr.fill_preserve()
-        cr.set_source_rgba(1, 1, 1, 0.08)
-        cr.set_line_width(1)
-        cr.stroke()
-
-        if self.core_value:
-            draw_text(cr, widget, self.core_value, cx - radius, cy - 38, "Sans Bold 30",
-                      STARLIGHT, width=radius * 2, align="center")
-            draw_text(cr, widget, self.core_label, cx - radius, cy + 12, "Sans 12",
-                      MUTED, width=radius * 2, align="center")
-        else:
-            # Downward arrow glyph.
-            cr.set_source_rgba(*rgba(STARLIGHT, 0.92))
-            cr.set_line_width(5)
-            cr.set_line_cap(1)
-            cr.move_to(cx, cy - 34)
-            cr.line_to(cx, cy + 8)
-            cr.stroke()
-            cr.move_to(cx - 20, cy - 10)
-            cr.line_to(cx, cy + 11)
-            cr.line_to(cx + 20, cy - 10)
-            cr.stroke()
-            draw_text(cr, widget, self.core_label, cx - radius, cy + 30, "Sans 12",
-                      MUTED, width=radius * 2, align="center")
-
-        # Chip above ring.
-        chip_text = self.chip or "Ready"
-        chip_w = max(74, len(chip_text) * 8 + 26)
-        chip_x = cx - chip_w / 2
-        chip_y = 12
-        rounded_rect(cr, chip_x, chip_y, chip_w, 26, 13)
-        cr.set_source_rgba(*rgba(ACCENT, 0.13))
-        cr.fill_preserve()
-        cr.set_source_rgba(*rgba(ACCENT, 0.30))
-        cr.set_line_width(1)
-        cr.stroke()
-        draw_text(cr, widget, chip_text, chip_x, chip_y + 5, "Sans Bold 10",
-                  STARLIGHT, alpha=0.88, width=chip_w, align="center")
-
-        # Title and subtitle.
-        title_y = cy + radius + 26
-        draw_text(cr, widget, self.title, 16, title_y, "Sans Bold 21",
-                  STARLIGHT, width=w - 32, align="center", ellipsize=True)
-        draw_text(cr, widget, self.subtitle, 24, title_y + 34, "Sans 13",
-                  MUTED, width=w - 48, align="center", ellipsize=True)
-
-        # Stats chips.
-        if self.stats:
-            font = Pango.FontDescription("Sans 11")
-            layouts = []
-            total = 0
-            for item in self.stats:
-                layout = widget.create_pango_layout(str(item))
-                layout.set_font_description(font)
-                lw, lh = layout.get_pixel_size()
-                layouts.append((layout, lw))
-                total += lw + 22 + 8
-            total -= 8
-            x = max(10, (w - total) / 2)
-            y = min(h - 36, title_y + 68)
-            for layout, lw in layouts:
-                cw = lw + 22
-                rounded_rect(cr, x, y, cw, 26, 13)
-                cr.set_source_rgba(1, 1, 1, 0.055)
-                cr.fill_preserve()
-                cr.set_source_rgba(*rgba(ACCENT, 0.20))
-                cr.set_line_width(1)
-                cr.stroke()
-                cr.set_source_rgba(*rgba(STARLIGHT, 0.82))
-                cr.move_to(x + 11, y + 5)
-                PangoCairo.show_layout(cr, layout)
-                x += cw + 8
-
-        # Fresh burst ring.
-        age = now - self.burst_at
-        if 0 <= age < 0.9:
-            t = age / 0.9
-            cr.set_source_rgba(*rgba((0.45, 0.90, 0.65), (1 - t) * 0.6))
-            cr.set_line_width(3 * (1 - t) + 1)
-            cr.arc(cx, cy, radius + t * 36, 0, math.tau)
-            cr.stroke()
-        return False
-
-
-# ---------------------------------------------------------------------------
-# Main window
-# ---------------------------------------------------------------------------
-
-class NearDropApp:
-    def __init__(self):
+class SettingsApp:
+    def __init__(self, port=None):
+        self.port = port or config_port()
         self.window = Gtk.Window(title=f"{APP_NAME} {VERSION}")
-        self.window.set_default_size(1080, 740)
-        self.window.set_size_request(820, 600)
+        self.window.set_default_size(780, 720)
+        self.window.set_size_request(620, 520)
         self.window.connect("destroy", self._on_destroy)
         self.window.connect("key-press-event", self._on_key)
 
-        self.status = None
-        self.clip_status = None
-        self.clip_data = None
         self.online = None
-        self.active_tab = "receive"
-        self.stop_event = threading.Event()
-        self.alive = True
-        self.last_done_seq = None
-        self.last_clip_seq = None
+        self.status = None
         self.devices_sig = None
-        self.recent_sig = None
-        self.history_sig = None
-        self.clip_tools = "unavailable"
-        self.clipboard_full = None
-        self.clip_dirty = False
-        self.loading_clip = False
         self.confirm_unpair = set()
         self._name_dirty = False
-        self._thumb_cache = {}
-        self._hero_demo_thread = None
-        self._last_activity = time.time()
-        self._tab_buttons = {}
-        self._focused_tab = None
+        self.stop_event = threading.Event()
+        self.alive = True
+        self._toast_timeout = None
+        self._chooser = None
 
         self._build_ui()
         install_css()
         self.window.show_all()
-        self._update_tabs()
-        self.window.connect("focus-in-event", self._on_focus_in)
+        self._apply_offline_state()
         threading.Thread(target=self._poll_loop, daemon=True).start()
-        GLib.timeout_add(450, self._poll_tick)
 
     # ---- UI construction -------------------------------------------------
 
@@ -785,7 +285,7 @@ class NearDropApp:
         except Exception:
             pass
         header.set_title(f"{APP_NAME} {VERSION}")
-        header.set_subtitle("PC app")
+        header.set_subtitle("PC settings")
         close_btn = Gtk.Button(label="✕")
         close_btn.set_relief(Gtk.ReliefStyle.NONE)
         close_btn.set_tooltip_text("Close")
@@ -797,78 +297,25 @@ class NearDropApp:
         self.window.add(root)
 
         topbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        ctx = topbar.get_style_context()
-        ctx.add_class("topbar")
+        topbar.get_style_context().add_class("topbar")
         brand = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         title = style_label(Gtk.Label(label=APP_NAME), "brand-title")
-        sub = style_label(Gtk.Label(label="Share files with your phone"), "brand-sub")
+        sub = style_label(Gtk.Label(label="PC settings"), "brand-sub")
         brand.pack_start(title, False, False, 0)
         brand.pack_start(sub, False, False, 0)
         topbar.pack_start(brand, False, False, 0)
-
-        tabbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        tabbar.get_style_context().add_class("tabbar")
-        tabbar.set_halign(Gtk.Align.CENTER)
-        tabbar.set_valign(Gtk.Align.CENTER)
-        self.tabbar = tabbar
-        for key, label in (
-            ("receive", "Receive"),
-            ("clipboard", "Clipboard"),
-            ("devices", "Devices"),
-            ("settings", "Settings"),
-        ):
-            button = Gtk.Button(label=label)
-            button.set_relief(Gtk.ReliefStyle.NONE)
-            button.get_style_context().add_class("tab")
-            button.connect("clicked", lambda _b, k=key: self.switch_tab(k))
-            tabbar.pack_start(button, False, False, 0)
-            self._tab_buttons[key] = button
-        topbar.pack_start(tabbar, True, True, 0)
-
-        self.offline_chip = style_label(Gtk.Label(label=""), "chip")
-        topbar.pack_end(self.offline_chip, False, False, 0)
+        self.online_chip = style_label(Gtk.Label(label=""), "chip")
+        topbar.pack_end(self.online_chip, False, False, 0)
         root.pack_start(topbar, False, False, 0)
 
-        self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(160)
-        self.stack.set_vexpand(True)
-        root.pack_start(self.stack, True, True, 0)
-
-        self.stack.add_named(self._build_receive_page(), "receive")
-        self.stack.add_named(self._build_clipboard_page(), "clipboard")
-        self.stack.add_named(self._build_devices_page(), "devices")
-        self.stack.add_named(self._build_settings_page(), "settings")
-
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        footer.get_style_context().add_class("footerbar")
-        self.footer_left = Gtk.Label(label="")
-        self.footer_left.set_halign(Gtk.Align.START)
-        self.toast_label = Gtk.Label(label="")
-        self.toast_label.set_hexpand(True)
-        self.toast_label.set_halign(Gtk.Align.CENTER)
-        self.footer_right = Gtk.Label(label="")
-        self.footer_right.set_halign(Gtk.Align.END)
-        footer.pack_start(self.footer_left, True, True, 0)
-        footer.pack_start(self.toast_label, False, False, 0)
-        footer.pack_end(self.footer_right, False, False, 0)
-        root.pack_end(footer, False, False, 0)
-
-        self._toast_timeout = None
-
-    def _scroll_page(self, child):
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_vexpand(True)
         scroll.set_hexpand(True)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        box.get_style_context().add_class("page")
-        box.pack_start(child, True, True, 0)
-        scroll.add(box)
-        return scroll
-
-    def _build_receive_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        page.get_style_context().add_class("page")
+        scroll.add(page)
+        root.pack_start(scroll, True, True, 0)
 
         self.offline_banner = Gtk.Label(
             label="NearDrop service is not reachable. Start it with: systemctl --user start neardropd"
@@ -876,85 +323,9 @@ class NearDropApp:
         self.offline_banner.get_style_context().add_class("offline-banner")
         self.offline_banner.set_line_wrap(True)
         self.offline_banner.set_no_show_all(True)
-        box.pack_start(self.offline_banner, False, False, 0)
+        page.pack_start(self.offline_banner, False, False, 0)
 
-        hero_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        hero_card.get_style_context().add_class("glass-card")
-        self.hero = HeroView()
-        hero_card.pack_start(self.hero, True, True, 0)
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        actions.set_halign(Gtk.Align.CENTER)
-        actions.pack_start(make_button("Open folder", "primary", self.open_folder), False, False, 0)
-        actions.pack_start(make_button("Preview animation", "ghost", self.play_demo), False, False, 0)
-        hero_card.pack_start(actions, False, False, 0)
-        box.pack_start(hero_card, False, False, 0)
-
-        recent_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        recent_title = style_label(Gtk.Label(label="RECENT FILES"), "section-title")
-        self.recent_count = style_label(Gtk.Label(label=""), "small")
-        recent_head.pack_start(recent_title, False, False, 0)
-        recent_head.pack_end(self.recent_count, False, False, 0)
-        box.pack_start(recent_head, False, False, 4)
-
-        self.recent_flow = Gtk.FlowBox()
-        self.recent_flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.recent_flow.set_max_children_per_line(3)
-        self.recent_flow.set_min_children_per_line(1)
-        self.recent_flow.set_column_spacing(12)
-        self.recent_flow.set_row_spacing(12)
-        self.recent_flow.set_homogeneous(False)
-        self.recent_flow.set_valign(Gtk.Align.START)
-        box.pack_start(self.recent_flow, True, True, 0)
-        return self._scroll_page(box)
-
-    def _build_clipboard_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        head.pack_start(style_label(Gtk.Label(label="SHARED CLIPBOARD"), "section-title"), False, False, 0)
-        self.clip_tools_label = style_label(Gtk.Label(label=""), "small")
-        head.pack_end(self.clip_tools_label, False, False, 0)
-        box.pack_start(head, False, False, 0)
-
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        card.get_style_context().add_class("glass-card")
-        self.clip_meta = style_label(Gtk.Label(label="No shared text yet"), "muted")
-        card.pack_start(self.clip_meta, False, False, 0)
-        frame = Gtk.Box()
-        frame.get_style_context().add_class("clip-frame")
-        frame.set_hexpand(True)
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_hexpand(True)
-        scroll.set_min_content_height(130)
-        scroll.set_max_content_height(190)
-        self.clip_view = Gtk.TextView()
-        self.clip_view.set_size_request(300, 120)
-        self.clip_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        self.clip_view.set_left_margin(10)
-        self.clip_view.set_right_margin(10)
-        self.clip_view.set_top_margin(8)
-        self.clip_view.set_bottom_margin(8)
-        self.clip_view.get_buffer().connect("changed", self._on_clip_changed)
-        scroll.add(self.clip_view)
-        frame.add(scroll)
-        card.pack_start(frame, True, True, 0)
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
-        actions.pack_start(make_button("Copy", "ghost", self.copy_clip_text), False, False, 0)
-        actions.pack_start(make_button("Set PC clipboard", "primary", self.send_clip_text), False, False, 0)
-        self.clip_status = style_label(Gtk.Label(label=""), "small")
-        actions.pack_end(self.clip_status, False, False, 0)
-        card.pack_start(actions, False, False, 0)
-        box.pack_start(card, False, False, 0)
-
-        box.pack_start(style_label(Gtk.Label(label="HISTORY"), "section-title"), False, False, 4)
-        self.history_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.pack_start(self.history_box, True, True, 0)
-        return self._scroll_page(box)
-
-    def _build_devices_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-
+        # ---- Pair code ----------------------------------------------------
         code_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         code_card.get_style_context().add_class("glass-card")
         code_card.pack_start(style_label(Gtk.Label(label="PAIR CODE"), "section-title"), False, False, 0)
@@ -980,8 +351,9 @@ class NearDropApp:
             ), "small"),
             False, False, 0,
         )
-        box.pack_start(code_card, False, False, 0)
+        page.pack_start(code_card, False, False, 0)
 
+        # ---- This PC ------------------------------------------------------
         this_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         this_card.get_style_context().add_class("glass-card")
         this_card.pack_start(style_label(Gtk.Label(label="THIS PC"), "section-title"), False, False, 0)
@@ -990,68 +362,74 @@ class NearDropApp:
         self.name_entry.set_placeholder_text("PC name")
         self.name_entry.set_hexpand(True)
         self.name_entry.connect("changed", self._on_name_changed)
+        self.name_entry.connect("activate", lambda *_: self.rename_pc())
         name_row.pack_start(self.name_entry, True, True, 0)
         name_row.pack_start(make_button("Rename", "primary", self.rename_pc), False, False, 0)
         this_card.pack_start(name_row, False, False, 0)
-        self.pc_info_label = style_label(Gtk.Label(label=""), "muted")
-        self.pc_info_label.set_line_wrap(True)
-        self.pc_info_label.set_selectable(True)
-        this_card.pack_start(self.pc_info_label, False, False, 0)
-        box.pack_start(this_card, False, False, 0)
+        self.service_info_label = style_label(Gtk.Label(label=""), "muted")
+        self.service_info_label.set_line_wrap(True)
+        self.service_info_label.set_selectable(True)
+        self.service_info_label.set_xalign(0)
+        this_card.pack_start(self.service_info_label, False, False, 0)
+        page.pack_start(this_card, False, False, 0)
 
-        self.paired_sub = style_label(Gtk.Label(label="PAIRED PHONES"), "section-title")
-        box.pack_start(self.paired_sub, False, False, 4)
-        self.devices_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.pack_start(self.devices_box, True, True, 0)
-        return self._scroll_page(box)
-
-    def _build_settings_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-
-        folder_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        # ---- Receive folder ----------------------------------------------
+        folder_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         folder_card.get_style_context().add_class("glass-card")
-        folder_card.pack_start(style_label(Gtk.Label(label="RECEIVE FOLDER"), "section-title"), False, False, 0)
-        self.folder_label = style_label(Gtk.Label(label=""), "muted")
-        self.folder_label.set_line_wrap(True)
-        self.folder_label.set_selectable(True)
-        folder_card.pack_start(self.folder_label, False, False, 0)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
-        row.pack_start(make_button("Open receive folder", "primary", self.open_folder), False, False, 0)
-        folder_card.pack_start(row, False, False, 0)
-        box.pack_start(folder_card, False, False, 0)
-
-        clip_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        clip_card.get_style_context().add_class("glass-card")
-        clip_card.pack_start(style_label(Gtk.Label(label="SHARED CLIPBOARD"), "section-title"), False, False, 0)
-        self.settings_clip_label = style_label(Gtk.Label(label=""), "muted")
-        self.settings_clip_label.set_line_wrap(True)
-        clip_card.pack_start(self.settings_clip_label, False, False, 0)
-        box.pack_start(clip_card, False, False, 0)
-
-        anim_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        anim_card.get_style_context().add_class("glass-card")
-        anim_card.pack_start(style_label(Gtk.Label(label="RECEIVE ANIMATION"), "section-title"), False, False, 0)
-        anim_text = style_label(Gtk.Label(
-            label="Files received from your phone play in a full-screen overlay: a dimmed screen, "
-                  "stars across the bottom and each file landing one by one. Desktop notifications "
-                  "are disabled."
+        folder_card.pack_start(style_label(Gtk.Label(label="SAVE LOCATION"), "section-title"), False, False, 0)
+        folder_hint = style_label(Gtk.Label(
+            label="Files received from your phone are saved in this folder."
         ), "muted")
-        anim_text.set_line_wrap(True)
-        anim_card.pack_start(anim_text, False, False, 0)
-        box.pack_start(anim_card, False, False, 0)
+        folder_hint.set_line_wrap(True)
+        folder_hint.set_xalign(0)
+        folder_card.pack_start(folder_hint, False, False, 0)
+        self.folder_label = Gtk.Label(label="")
+        self.folder_label.get_style_context().add_class("folder-path")
+        self.folder_label.set_line_wrap(True)
+        self.folder_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.folder_label.set_selectable(True)
+        self.folder_label.set_xalign(0)
+        folder_card.pack_start(self.folder_label, False, False, 0)
+        folder_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        folder_row.pack_start(make_button("Change folder…", "primary", self.choose_folder), False, False, 0)
+        folder_row.pack_start(make_button("Open folder", "ghost", self.open_folder), False, False, 0)
+        folder_card.pack_start(folder_row, False, False, 0)
+        page.pack_start(folder_card, False, False, 0)
 
-        about_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        about_card.get_style_context().add_class("glass-card")
-        about_card.pack_start(style_label(Gtk.Label(label="ABOUT"), "section-title"), False, False, 0)
+        # ---- Paired phones -----------------------------------------------
+        self.paired_sub = style_label(Gtk.Label(label="PAIRED PHONES"), "section-title")
+        page.pack_start(self.paired_sub, False, False, 4)
+        self.devices_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        page.pack_start(self.devices_box, False, False, 0)
+
+        # ---- Service ------------------------------------------------------
+        service_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        service_card.get_style_context().add_class("glass-card")
+        service_card.pack_start(style_label(Gtk.Label(label="SERVICE"), "section-title"), False, False, 0)
         self.about_label = style_label(Gtk.Label(label=""), "muted")
         self.about_label.set_line_wrap(True)
         self.about_label.set_selectable(True)
-        about_card.pack_start(self.about_label, False, False, 0)
-        about_card.pack_start(style_label(Gtk.Label(
+        self.about_label.set_xalign(0)
+        service_card.pack_start(self.about_label, False, False, 0)
+        service_card.pack_start(style_label(Gtk.Label(
             label="Service commands: systemctl --user status neardropd  ·  journalctl --user -u neardropd -f"
         ), "small"), False, False, 0)
-        box.pack_start(about_card, False, False, 0)
-        return self._scroll_page(box)
+        page.pack_start(service_card, False, False, 0)
+
+        # ---- Footer -------------------------------------------------------
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        footer.get_style_context().add_class("footerbar")
+        self.footer_left = Gtk.Label(label="")
+        self.footer_left.set_halign(Gtk.Align.START)
+        self.toast_label = Gtk.Label(label="")
+        self.toast_label.set_hexpand(True)
+        self.toast_label.set_halign(Gtk.Align.CENTER)
+        self.footer_right = Gtk.Label(label=f"Settings {VERSION}")
+        self.footer_right.set_halign(Gtk.Align.END)
+        footer.pack_start(self.footer_left, True, True, 0)
+        footer.pack_start(self.toast_label, False, False, 0)
+        footer.pack_end(self.footer_right, False, False, 0)
+        root.pack_end(footer, False, False, 0)
 
     # ---- Window events ---------------------------------------------------
 
@@ -1066,27 +444,15 @@ class NearDropApp:
             return True
         return False
 
-    def _on_focus_in(self, *_):
-        return False
-
-    def switch_tab(self, key):
-        if key == self.active_tab:
-            return
-        self.active_tab = key
-        self.stack.set_visible_child_name(key)
-        self._update_tabs()
-        if key == "clipboard":
-            self._poll_wakeup()
-        elif key == "devices":
-            self._refresh_devices(self.status or {})
-
-    def _update_tabs(self):
-        for key, button in self._tab_buttons.items():
-            ctx = button.get_style_context()
-            if key == self.active_tab:
-                ctx.add_class("active")
-            else:
-                ctx.remove_class("active")
+    def _apply_offline_state(self):
+        if self.online is False:
+            self.online_chip.set_text("Service offline")
+            self.offline_banner.set_no_show_all(False)
+            self.offline_banner.show()
+            self.footer_left.set_text("NearDrop service is not reachable")
+        elif self.online is True:
+            self.online_chip.set_text("Online")
+            self.offline_banner.hide()
 
     def _toast(self, message, ms=2800):
         if not self.alive:
@@ -1113,275 +479,60 @@ class NearDropApp:
 
     # ---- Polling ---------------------------------------------------------
 
-    def _poll_wakeup(self):
-        self._last_activity = 0
-
     def _poll_loop(self):
         while not self.stop_event.is_set():
-            wanted_clip = self.active_tab == "clipboard"
             status = None
-            clip = None
             err = None
             try:
-                status = api_get("/status")
+                status = api_get("/status", port=self.port)
             except ApiError as exc:
                 err = str(exc)
-            if status is not None and wanted_clip:
-                try:
-                    clip = api_get("/clipboard")
-                except ApiError:
-                    clip = None
             if self.alive:
-                GLib.idle_add(self._apply_poll, status, err, clip)
-            self._last_activity = 0
-            self.stop_event.wait(0.45)
+                GLib.idle_add(self._apply_poll, status, err)
+            self.stop_event.wait(0.6)
 
-    def _poll_tick(self):
-        return True
-
-    def _apply_poll(self, status, err, clip):
+    def _apply_poll(self, status, err):
         if not self.alive:
             return False
         if status is None:
             if self.online is not False:
                 self.online = False
-                self.offline_chip.set_text("Service offline")
-                self.offline_banner.set_no_show_all(False)
-                self.offline_banner.show()
-                self.hero.set_state(
-                    mode="offline",
-                    title="Service offline",
-                    subtitle="Start neardropd to receive files from your phone.",
-                    chip="Offline",
-                    percent=0.0,
-                    core_value="",
-                    core_label="Waiting",
-                    stats=[],
-                )
-                self.footer_left.set_text("NearDrop service is not reachable")
+                self._apply_offline_state()
             return False
         if self.online is not True:
             self.online = True
-            self.offline_chip.set_text("Online")
-            self.offline_banner.hide()
+            self._apply_offline_state()
         self.status = status
         self._apply_status(status)
-        if clip is not None:
-            self._apply_clip(clip)
-        if self.active_tab == "devices":
-            self._refresh_devices(status)
         return False
 
     def _apply_status(self, data):
-        port = data.get("port") or config_port()
+        port = data.get("port") or self.port
         addresses = ", ".join(data.get("addresses") or []) or "No Wi-Fi address"
-        self.footer_left.set_text(f"NearDrop {data.get('version', '?')}  ·  {data.get('name', '')}  ·  {addresses}  ·  port {port}")
-        self.footer_right.set_text(f"PC app {VERSION}")
+        self.footer_left.set_text(
+            f"NearDrop {data.get('version', '?')}  ·  {data.get('name', '')}  ·  {addresses}  ·  port {port}"
+        )
 
-        # Offline chip / header state.
-        if not self.online:
-            self.offline_chip.set_text("Service offline")
-        else:
-            self.offline_chip.set_text("Online")
-
-        # Pair code and code chips.
         code = str(data.get("code") or "------")
         for i, label in enumerate(self.code_labels):
             label.set_text(code[i] if i < len(code) else "•")
 
-        # PC name field (keep what the user is typing).
         pc_name = str(data.get("name") or "")
         if not self._name_dirty and self.name_entry.get_text() != pc_name:
             self.name_entry.set_text(pc_name)
 
-        # PC info and folder.
         self.folder_label.set_text(data.get("receive_dir") or "")
-        info_lines = [
-            f"Address: {addresses}  ·  Port: {port}",
-            f"Receive folder: {data.get('receive_dir', '')}",
-            f"Service version: {data.get('version', '')}",
-        ]
-        self.pc_info_label.set_text("\n".join(info_lines))
-        self.about_label.set_text(
-            f"NearDrop PC app {VERSION} (native GTK3)\nService {data.get('version', '?')}  ·  port {port}\n"
-            f"Addresses: {addresses}"
+        self.service_info_label.set_text(
+            f"Address: {addresses}  ·  Port: {port}\n"
+            f"Service version: {data.get('version', '')}"
         )
-
-        # Clipboard tools hint.
-        tools = (data.get("clipboard") or {}).get("tools") or "unavailable"
-        self.clip_tools = tools
-        if tools == "wl-clipboard":
-            tools_text = "wl-clipboard is ready: text copied here appears on the phone and the other way around."
-        elif tools == "unavailable":
-            tools_text = "No clipboard tool found. Install wl-clipboard (sudo dnf install wl-clipboard)."
-        else:
-            tools_text = f"Clipboard works with limited tools: {tools}."
-        self.clip_tools_label.set_text(tools)
-        self.settings_clip_label.set_text(tools_text)
-        if self.clip_data is None:
-            self.clip_meta.set_text(tools_text)
-
-        # Hero state: live transfer, done, or idle (unless preview demo is running).
-        transfer = data.get("transfer") or {}
-        last_done = data.get("last_done") or {}
-        if not self._demo_running():
-            if transfer.get("active"):
-                overall = transfer.get("overall_percent")
-                if not isinstance(overall, (int, float)):
-                    overall = transfer.get("percent") if transfer.get("size") else 0
-                pct = max(0.0, min(100.0, float(overall or 0)))
-                idx = int(transfer.get("index") or 1)
-                total = int(transfer.get("total") or 1)
-                stats = []
-                speed = fmt_speed(transfer.get("speed"))
-                if speed:
-                    stats.append(speed)
-                recv = transfer.get("received") or 0
-                size = transfer.get("size") or 0
-                stats.append(f"{fmt_size(recv)} / {fmt_size(size)}" if size > 0 else fmt_size(recv))
-                if total > 1:
-                    stats.append(f"File {idx} / {total}")
-                self.last_done_seq = int(last_done.get("seq") or 0) if last_done else self.last_done_seq
-                self.hero.set_state(
-                    mode="receiving",
-                    chip="Receiving",
-                    percent=pct,
-                    core_value=f"{round(pct)}%",
-                    core_label=f"{idx} of {total}" if total > 1 else "Receiving",
-                    title=f"Receiving from {transfer.get('from') or 'Phone'}",
-                    subtitle=transfer.get("file") or "Incoming file…",
-                    stats=stats,
-                )
-            elif last_done and last_done.get("files"):
-                seq = int(last_done.get("seq") or 0)
-                fresh = self.last_done_seq is not None and seq != self.last_done_seq
-                if self.last_done_seq is None:
-                    fresh = False
-                self.last_done_seq = seq
-                files = last_done.get("files") or []
-                count = int(last_done.get("count") or len(files) or 1)
-                parts = []
-                if last_done.get("from"):
-                    parts.append(f"From {last_done['from']}")
-                if last_done.get("bytes"):
-                    parts.append(fmt_size(last_done.get("bytes")))
-                if last_done.get("duration"):
-                    parts.append(fmt_duration(last_done.get("duration")))
-                stats = []
-
-                def _icon(name):
-                    return ("🖼 " if is_image_name(name) else "📄 ") + truncate(name, 24)
-
-                for name in files[:3]:
-                    stats.append(_icon(name))
-                if len(files) > 3:
-                    stats.append(f"+{len(files) - 3} more")
-                self.hero.set_state(
-                    mode="done",
-                    chip="Received" if fresh else "Last transfer",
-                    percent=100.0,
-                    core_value=str(count),
-                    core_label="file" if count == 1 else "files",
-                    title="File received" if count == 1 else f"{count} files received",
-                    subtitle=" · ".join(parts) or "Saved to the receive folder.",
-                    stats=stats,
-                )
-                if fresh:
-                    self.hero.trigger_burst()
-            else:
-                code = data.get("code") or "------"
-                self.hero.set_state(
-                    mode="idle",
-                    chip="Ready",
-                    percent=0.0,
-                    core_value="",
-                    core_label="Waiting",
-                    title="Ready for your phone",
-                    subtitle="Open NearDrop on Android, pick files and send them to this PC.",
-                    stats=["Same Wi-Fi", f"Pair code {code}", f"Port {port}"],
-                )
-
-        self._refresh_recent(data.get("recent") or [])
-
-    def _refresh_recent(self, recent):
-        sig = tuple((item.get("path"), item.get("at"), item.get("size")) for item in recent)
-        if sig == self.recent_sig:
-            return
-        self.recent_sig = sig
-        for child in self.recent_flow.get_children():
-            child.destroy()
-        self.recent_count.set_text(f"{len(recent)} file{'s' if len(recent) != 1 else ''}" if recent else "")
-        if not recent:
-            empty = style_label(
-                Gtk.Label(label="No files yet. Send something from your phone and it will appear here."),
-                "muted",
-            )
-            empty.set_line_wrap(True)
-            self.recent_flow.add(empty)
-        else:
-            for item in recent:
-                self.recent_flow.add(self._recent_card(item))
-        self.recent_flow.show_all()
-
-    def _recent_card(self, item):
-        card = Gtk.Button()
-        card.set_relief(Gtk.ReliefStyle.NONE)
-        card.get_style_context().add_class("recent-card")
-        card.set_tooltip_text(item.get("path") or item.get("name") or "")
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        thumb = self._thumbnail(item)
-        row.pack_start(thumb, False, False, 0)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        name = style_label(Gtk.Label(label=item.get("name") or "file"), "card-title")
-        name.set_ellipsize(Pango.EllipsizeMode.END)
-        name.set_max_width_chars(26)
-        name.set_halign(Gtk.Align.START)
-        body.pack_start(name, False, False, 0)
-        meta_parts = []
-        if item.get("size"):
-            meta_parts.append(fmt_size(item.get("size")))
-        if item.get("from"):
-            meta_parts.append(f"from {item.get('from')}")
-        if item.get("at"):
-            meta_parts.append(fmt_time(item.get("at")))
-        meta = style_label(Gtk.Label(label=" · ".join(meta_parts)), "small")
-        meta.set_ellipsize(Pango.EllipsizeMode.END)
-        meta.set_halign(Gtk.Align.START)
-        body.pack_start(meta, False, False, 0)
-        row.pack_start(body, True, True, 0)
-        arrow = style_label(Gtk.Label(label="↗"), "muted")
-        row.pack_end(arrow, False, False, 0)
-        card.add(row)
-        path = item.get("path")
-        card.connect("clicked", lambda _b, p=path: self.open_file(p))
-        card.set_size_request(270, -1)
-        return card
-
-    def _thumbnail(self, item):
-        frame = Gtk.Box()
-        frame.set_size_request(56, 56)
-        frame.set_valign(Gtk.Align.CENTER)
-        path = item.get("path") or ""
-        pixbuf = None
-        if is_image_name(item.get("name")) and path:
-            pixbuf = self._thumb_cache.get(path)
-            if path not in self._thumb_cache:
-                pixbuf = load_pixbuf_scaled(path, 112, 112)
-                self._thumb_cache[path] = pixbuf
-        if pixbuf is not None:
-            image = Gtk.Image.new_from_pixbuf(pixbuf)
-            image.set_size_request(56, 56)
-            frame.add(image)
-        else:
-            badge = style_label(
-                Gtk.Label(label=file_ext(item.get("name")).upper()), "chip"
-            )
-            badge.set_size_request(56, 56)
-            badge.set_justify(Gtk.Justification.CENTER)
-            badge.set_valign(Gtk.Align.CENTER)
-            frame.pack_start(badge, True, True, 0)
-        frame.set_size_request(56, 56)
-        return frame
+        self.about_label.set_text(
+            f"NearDrop PC settings {VERSION} (native GTK3)\n"
+            f"Service {data.get('version', '?')}  ·  port {port}\n"
+            f"Addresses: {addresses}\n"
+            f"Save location: {data.get('receive_dir', '')}"
+        )
+        self._refresh_devices(data)
 
     def _refresh_devices(self, data):
         devices = data.get("devices") or []
@@ -1431,87 +582,6 @@ class NearDropApp:
                 self.devices_box.pack_start(row, False, False, 0)
         self.devices_box.show_all()
 
-    def _apply_clip(self, data):
-        self.clip_data = data
-        tools = data.get("tools") or "unavailable"
-        self.clip_tools = tools
-        self.clip_tools_label.set_text(tools)
-        text = data.get("text") or ""
-        seq = int(data.get("seq") or 0)
-        origin = data.get("from") or ""
-        at = fmt_time(data.get("at"))
-        if text:
-            bits = []
-            if origin:
-                bits.append(f"From {origin}")
-            if at:
-                bits.append(at)
-            self.clip_meta.set_text(" · ".join(bits))
-        else:
-            self.clip_meta.set_text("No shared text yet. Copy text on the phone or type it here.")
-        history = data.get("history") or []
-        if seq != self.last_clip_seq:
-            self.last_clip_seq = seq
-            if not self.clip_dirty and not self._clip_has_focus():
-                self._set_clip_editor(text)
-            self.clip_dirty = False
-        hist_sig = tuple((h.get("seq"), h.get("text"), h.get("at"), h.get("from")) for h in history)
-        if hist_sig != self.history_sig:
-            self.history_sig = hist_sig
-            for child in self.history_box.get_children():
-                child.destroy()
-            if not history:
-                self.history_box.pack_start(
-                    style_label(Gtk.Label(label="Clips shared between the phone and this PC appear here (last 20, kept in memory)."), "muted"),
-                    False, False, 0,
-                )
-            else:
-                for entry in history:
-                    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-                    row.get_style_context().add_class("list-row")
-                    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-                    flow = entry.get("text") or ""
-                    title = style_label(Gtk.Label(label=truncate(flow.replace("\n", " "), 76)), "muted")
-                    title.set_ellipsize(Pango.EllipsizeMode.END)
-                    title.set_halign(Gtk.Align.START)
-                    title.set_max_width_chars(70)
-                    meta_bits = []
-                    if entry.get("from"):
-                        meta_bits.append(f"from {entry.get('from')}")
-                    if entry.get("at"):
-                        meta_bits.append(fmt_time(entry.get("at")))
-                    meta = style_label(Gtk.Label(label=" · ".join(meta_bits)), "small")
-                    meta.set_halign(Gtk.Align.START)
-                    body.pack_start(title, False, False, 0)
-                    body.pack_start(meta, False, False, 0)
-                    row.pack_start(body, True, True, 0)
-                    row.pack_end(make_button("Copy", "ghost", lambda t=flow: self._copy_text(t)), False, False, 0)
-                    row.pack_end(make_button("Use", "ghost", lambda t=flow: self._load_into_editor(t)), False, False, 0)
-                    self.history_box.pack_start(row, False, False, 0)
-            self.history_box.show_all()
-
-    def _clip_has_focus(self):
-        try:
-            return self.clip_view.has_focus()
-        except Exception:
-            return False
-
-    def _set_clip_editor(self, text):
-        self.loading_clip = True
-        try:
-            self.clip_view.get_buffer().set_text(str(text or ""))
-        finally:
-            self.loading_clip = False
-
-    def _load_into_editor(self, text):
-        self._set_clip_editor(text)
-        self.clip_dirty = True
-        self._toast("Loaded into the editor")
-
-    def _on_clip_changed(self, *_):
-        if not self.loading_clip:
-            self.clip_dirty = True
-
     def _on_name_changed(self, *_):
         if self.name_entry.has_focus():
             self._name_dirty = True
@@ -1521,7 +591,7 @@ class NearDropApp:
     def _run_post(self, path, payload, success_message, error_message="Could not reach the NearDrop service"):
         def worker():
             try:
-                result = api_post(path, payload)
+                result = api_post(path, payload, port=self.port)
                 if self.alive:
                     GLib.idle_add(self._after_post, result, success_message)
             except ApiError as exc:
@@ -1542,18 +612,20 @@ class NearDropApp:
     def open_folder(self):
         self._run_post("/open", {}, "Opened the receive folder", "Could not open the folder")
 
-    def open_file(self, path):
-        if not path:
-            return
-        self._run_post("/open", {"path": path}, "", "Could not open this file")
-
     def copy_code(self):
         code = (self.status or {}).get("code") or ""
         if code:
             self._copy_text(code, "Pair code copied")
 
     def new_code(self):
-        self._run_post("/code", {}, "New pair code generated", "Could not generate a new code")
+        def done(result):
+            code = str(result.get("code") or "")
+            if code:
+                for i, label in enumerate(self.code_labels):
+                    label.set_text(code[i] if i < len(code) else "•")
+            return "New pair code generated"
+
+        self._run_post("/code", {}, done, "Could not generate a new code")
 
     def rename_pc(self):
         name = self.name_entry.get_text().strip()
@@ -1567,6 +639,49 @@ class NearDropApp:
 
         self._run_post("/name", {"name": name}, done, "Could not rename this PC")
 
+    def choose_folder(self):
+        if self._chooser is not None:
+            try:
+                self._chooser.present()
+            except Exception:
+                pass
+            return
+        chooser = Gtk.FileChooserDialog(
+            title="Choose save location",
+            transient_for=self.window,
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+        )
+        chooser.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        chooser.add_button("Select", Gtk.ResponseType.ACCEPT)
+        chooser.set_default_response(Gtk.ResponseType.ACCEPT)
+        chooser.set_modal(True)
+        current = (self.status or {}).get("receive_dir") or os.path.expanduser("~")
+        try:
+            if os.path.isdir(current):
+                chooser.set_current_folder(current)
+            else:
+                chooser.set_current_folder(os.path.expanduser("~"))
+        except Exception:
+            pass
+        chooser.connect("response", self._on_folder_response)
+        self._chooser = chooser
+        chooser.show_all()
+
+    def _on_folder_response(self, chooser, response):
+        path = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
+        chooser.destroy()
+        self._chooser = None
+        if not path:
+            return
+
+        def done(result):
+            self.folder_label.set_text(result.get("receive_dir") or path)
+            return "Save location updated"
+
+        self._run_post(
+            "/receive_dir", {"path": path}, done, "Could not change the save location"
+        )
+
     def unpair_device(self, dev):
         dev_id = dev.get("id")
         if dev_id not in self.confirm_unpair:
@@ -1579,11 +694,16 @@ class NearDropApp:
 
         def done(_result):
             self.devices_sig = None
-            self.status = None
+            if self.status is not None:
+                devices = [
+                    d for d in (self.status.get("devices") or []) if d.get("id") != dev_id
+                ]
+                self.status = dict(self.status)
+                self.status["devices"] = devices
+                self._refresh_devices(self.status)
             return f"Unpaired {dev.get('name') or 'phone'}"
 
         self._run_post("/unpair", {"id": dev_id}, done, "Could not unpair this phone")
-        self._poll_wakeup()
 
     def _clear_confirm_unpair(self, dev_id):
         if dev_id in self.confirm_unpair:
@@ -1593,639 +713,29 @@ class NearDropApp:
                 self._refresh_devices(self.status)
         return False
 
-    def copy_clip_text(self):
-        text = self._editor_text()
-        if text:
-            self._copy_text(text, "Copied")
-
-    def _editor_text(self):
-        buf = self.clip_view.get_buffer()
-        start, end = buf.get_bounds()
-        return buf.get_text(start, end, False)
-
-    def send_clip_text(self):
-        text = self._editor_text()
-        if not text.strip():
-            self._toast("Type or paste text first")
-            return
-
-        def done(result):
-            self.clip_dirty = False
-            if result.get("copied"):
-                return "Text sent and copied to the PC clipboard"
-            return "Text saved; no clipboard tool to copy it"
-
-        self._run_post("/clipboard", {"text": text}, done, "Could not set the clipboard")
-        self._poll_wakeup()
-
-    def play_demo(self):
-        if self._demo_running():
-            return
-        files = [("holiday-photo.jpg", 2_482_000, True), ("notes.pdf", 820_000, False), ("clip.mp4", 14_300_000, False)]
-        state = {"i": 0, "active": True}
-
-        def step():
-            if not self.alive or not state["active"]:
-                return False
-            i = state["i"]
-            if i < len(files):
-                name, size, _img = files[i]
-                total = len(files)
-                dots = state.setdefault("dots", 0)
-                dots += 1
-                state["dots"] = dots
-                pct = min(100.0, dots * 25.0)
-                self.hero.set_state(
-                    mode="receiving",
-                    chip="Preview",
-                    percent=pct,
-                    core_value=f"{round(pct)}%",
-                    core_label=f"{i + 1} of {total}",
-                    title="Receiving from Pixel 9",
-                    subtitle=name,
-                    stats=["Preview", f"{fmt_size(size * pct / 100)} / {fmt_size(size)}", f"File {i + 1} / {total}"],
-                )
-                if pct >= 100:
-                    state["i"] += 1
-                    state["dots"] = 0
-                return True
-            # Done flash.
-            self.hero.set_state(
-                mode="done",
-                chip="Preview",
-                percent=100.0,
-                core_value="3",
-                core_label="files",
-                title="3 files received",
-                subtitle="From Pixel 9 · 17.6 MB · 2.4 s",
-                stats=["🖼 holiday-photo.jpg", "📄 notes.pdf", "🎬 clip.mp4"],
-            )
-            self.hero.trigger_burst()
-            state["active"] = False
-            GLib.timeout_add(2300, self._end_demo)
-            return False
-
-        self._demo_until = time.time() + 12.0
-        self._demo_state = state
-        GLib.timeout_add(420, step)
-
-    def _demo_running(self):
-        return bool(getattr(self, "_demo_state", None) and self._demo_state.get("active"))
-
-    def _end_demo(self):
-        self._demo_state = None
-        self.status = None
-        self.recent_sig = None
-        self._poll_wakeup()
-        return False
-
 
 # ---------------------------------------------------------------------------
-# Full-screen receive overlay
+# Entry point
 # ---------------------------------------------------------------------------
-
-class OverlayWindow(Gtk.Window):
-    def __init__(self, after_seq=0, since=0.0, port=None, expected_count=1, from_name=""):
-        super().__init__(title=f"{APP_NAME} receive")
-        install_css()
-        self.get_style_context().add_class("overlay-root")
-        self.set_decorated(False)
-        self.set_skip_taskbar_hint(True)
-        self.set_skip_pager_hint(True)
-        self.set_accept_focus(True)
-        self.set_keep_above(True)
-        self.translucent = False
-        try:
-            display = Gdk.Display.get_default()
-            monitor = display.get_primary_monitor() or display.get_monitor(0)
-            geo = monitor.get_geometry()
-            self.move(geo.x, geo.y)
-            self.resize(geo.width, geo.height)
-        except Exception:
-            pass
-        self.fullscreen()
-        try:
-            if self.get_screen().is_composited():
-                visual = self.get_screen().get_rgba_visual()
-                if visual is not None:
-                    self.set_visual(visual)
-                    self.set_app_paintable(True)
-                    self.translucent = True
-        except Exception:
-            pass
-        self.port = port or config_port()
-        self.after_seq = int(after_seq or 0)
-        self.since = float(since or time.time())
-        self.expected_count = max(1, int(expected_count or 1))
-        self.from_name = from_name or ""
-        self.stop_event = threading.Event()
-        self.alive = True
-
-        self.status = None
-        self.transfer = {}
-        self.files = []
-        self.seen_paths = set()
-        self.last_done_seq = self.after_seq
-        self.done = False
-        self.done_at = 0.0
-        self.close_at = 0.0
-        self.last_new_at = time.time()
-        self.started_at = time.time()
-        self.title_override = ""
-        self.smooth_pct = 0.0
-        self.target_pct = 0.0
-        self.bursts = []
-        self._stars = self._make_stars()
-        self._closing = False
-        self._pix_cache = {}
-
-        self.area = Gtk.DrawingArea()
-        self.area.set_hexpand(True)
-        self.area.set_vexpand(True)
-        self.area.connect("draw", self._on_draw)
-        self.add(self.area)
-        self.connect("destroy", self._on_destroy)
-        self.connect("key-press-event", self._on_key)
-        self.connect("button-press-event", lambda *_: self._begin_close())
-        self.show_all()
-        self.fullscreen()
-        self._present_time = time.time()
-        threading.Thread(target=self._poll_loop, daemon=True).start()
-        GLib.timeout_add(16, self._tick)
-        GLib.timeout_add(250, self._poll_result_tick)
-
-    @staticmethod
-    def _make_stars():
-        stars = []
-        for i in range(150):
-            stars.append({
-                "x": random.random(),
-                "y": random.random(),
-                "r": 0.6 + random.random() * 2.0,
-                "speed": 0.06 + random.random() * 0.22,
-                "ph": random.random(),
-                "tw": 0.6 + random.random() * 2.2,
-                "gold": random.random() < 0.32,
-                "a": 0.35 + random.random() * 0.55,
-            })
-        return stars
-
-    def _on_destroy(self, *_):
-        self.alive = False
-        self.stop_event.set()
-        Gtk.main_quit()
-
-    def _on_key(self, _widget, event):
-        if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_space, Gdk.KEY_Return):
-            self._begin_close()
-            return True
-        return False
-
-    def _begin_close(self):
-        if self._closing:
-            return
-        self._closing = True
-        self.close_at = min(self.close_at or (time.time() + 0.35), time.time() + 0.35)
-        return True
-
-    def _poll_loop(self):
-        while not self.stop_event.is_set():
-            try:
-                status = api_get("/status", timeout=1.2, port=self.port)
-            except ApiError:
-                self.stop_event.wait(0.2)
-                continue
-            if self.alive:
-                self._pending = status
-            self.stop_event.wait(0.14)
-
-    def _poll_result_tick(self):
-        pending = getattr(self, "_pending", None)
-        if pending is not None and self.alive:
-            self._pending = None
-            self._apply_status(pending)
-        return True
-
-    def _apply_status(self, status):
-        self.status = status
-        now = time.time()
-        self.transfer = status.get("transfer") or {}
-        recent = status.get("recent") or []
-        for item in reversed(recent):
-            path = item.get("path")
-            if not path or path in self.seen_paths:
-                continue
-            if float(item.get("at") or 0) + 0.001 < self.since:
-                continue
-            self.seen_paths.add(path)
-            self.files.append({
-                "name": item.get("name") or "file",
-                "size": item.get("size") or 0,
-                "from": item.get("from") or self.from_name or "Phone",
-                "is_image": bool(item.get("is_image")) or is_image_name(item.get("name")),
-                "path": path,
-                "arrived": now,
-                "burst": False,
-            })
-            self.last_new_at = now
-            # Small star burst along the bottom at a random x.
-            self._spawn_burst(random.random(), 26)
-        if self.files:
-            self.last_new_at = now
-        if self.transfer.get("active"):
-            self.last_new_at = now
-            overall = self.transfer.get("overall_percent")
-            if not isinstance(overall, (int, float)):
-                overall = self.transfer.get("percent") if self.transfer.get("size") else 0
-            self.target_pct = max(0.0, min(100.0, float(overall or 0)))
-            if not self.from_name:
-                self.from_name = self.transfer.get("from") or ""
-        last_done = status.get("last_done") or {}
-        seq = int(last_done.get("seq") or 0)
-        if seq > self.after_seq and (last_done.get("files") or last_done.get("count")):
-            # Catch any files in the finished batch that were not seen yet.
-            names = last_done.get("files") or []
-            if not self.files and names:
-                for name in names:
-                    self.files.append({
-                        "name": name,
-                        "size": 0,
-                        "from": last_done.get("from") or self.from_name or "Phone",
-                        "is_image": is_image_name(name),
-                        "path": "",
-                        "arrived": now,
-                        "burst": False,
-                    })
-                    self._spawn_burst(random.random(), 24)
-                self.last_new_at = now
-            if not self.transfer.get("active") and not self.done:
-                self.done = True
-                self.done_at = now
-                self.last_done_seq = seq
-                self.close_at = now + OVERLAY_HOLD
-                self._spawn_burst(0.5, 60)
-            elif self.done and seq > self.last_done_seq:
-                self.last_done_seq = seq
-                self.close_at = now + OVERLAY_HOLD
-        if self.done and self.transfer.get("active"):
-            self.done = False
-            self.close_at = 0.0
-        if not self.done and now - self.started_at > OVERLAY_IDLE_CLOSE and now - self.last_new_at > 5.0:
-            self._begin_close()
-        if self.done and now >= self.close_at and self.close_at > 0:
-            self._begin_close()
-
-    def _spawn_burst(self, xfrac, count):
-        now = time.time()
-        for _ in range(count):
-            ang = -math.pi / 2 + (random.random() - 0.5) * 1.8
-            speed = 130 + random.random() * 360
-            self.bursts.append({
-                "x": xfrac,
-                "y": 1.0,
-                "vx": math.cos(ang) * speed * 0.45,
-                "vy": math.sin(ang) * speed,
-                "life": 0.0,
-                "max": 0.55 + random.random() * 0.7,
-                "size": 1.2 + random.random() * 2.4,
-                "color": random.choice([GOLD, GOLD, ACCENT, STARLIGHT]),
-            })
-        self.bursts = self.bursts[-400:]
-
-    def _tick(self):
-        if not self.alive:
-            return False
-        now = time.time()
-        self.smooth_pct += (self.target_pct - self.smooth_pct) * 0.16
-        # Bursts in normalised units; advance with real dt approximations.
-        dt = min(0.05, max(0.001, now - getattr(self, "_last_tick", now - 0.016)))
-        self._last_tick = now
-        alive = []
-        for p in self.bursts:
-            p["life"] += dt
-            if p["life"] >= p["max"]:
-                continue
-            p["x"] += p["vx"] * dt / 1000.0
-            p["y"] += p["vy"] * dt / 1000.0
-            alive.append(p)
-        self.bursts = alive
-        if self._closing and self.close_at and now >= self.close_at:
-            self.close()
-            return False
-        self.area.queue_draw()
-        return True
-
-    def _elide(self, text, max_chars):
-        return ellipsize_text(text, max_chars)
-
-    def _on_draw(self, widget, cr):
-        w = widget.get_allocated_width()
-        h = widget.get_allocated_height()
-        if w < 10 or h < 10:
-            return False
-        now = time.time()
-
-        # Dimmed full-screen backdrop (semi-transparent on composited desktops).
-        bg_alpha = 0.84 if self.translucent else 1.0
-        grad = cairo.LinearGradient(0, 0, 0, h)
-        grad.add_color_stop_rgba(0, 0.012, 0.020, 0.036, bg_alpha)
-        grad.add_color_stop_rgba(0.55, 0.020, 0.030, 0.052, bg_alpha)
-        grad.add_color_stop_rgba(1, 0.028, 0.040, 0.066, bg_alpha)
-        cr.set_source(grad)
-        cr.rectangle(0, 0, w, h)
-        cr.fill()
-        vignette = cairo.RadialGradient(w / 2, h * 0.45, min(w, h) * 0.18, w / 2, h * 0.45, max(w, h) * 0.78)
-        vignette.add_color_stop_rgba(0, 0, 0, 0, 0.0)
-        vignette.add_color_stop_rgba(1, 0, 0, 0, 0.45 * bg_alpha)
-        cr.set_source(vignette)
-        cr.rectangle(0, 0, w, h)
-        cr.fill()
-
-        # ---- Bottom light band and full-width stars ----------------------
-        band_h = max(120.0, min(190.0, h * 0.22))
-        band_y = h - band_h
-        glow = cairo.LinearGradient(0, band_y, 0, h)
-        glow.add_color_stop_rgba(0, *rgba(ACCENT, 0.0))
-        glow.add_color_stop_rgba(0.55, *rgba(ACCENT, 0.09))
-        glow.add_color_stop_rgba(0.86, *rgba(GOLD, 0.16))
-        glow.add_color_stop_rgba(1, *rgba(GOLD, 0.05))
-        cr.set_source(glow)
-        cr.rectangle(0, band_y, w, band_h)
-        cr.fill()
-
-        # Horizontal light core along the bottom edge (full width).
-        core_y = h - 34
-        left = cairo.LinearGradient(0, 0, w, 0)
-        left.add_color_stop_rgba(0.0, *rgba(ACCENT, 0.0))
-        left.add_color_stop_rgba(0.18, *rgba(ACCENT, 0.55))
-        left.add_color_stop_rgba(0.5, *rgba(GOLD, 0.95))
-        left.add_color_stop_rgba(0.82, *rgba(ACCENT, 0.55))
-        left.add_color_stop_rgba(1.0, *rgba(ACCENT, 0.0))
-        cr.set_source(left)
-        cr.rectangle(0, core_y - 2.0, w, 4.0)
-        cr.fill()
-        core_glow = cairo.LinearGradient(0, core_y - 22, 0, core_y + 22)
-        core_glow.add_color_stop_rgba(0, *rgba(GOLD, 0.0))
-        core_glow.add_color_stop_rgba(0.5, *rgba(GOLD, 0.22))
-        core_glow.add_color_stop_rgba(1, *rgba(GOLD, 0.0))
-        cr.set_source(core_glow)
-        cr.rectangle(0, core_y - 22, w, 44)
-        cr.fill()
-
-        # Stars across the full width, in the bottom band, rising and twinkling.
-        for s in self._stars:
-            x = s["x"] * w
-            # Stream up from the light line across the full width.
-            phase = (s["ph"] + now * s["speed"] * 3.0) % 1.0
-            y = core_y - phase * band_h * 1.05
-            wobble = math.sin(now * 0.8 + s["ph"] * 12.0) * 14.0 * phase
-            alpha = (math.sin(phase * math.pi) ** 0.7) * s["a"]
-            tw = 0.65 + 0.35 * math.sin(now * s["tw"] + s["ph"] * 9.0)
-            color = GOLD if s["gold"] else ACCENT
-            radius = s["r"] * (0.7 + 0.5 * tw)
-            cr.set_source_rgba(*rgba(color, alpha * tw))
-            cr.arc(x + wobble, y, radius, 0, math.tau)
-            cr.fill()
-            # Little tail towards the light line.
-            if phase > 0.05:
-                cr.set_source_rgba(*rgba(color, alpha * tw * 0.25))
-                cr.rectangle(x + wobble - 1, y, 2, min(28.0, phase * band_h * 0.35))
-                cr.fill()
-
-        # Bursts.
-        for p in self.bursts:
-            t = p["life"] / max(0.01, p["max"])
-            x = p["x"] * w + p["vx"] * p["life"] * 0.25
-            y = h - 34 + p["y"] * 0 - (1 - t) * (p["vy"] * 0.55)
-            alpha = (1 - t) * 0.95
-            cr.set_source_rgba(*rgba(p["color"], alpha))
-            cr.arc(x, y, p["size"] * (1 - 0.4 * t), 0, math.tau)
-            cr.fill()
-
-        # ---- Header ------------------------------------------------------
-        from_name = self.from_name or (self.transfer.get("from") if self.transfer else "") or "your phone"
-        if self.done:
-            count = len(self.files) or int((self.status or {}).get("last_done", {}).get("count") or 1)
-            title = "File received" if count == 1 else f"{count} files received"
-            subtitle = f"From {from_name}  ·  saved to your NearDrop folder"
-            chip = "Received"
-        else:
-            title = f"Receiving from {from_name}"
-            if self.transfer.get("active"):
-                idx = int(self.transfer.get("index") or 1)
-                total = int(self.transfer.get("total") or 1)
-                subtitle = self.transfer.get("file") or "Incoming file…"
-                chip = f"File {idx} of {total}" if total > 1 else "Receiving"
-            else:
-                subtitle = "Waiting for the first file…"
-                chip = "Receiving"
-        draw_text(cr, widget, "NEARDROP", 0, 44, "Sans Bold 11", GOLD, alpha=0.9, width=w, align="center")
-        draw_text(cr, widget, title, 40, 68, "Sans Bold 34", STARLIGHT, width=w - 80, align="center", ellipsize=True)
-        draw_text(cr, widget, subtitle, 60, 122, "Sans 15", MUTED, width=w - 120, align="center", ellipsize=True)
-
-        # Progress bar under header (only while a transfer is live or files arriving).
-        bar_w = min(460.0, w * 0.42)
-        bar_x = (w - bar_w) / 2
-        bar_y = 164
-        if not self.done:
-            pct = max(0.0, min(1.0, self.smooth_pct / 100.0))
-            rounded_rect(cr, bar_x, bar_y, bar_w, 6, 3)
-            cr.set_source_rgba(1, 1, 1, 0.10)
-            cr.fill()
-            if pct > 0.005:
-                rounded_rect(cr, bar_x, bar_y, bar_w * pct, 6, 3)
-                cr.set_source_rgba(*rgba(GOLD, 0.95))
-                cr.fill()
-            pct_label = f"{round(self.smooth_pct)}%"
-            if self.transfer.get("active"):
-                speed = fmt_speed(self.transfer.get("speed"))
-                if speed:
-                    pct_label += f"  ·  {speed}"
-            draw_text(cr, widget, pct_label, bar_x, bar_y + 14, "Sans Bold 12", MUTED, width=bar_w, align="center")
-        else:
-            draw_text(cr, widget, "All files are in your receive folder", bar_x - 120, bar_y - 2, "Sans Bold 12",
-                      MUTED, width=bar_w + 240, align="center")
-
-        # ---- File cards landing one by one --------------------------------
-        target_y = h * 0.42
-        shown = self.files[-3:]
-        count = len(shown)
-        gap = 20.0
-        card_w = min(330.0, (w - 120 - gap * max(0, count - 1)) / max(1, count))
-        card_h = 92.0
-        total_w = count * card_w + gap * max(0, count - 1)
-        start_x = (w - total_w) / 2
-        for i, item in enumerate(shown):
-            age = now - item["arrived"]
-            u = max(0.0, min(1.0, age / 0.62))
-            ease = 1 - (1 - u) ** 3
-            target_x = start_x + i * (card_w + gap)
-            # Fly up from the bottom light to the row.
-            y = (h - 100) + (target_y - (h - 100)) * ease
-            alpha = ease
-            scale = 0.86 + 0.14 * ease
-            draw_x = target_x + (card_w - card_w * scale) / 2
-            draw_w = card_w * scale
-            draw_h = card_h * scale
-            self._draw_file_card(cr, widget, item, draw_x, y, draw_w, draw_h, alpha)
-            if 0 < age < 0.9:
-                # Landing glow.
-                t = age / 0.9
-                cr.set_source_rgba(*rgba(GOLD, (1 - t) * 0.42))
-                cr.set_line_width(2)
-                rounded_rect(cr, target_x - 5, target_y - 5, card_w + 10, card_h + 10, 23)
-                cr.stroke()
-        if len(self.files) > 3:
-            more = f"+{len(self.files) - 3} more"
-            draw_text(cr, widget, more, 0, target_y + card_h + 16, "Sans Bold 12", GOLD, alpha=0.85, width=w, align="center")
-        if self.files and not self.transfer.get("active") and not self.done:
-            count_total = len(self.files)
-            label = "1 file received" if count_total == 1 else f"{count_total} files received"
-            draw_text(cr, widget, label, 0, target_y + card_h + (40 if len(self.files) > 3 else 16), "Sans 13",
-                      MUTED, width=w, align="center")
-
-        # Live incoming file pill while a transfer is active.
-        if self.transfer.get("active") and not self.done:
-            t = self.transfer
-            pill_w = min(460.0, w * 0.46)
-            pill_h = 54.0
-            px = (w - pill_w) / 2
-            py = h * 0.60
-            draw_glass_panel(cr, px, py, pill_w, pill_h, 18, alpha=0.86, border_alpha=0.14)
-            dot_phase = (now * 1.8) % 1.0
-            cr.set_source_rgba(*rgba(ACCENT, 0.35 + 0.55 * math.sin(dot_phase * math.pi)))
-            cr.arc(px + 24, py + pill_h / 2, 4.5, 0, math.tau)
-            cr.fill()
-            draw_text(cr, widget, t.get("file") or "Incoming file…", px + 42, py + 9, "Sans Bold 13",
-                      STARLIGHT, width=pill_w - 220, align="left", ellipsize=True)
-            spd = fmt_speed(t.get("speed"))
-            sub = f"{round(self.smooth_pct)}%" + (f" · {spd}" if spd else "")
-            draw_text(cr, widget, sub, px + pill_w - 182, py + 18, "Sans 12", GOLD, width=166, align="right")
-
-        # Footer hint.
-        hint = "Press Esc to close"
-        draw_text(cr, widget, hint, 0, h - 24, "Sans 11", STARLIGHT, alpha=0.38, width=w, align="center")
-        return False
-
-    def _draw_file_card(self, cr, widget, item, x, y, w, h, alpha):
-        rounded_rect(cr, x, y, w, h, 20)
-        grad = cairo.LinearGradient(x, y, x, y + h)
-        grad.add_color_stop_rgba(0, 0.11, 0.15, 0.24, 0.94 * alpha)
-        grad.add_color_stop_rgba(1, 0.055, 0.08, 0.135, 0.94 * alpha)
-        cr.set_source(grad)
-        cr.fill_preserve()
-        cr.set_source_rgba(1, 1, 1, 0.12 * alpha)
-        cr.set_line_width(1)
-        cr.stroke()
-
-        # Thumbnail / extension tile.
-        ts = h - 28
-        tx, ty = x + 14, y + 14
-        rounded_rect(cr, tx, ty, ts, ts, 14)
-        cr.set_source_rgba(*rgba(ACCENT, 0.12 * alpha))
-        cr.fill_preserve()
-        cr.set_source_rgba(*rgba(GOLD, 0.22 * alpha))
-        cr.set_line_width(1)
-        cr.stroke()
-        pixbuf = None
-        if item.get("is_image") and item.get("path"):
-            key = item.get("path")
-            if key not in self._pix_cache:
-                self._pix_cache[key] = load_pixbuf_scaled(key, 128, 128)
-            pixbuf = self._pix_cache.get(key)
-        if pixbuf is not None:
-            try:
-                cr.save()
-                rounded_rect(cr, tx, ty, ts, ts, 14)
-                cr.clip()
-                pw, ph = pixbuf.get_width(), pixbuf.get_height()
-                scale = max(ts / max(1, pw), ts / max(1, ph))
-                dw, dh = pw * scale, ph * scale
-                cr.translate(tx + (ts - dw) / 2, ty + (ts - dh) / 2)
-                Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
-                cr.scale(dw / max(1, pw), dh / max(1, ph))
-                cr.paint_with_alpha(alpha)
-                cr.restore()
-            except Exception:
-                cr.restore()
-        if pixbuf is None:
-            ext = file_ext(item.get("name")).upper()
-            draw_text(cr, widget, ext, tx, ty + ts / 2 - 9, "Sans Bold 12", GOLD,
-                      alpha=alpha, width=ts, align="center")
-
-        name_x = tx + ts + 12
-        check_space = 34
-        name_w = max(40, w - (name_x - x) - check_space - 8)
-        draw_text(cr, widget, item.get("name") or "file", name_x, y + 17, "Sans Bold 14",
-                  STARLIGHT, alpha=alpha, width=name_w, align="left", ellipsize=True)
-        meta = []
-        if item.get("size"):
-            meta.append(fmt_size(item.get("size")))
-        if item.get("from"):
-            meta.append(f"from {item.get('from')}")
-        draw_text(cr, widget, " · ".join(meta) or "Received", name_x, y + 40, "Sans 11",
-                  MUTED, alpha=alpha, width=name_w, align="left", ellipsize=True)
-        draw_text(cr, widget, "✓ Received", name_x, y + 60, "Sans Bold 10",
-                  (0.45, 0.90, 0.65), alpha=alpha, width=name_w, align="left")
-
-        # Green check badge.
-        cx, cy = x + w - 30, y + h / 2
-        cr.set_source_rgba(0.45, 0.90, 0.65, 0.16 * alpha)
-        cr.arc(cx, cy, 14, 0, math.tau)
-        cr.fill()
-        draw_text(cr, widget, "✓", cx - 14, cy - 11, "Sans Bold 14", (0.45, 0.90, 0.65),
-                  alpha=alpha, width=28, align="center")
-
-
-# ---------------------------------------------------------------------------
-# Entry points
-# ---------------------------------------------------------------------------
-
-def run_main():
-    app = NearDropApp()
-    try:
-        Gtk.main()
-    except KeyboardInterrupt:
-        pass
-    return 0
-
-
-def run_overlay(args):
-    window = OverlayWindow(
-        after_seq=args.after_seq,
-        since=args.since or time.time(),
-        port=args.port,
-        expected_count=args.count,
-        from_name=args.from_name or "",
-    )
-    window.connect("destroy", lambda *_: Gtk.main_quit())
-    try:
-        Gtk.main()
-    except KeyboardInterrupt:
-        pass
-    return 0
-
 
 def main():
-    parser = argparse.ArgumentParser(add_help=True, description="NearDrop PC app")
+    parser = argparse.ArgumentParser(description="NearDrop PC settings")
     parser.add_argument("--version", action="store_true", help="print the app version")
-    parser.add_argument("--overlay", action="store_true", help="show the full-screen receive overlay")
-    parser.add_argument("--after-seq", type=int, default=0, help="last done batch seq before this batch")
-    parser.add_argument("--since", type=float, default=0.0, help="receive start time (epoch seconds)")
     parser.add_argument("--port", type=int, default=None, help="service port")
-    parser.add_argument("--count", type=int, default=1, help="expected file count")
-    parser.add_argument("--from-name", default="", help="sender name")
     args = parser.parse_args()
     if args.version:
-        print(f"NearDrop PC app {VERSION}")
+        print(f"NearDrop PC settings {VERSION}")
         return 0
     try:
         Gtk.init_check(sys.argv)
     except Exception:
         pass
-    if args.overlay:
-        return run_overlay(args)
-    return run_main()
+    app = SettingsApp(port=args.port)
+    try:
+        Gtk.main()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 if __name__ == "__main__":

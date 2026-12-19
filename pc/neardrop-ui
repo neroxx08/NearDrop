@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open the native NearDrop PC app (GTK3 desktop window).
+# Open the native NearDrop PC settings window (GTK3).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -x "$HERE/neardrop-app" ]; then

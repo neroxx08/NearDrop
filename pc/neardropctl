@@ -9,7 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 
 def config_port():
@@ -53,7 +53,7 @@ def main():
         print(f"  address   : {addresses} (port {status.get('port')})")
         print(f"  pair code : {status.get('code')}")
         print(f"  folder    : {status.get('receive_dir')}")
-        print("  PC app    : native GTK3 app (neardrop-ui)")
+        print("  PC settings: native GTK3 app (neardrop-ui)")
         devices = status.get("devices") or []
         if not devices:
             print("  paired    : none")
@@ -154,8 +154,15 @@ def main():
             sys.exit(2)
         result = request("/name", {"name": " ".join(args[1:])})
         print(f"renamed to {result.get('name')}")
+    elif cmd == "folder":
+        if len(args) < 2:
+            status = request("/status")
+            print(status.get("receive_dir") or "")
+            return
+        result = request("/receive_dir", {"path": " ".join(args[1:])})
+        print(f"save folder: {result.get('receive_dir')}")
     else:
-        print("usage: neardropctl [status|version|ui|code|unpair <name|id>|name <new name>]")
+        print("usage: neardropctl [status|version|ui|code|folder [path]|unpair <name|id>|name <new name>]")
         sys.exit(2)
 
 

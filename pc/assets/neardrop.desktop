@@ -7,6 +7,6 @@ Exec=neardrop-ui
 Icon=neardrop
 Terminal=false
 Categories=Network;FileTransfer;Utility;
-Keywords=NearDrop;share;drop;send;android;phone;clipboard;
+Keywords=NearDrop;share;drop;send;android;phone;settings;
 StartupNotify=true
 StartupWMClass=NearDrop
