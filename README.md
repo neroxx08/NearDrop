@@ -3,14 +3,14 @@
 Share files, photos and clipboard text between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases/latest)
-[![Android](https://img.shields.io/badge/Android-0.8.8-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-0.9.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
 [![Linux](https://img.shields.io/badge/Linux-0.4.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
 | Platform | Version | Download | Requirements |
 | --- | --- | --- | --- |
-| **Android** | **0.8.8** | [`NearDrop-android-0.8.8.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.8.8.apk) | Android 9 (API 28) or newer |
+| **Android** | **0.9.0** | [`NearDrop-android-0.9.0.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.9.0.apk) | Android 9 (API 28) or newer |
 | **Linux (PC)** | **0.4.0** | [`NearDrop-pc-0.4.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-pc-0.4.0.tar.gz) | Python 3 and systemd user services |
 
 All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
@@ -69,16 +69,18 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 - **Themes and accents** — dark, light or system; accent colors Ocean, Violet, Emerald and Sunset; a Background slider in dark mode goes from pure AMOLED black to soft dark grey. The launcher icon follows the accent color.
 - **Auto setup** — at first start NearDrop checks RAM, GPU, CPU cores and screen refresh rate (no benchmark), then applies a High, Balanced or Low-end profile on its own. The setup screen shows what it detected and applied, with **Continue** and **Change Settings**. On low-end phones it also suggests **NearDrop Lite**.
 - **Lag warning** — NearDrop asks before you change Liquid glass, the Send animation sliders or 120 Hz, and before opening settings from setup. Screen detection reads display modes and system peak refresh rate settings, so high refresh screens such as 144 Hz on a Xiaomi 13T are reported correctly.
-- **Performance section** — **Settings → Performance** has liquid tabs: **Performance** shows the detected hardware, the applied profile, **Auto-configure again** and **Switch to NearDrop Lite**; **Appearance** has **Profiles** (High performance, Balanced, Low-end) and a **Liquid glass** slider from Off to Strong.
+- **Settings categories** — **Personalization** (liquid tabs **Animations** and **Appearance**), **Performance**, **Motion**, **Permissions** (with Devices) and **About**.
+- **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Auto-configure again**, **Profiles** (High performance, Balanced, Low-end), the **Liquid glass** slider from Off to Strong, **120 Hz** and **Switch to NearDrop Lite**.
+- **Motion section** — **Settings → Motion** has the Haptics switch, a strength slider shown only when the phone's vibrator supports amplitude control, a test vibration and a **Vibrator capabilities** card read from the hardware (motor type, strength, precise haptics, primitives and effects).
 - **Update size** — an available update shows its download size, for example `Update available: V0.9.0 (Download: 2.9 MB)`.
 - **NearDrop Lite mode** — every feature (send, receive, PC pairing, NFC tap, background mode, share sheet, updates) on a flat Material interface with no glass and no animations. While Lite mode is on, the launcher name becomes NearDrop Lite and the icon shows the same white halo with a lightning badge.
 - **Switching modes** — one tap and confirmation. The whole app switches between the full interface and Lite mode at once; no download, no install and no uninstall, and your phone name, paired PCs and settings stay as they are.
-- **Pairing and settings** — pairing a PC uses a pulsing radar, glass PC cards, a fold-out manual address field and six code boxes. Settings has Appearance, Send animation (speed, stars, suction), Motion (haptics, 120 Hz), Device (devices, permissions, performance) and App (updates, about).
+- **Pairing and settings** — pairing a PC uses a pulsing radar, glass PC cards, a fold-out manual address field and six code boxes. Settings home has five categories: Personalization (Animations, Appearance), Performance, Motion, Permissions and About (version and updates together).
 
 ### Updates and permissions
 
 - **Built-in updates** — check GitHub releases, download the APK with a progress bar, then read What's new after the update. A glass toast slides in at the top when a newer release is out.
-- **Update options** — in **Settings → Updates**, turn on **Receive Beta Version** (may be unstable or crash) and **Update Automatically** (downloads in the background and installs the next time you open NearDrop).
+- **Update options** — in **Settings → About**, turn on **Receive Beta Version** (may be unstable or crash) and **Update Automatically** (downloads in the background and installs the next time you open NearDrop).
 - **Accent color picker** — drag to preview, then tap **Apply** to change the app.
 - **Permissions page** — live status of background mode, notifications, battery optimization, NFC, install updates, clipboard sync, Wi-Fi and vibration, with a shortcut to the right Android settings screen for each one you can change.
 

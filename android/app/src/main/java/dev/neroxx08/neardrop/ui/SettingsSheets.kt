@@ -72,13 +72,14 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** Menus opened from the Settings grid tiles. */
-enum class SettingsPanel { Updates, About, Permissions, Performance }
+enum class SettingsPanel { Personalization, Performance, Motion, Permissions, About }
 
-/** Updates sheet: checks GitHub, downloads and installs updates, opens What's new. */
+/** About sheet: version, updates, credits and the setup shortcut. */
 @Composable
-fun UpdatesSettingsSheet(
+fun AboutSettingsSheet(
     backdrop: Backdrop,
     onDismiss: () -> Unit,
+    onOpenSetup: () -> Unit,
     onOpenWhatsNew: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -186,8 +187,19 @@ fun UpdatesSettingsSheet(
     )
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
         val dismissSheet = LocalSheetDismiss.current
-        SheetTitle("Updates")
-        Spacer(Modifier.height(5.dp))
+        SheetTitle("About", "NearDrop V${BuildConfig.VERSION_NAME} for Android.")
+        Spacer(Modifier.height(12.dp))
+        SheetCard {
+            SheetCardTitle("Version", "Installed on this phone.")
+            Spacer(Modifier.height(4.dp))
+            SheetInfoRow("Version", "V${BuildConfig.VERSION_NAME}")
+            SheetInfoRow("Build", "${BuildConfig.VERSION_CODE}")
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        SheetCard {
+            SheetCardTitle("Updates", "NearDrop checks GitHub for the latest version.")
+            Spacer(Modifier.height(2.dp))
         Crossfade(
             targetState = stateText,
             animationSpec = tween(durationMillis = 220),
@@ -197,9 +209,11 @@ fun UpdatesSettingsSheet(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = animatedStateColor,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
         Spacer(Modifier.height(14.dp))
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         when (state) {
             UpdateState.Checking -> Unit
             is UpdateState.Downloading -> UpdateProgressBar(
@@ -301,7 +315,9 @@ fun UpdatesSettingsSheet(
                 }
             }
         }
+        }
         Spacer(Modifier.height(16.dp))
+        SheetDivider()
         SheetToggleRow(
             title = "Receive Beta Version",
             subtitle = "May be unstable / crash",
@@ -321,7 +337,7 @@ fun UpdatesSettingsSheet(
             },
             backdrop = backdrop,
         )
-        Spacer(Modifier.height(10.dp))
+        SheetDivider()
         SheetToggleRow(
             title = "Update Automatically",
             subtitle = "Downloads new versions in the background and installs them at the next app start",
@@ -345,28 +361,11 @@ fun UpdatesSettingsSheet(
             },
             backdrop = backdrop,
         )
-        SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
-    }
-}
-
-/** About sheet: version, credits and the setup shortcut. */
-@Composable
-fun AboutSettingsSheet(
-    backdrop: Backdrop,
-    onDismiss: () -> Unit,
-    onOpenSetup: () -> Unit,
-) {
-    val haptics = rememberHaptics()
-    GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
-        val dismissSheet = LocalSheetDismiss.current
-        SheetTitle("About", "NearDrop V${BuildConfig.VERSION_NAME} for Android.")
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "Share files, photos and text in a tap, on Wi-Fi or with NFC.\nLiquid glass components from AndroidLiquidGlass (Kyant0).",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Starlight.copy(alpha = 0.62f),
-        )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        SheetNote("Share files, photos and text in a tap, on Wi-Fi or with NFC.\nLiquid glass components from AndroidLiquidGlass (Kyant0).")
+        Spacer(Modifier.height(12.dp))
         LiquidButton(
             onClick = {
                 haptics.click()
@@ -383,11 +382,7 @@ fun AboutSettingsSheet(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Choose your device, accent color and options again.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Starlight.copy(alpha = 0.55f),
-        )
+        SheetNote("Choose your device, accent color and options again.")
         SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
     }
 }
@@ -405,39 +400,6 @@ private fun SheetDoneButton(backdrop: Backdrop, haptics: Haptics, onDismiss: () 
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text("Done", style = MaterialTheme.typography.labelLarge, color = Color.White)
-    }
-}
-
-@Composable
-private fun SheetToggleRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onSelect: (Boolean) -> Unit,
-    backdrop: Backdrop,
-    enabled: Boolean = true,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (enabled) Starlight else Starlight.copy(alpha = 0.35f),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = Starlight.copy(alpha = if (enabled) 0.58f else 0.35f),
-            )
-        }
-        Spacer(Modifier.size(12.dp))
-        LiquidToggle(
-            selected = { selected },
-            onSelect = onSelect,
-            backdrop = backdrop,
-            enabled = enabled,
-        )
     }
 }
 

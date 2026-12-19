@@ -536,13 +536,27 @@ fun AppScreen(
             // Settings tile sheets sit above the tab bar, like the other app sheets.
             settingsPanel?.let { panel ->
                 when (panel) {
-                    SettingsPanel.Updates -> UpdatesSettingsSheet(
+                    SettingsPanel.Personalization -> PersonalizationSettingsSheet(
                         backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
-                        onOpenWhatsNew = {
-                            settingsPanel = null
-                            showWhatsNew = true
+                        onPreviewAnimation = {
+                            context.startActivity(
+                                Intent(context, ShareActivity::class.java)
+                                    .putExtra(ShareActivity.EXTRA_DEMO, true),
+                            )
                         },
+                    )
+                    SettingsPanel.Performance -> PerformanceSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                    )
+                    SettingsPanel.Motion -> MotionSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
+                    )
+                    SettingsPanel.Permissions -> PermissionsSettingsSheet(
+                        backdrop = backdrop,
+                        onDismiss = { settingsPanel = null },
                     )
                     SettingsPanel.About -> AboutSettingsSheet(
                         backdrop = backdrop,
@@ -551,14 +565,10 @@ fun AppScreen(
                             settingsPanel = null
                             showSetup = true
                         },
-                    )
-                    SettingsPanel.Permissions -> PermissionsSettingsSheet(
-                        backdrop = backdrop,
-                        onDismiss = { settingsPanel = null },
-                    )
-                    SettingsPanel.Performance -> PerformanceSettingsSheet(
-                        backdrop = backdrop,
-                        onDismiss = { settingsPanel = null },
+                        onOpenWhatsNew = {
+                            settingsPanel = null
+                            showWhatsNew = true
+                        },
                     )
                 }
             }

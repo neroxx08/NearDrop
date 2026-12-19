@@ -13,16 +13,76 @@ import androidx.compose.ui.platform.LocalView
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
 
-/** True when the phone has a vibrator with amplitude control (not a classic on/off motor). */
-fun hasPreciseHaptics(context: Context): Boolean = runCatching {
-    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+private fun defaultVibrator(context: Context): Vibrator? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
     } else {
         @Suppress("DEPRECATION")
         context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     }
-    vibrator.hasVibrator() && vibrator.hasAmplitudeControl()
+}.getOrNull()
+
+/** True when the phone has a vibrator with amplitude control (not a classic on/off motor). */
+fun hasPreciseHaptics(context: Context): Boolean = runCatching {
+    val vibrator = defaultVibrator(context)
+    vibrator != null && vibrator.hasVibrator() && vibrator.hasAmplitudeControl()
 }.getOrDefault(false)
+
+/** What this phone's vibrator motor can do, read from the hardware. */
+data class VibratorCapabilities(
+    val hasVibrator: Boolean,
+    val hasAmplitudeControl: Boolean,
+    val preciseHaptics: Boolean,
+    val primitives: List<String>,
+    val effects: List<String>,
+) {
+    val strengthAdjustable: Boolean get() = hasVibrator && hasAmplitudeControl
+}
+
+/** Probes the default vibrator for amplitude control, primitives and effects. */
+fun vibratorCapabilities(context: Context): VibratorCapabilities = runCatching {
+    val vibrator = defaultVibrator(context)
+    if (vibrator == null) {
+        VibratorCapabilities(false, false, false, emptyList(), emptyList())
+    } else {
+        val has = vibrator.hasVibrator()
+        val amplitude = has && vibrator.hasAmplitudeControl()
+        val primitives = if (has && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                "Click" to VibrationEffect.Composition.PRIMITIVE_CLICK,
+                "Tick" to VibrationEffect.Composition.PRIMITIVE_TICK,
+                "Low tick" to VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                "Thud" to VibrationEffect.Composition.PRIMITIVE_THUD,
+                "Spin" to VibrationEffect.Composition.PRIMITIVE_SPIN,
+                "Quick rise" to VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                "Quick fall" to VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
+            ).filter { (_, primitive) ->
+                runCatching { vibrator.areAllPrimitivesSupported(primitive) }.getOrNull() == true
+            }.map { it.first }
+        } else {
+            emptyList()
+        }
+        val effects = if (has && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                "Click" to VibrationEffect.EFFECT_CLICK,
+                "Double click" to VibrationEffect.EFFECT_DOUBLE_CLICK,
+                "Heavy click" to VibrationEffect.EFFECT_HEAVY_CLICK,
+                "Tick" to VibrationEffect.EFFECT_TICK,
+            ).filter { (_, effect) ->
+                runCatching { vibrator.areAllEffectsSupported(effect) }.getOrNull() == 1
+            }.map { it.first }
+        } else {
+            emptyList()
+        }
+        VibratorCapabilities(
+            hasVibrator = has,
+            hasAmplitudeControl = amplitude,
+            preciseHaptics = has && amplitude,
+            primitives = primitives,
+            effects = effects,
+        )
+    }
+}.getOrDefault(VibratorCapabilities(false, false, false, emptyList(), emptyList()))
 
 /**
  * Central haptics: light ticks for UI, richer vibration patterns for

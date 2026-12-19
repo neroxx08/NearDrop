@@ -13,6 +13,18 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.9.0",
+            summary = "Settings is rebuilt around five clean categories, with a new Motion panel that reads the phone's vibrator capabilities.",
+            changes = listOf(
+                "New Settings home: five categories, Personalization, Performance, Motion, Permissions and About, with a cleaner layout and a search bar that filters them.",
+                "Personalization: two liquid tabs, Animations (Speed, Stars, Suction force, Preview animation) and Appearance (Accent color, Liquid glass).",
+                "Performance: auto-detection, applied profile, Auto-configure again, Profiles, the Liquid glass slider and 120 Hz all in one sheet.",
+                "Motion: dedicated haptics panel with the Haptics switch, a strength slider shown only when the phone's vibrator supports amplitude control, a test vibration, and the vibrator capabilities read from the hardware (motor type, strength control, precise haptics, primitives and effects).",
+                "About now gathers the version, build number, updates (check, install, size, What's new, beta and automatic updates), credits and the setup shortcut.",
+                "Devices (phone name and paired PCs) sit with Permissions.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.8.8",
             summary = "Performance gets liquid tabs with Profiles and a Liquid glass slider, update checks show the download size, and the app is faster.",
             changes = listOf(
