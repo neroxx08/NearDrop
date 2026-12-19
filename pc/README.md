@@ -1,6 +1,6 @@
 # NearDrop for Linux (PC)
 
-Current PC version: **1.0.1** (Linux release `linux-v1.0.1`). The PC side is a background service, a command
+Current PC version: **1.0.2** (Linux release `linux-v1.0.2`). The PC side is a background service, a command
 line fallback, a borderless **receive overlay** and a DMS/Dux **bar widget** that is the control surface.
 There is no separate PC settings app any more: all settings live in the widget. It works on
 Fedora Workstation (Niri + DankMaterialShell / Dux Shell) and was checked on
@@ -39,6 +39,34 @@ This folder holds the PC side of NearDrop:
   (no root needed, except for the firewalld rule). The installer asks the
   system package manager to install GTK3 / PyGObject when they are missing,
   and tries to install `gtk-layer-shell` for the borderless overlay.
+
+## What is new in 1.0.2
+
+### Widget rewritten from scratch
+
+- `NearDropWidget.qml` was rewritten cleanly (still QML / Qt Quick, the only
+  language DMS executes) instead of patching the old 2800-line file. The four
+  tabs, appearance, in-app updates, drag & drop, stars, bar pills and the
+  **Ready to receive…** state are all kept.
+- **Fixes:**
+  - Empty / broken popout: tab labels overlapped and cards sat on top of each
+    other because children used anchors inside `Row`/`Column` (Qt disables
+    those positioners) and a rename row bound its width to its own Row
+    (polish loop). All positioners now only contain plain, fixed-size items;
+    every row is laid out with explicit wrappers.
+  - Black or transparent panels, gradients and rows: `rgba(...)` CSS strings
+    are not valid Qt colour values. Translucent colours now come from
+    `Qt.rgba()` (`QColor`); a CSS helper is kept only for the Canvas stars.
+  - Receive ring was drawn off-centre; it now sits in a centred 150 px box.
+  - Popout content reports both `height` and `implicitHeight`, so
+    `PluginPopout` sizes the popout correctly.
+  - Inline buttons now put their icon + label inside their own content row
+    (the old `PillButton` left consumer children unanchored at 0,0).
+- **Checked** in a real Qt Quick 6.8 runtime (offscreen) with DMS API stubs
+  and the real daemon: 37 checks pass, zero QML warnings/errors, screenshots
+  of all tabs, bar pills and the offline / preparing / sending / done states;
+  real send to a fake Android phone; update check against a fake release
+  server. It was not loaded in a live DMS/Dux session here.
 
 ## What is new in 1.0.1
 
@@ -111,7 +139,7 @@ widget shows progress, speed and a final **Files sent** state.
   polls every 160 ms while receiving/sending/waiting for a phone, 900 ms on
   Devices, 1200 ms idle; rings are GPU Qt Quick Shapes and percent animates
   locally with a `NumberAnimation`.
-- **Clean releases** — `android-v1.0.1` and `linux-v1.0.1` are the only
+- **Clean releases** — `android-v1.0.1` and `linux-v1.0.2` are the only
   releases; old 0.x releases and tags were removed earlier.
 
 Honest note: the QML was checked with `qmllint` (with stub modules for the DMS
@@ -160,8 +188,8 @@ is needed for the settings widget.
 Unpack the release archive, then run the manager:
 
 ```bash
-tar -xzf NearDrop-linux-1.0.1.tar.gz
-cd NearDrop-linux-1.0.1
+tar -xzf NearDrop-linux-1.0.2.tar.gz
+cd NearDrop-linux-1.0.2
 ./install.sh
 ```
 
@@ -178,7 +206,7 @@ your config and folder, and updates the DMS plugin to the new widget.
 With no argument, `./install.sh` opens a menu:
 
 ```
-1) Install / update   -> NearDrop 1.0.1 (keeps settings and files)
+1) Install / update   -> NearDrop 1.0.2 (keeps settings and files)
 2) Status and versions
 3) Full check (doctor)
 4) Restart the service
@@ -231,7 +259,7 @@ small DMS plugin settings page only holds the service port (default `8787`).
 On the PC:
 
 ```bash
-neardropctl status          # first line: NearDrop 1.0.1 - <name> (neardropctl 1.0.1)
+neardropctl status          # first line: NearDrop 1.0.2 - <name> (neardropctl 1.0.2)
 neardropctl version         # client and running service versions
 neardropd --version         # version of the installed binary
 neardrop-overlay --version  # version of the overlay
@@ -244,11 +272,11 @@ footer (`NearDrop V1.0.1 for Android`).
 
 NearDrop 0.4.0 renamed the protocol strings to `NEARDROP_*` and the HTTP
 headers to `X-NearDrop-*`. Android and PC must both run 0.4.0 or newer to talk
-to each other; an old SimpleDrop install cannot connect to NearDrop. PC 1.0.1
+to each other; an old SimpleDrop install cannot connect to NearDrop. PC 1.0.2
 keeps the same protocol and works with Android 0.8.x, 0.9.x, 1.0.0 and 1.0.1
 (the "Ready to receive…" signal needs Android 1.0.1). Android and Linux are
 published as separate releases with their own tags: `android-v1.0.1` and
-`linux-v1.0.1` (Windows will use `pc-windows-v` when it exists).
+`linux-v1.0.2` (Windows will use `pc-windows-v` when it exists).
 
 ## Pair and send
 

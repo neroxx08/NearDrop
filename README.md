@@ -3,16 +3,18 @@
 Share files and photos between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Android](https://img.shields.io/badge/Android-1.0.1-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.0.1-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.0.2-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop 1.0.1 is available as **one release for Android** (`android-v1.0.1`) and **one release for Linux (PC)** (`linux-v1.0.1`), both at version **1.0.1**. A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.0.1** release (`android-v1.0.1`) and a **Linux (PC) 1.0.2** release (`linux-v1.0.2`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+
+**New in Linux 1.0.2:** the DMS/Dux widget was rewritten from scratch to fix the broken popout (empty content, overlapping tabs, black panels, off-centre ring). Features are unchanged; see the [linux-v1.0.2 release notes](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.2).
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
 | **Android** | **1.0.1** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.0.1) | [`NearDrop-android-1.0.1.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.0.1/NearDrop-android-1.0.1.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.0.1** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.1) | [`NearDrop-linux-1.0.1.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.0.1/NearDrop-linux-1.0.1.tar.gz) | Python 3, systemd user services, GTK3 + PyGObject, DMS / Dux Shell |
+| **Linux (PC)** | **1.0.2** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.0.2) | [`NearDrop-linux-1.0.2.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.0.2/NearDrop-linux-1.0.2.tar.gz) | Python 3, systemd user services, GTK3 + PyGObject, DMS / Dux Shell |
 
 Both versions speak the same protocol and work together. All releases and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -22,7 +24,7 @@ Both versions speak the same protocol and work together. All releases and previe
 - **NearDrop Lite mode** — a mode of the same Android app with the same features on a flat, lightweight interface with no liquid glass and no animations, made for low-end phones. Switch the whole app in one tap from **Settings → About**; nothing is installed or removed, and your devices and settings stay.
 - **NearDrop for Linux (PC)** — a small background service, a command line fallback (`neardropctl`), a **borderless full-screen receive overlay** that dims the desktop and animates at 60 fps (including a **Ready to receive…** state), and a **DMS/Dux bar widget** that is the whole control surface: **Receive**, **Send** (nearby Android phones, file picker or drag & drop, starry send animation), **Devices** and **Settings** (PC name, pair code, save folder, paired phones, in-app updates and appearance). There is **no separate PC app, no web UI, no browser window, no desktop notification and no clipboard** for now. The PC keeps its dark NearDrop identity (no Liquid Glass).
 
-> NearDrop was called **SimpleDrop** before 0.4.0. The release list was cleaned: only the Android and Linux 1.0.1 releases remain (older 0.x releases, tags and SimpleDrop archives were removed).
+> NearDrop was called **SimpleDrop** before 0.4.0. The release list was cleaned: only the Android and Linux releases remain (older 0.x releases, tags and SimpleDrop archives were removed).
 
 <table>
   <tr>
@@ -41,7 +43,7 @@ Both versions speak the same protocol and work together. All releases and previe
 | **Ubuntu 24.04** | Tested: discovery, pairing, transfer, receive, overlay launch | Tested: files copied, GTK dependencies checked | Service and installer work |
 | **Debian, Arch, openSUSE, others** | Not tested | Not tested | Expected to work; not officially tested |
 
-- **DMS / Dux widget (1.0.1)** — the widget popout now does everything that used to need a separate app: **Receive** (live ring, speed/size, recent files), **Send** (nearby Android phones on the Wi-Fi, system file picker or drag & drop, starry send animation, live progress), **Devices** (pair code, rename, unpair) and **Settings** (rename, pair code, save folder with picker, paired phones, in-app updates with a red dot when one is available, and appearance: theme dark/light/system, accent Ocean/Violet/Emerald/Sunset, animation speed and star density). The separate GTK settings window (`neardrop-app` / `neardrop-ui`) and its menu entry are removed in 1.0.1. The status poll writes each value only when it changes; rings use GPU-drawn Qt Quick Shapes and percent animates locally. QML checked with `qmllint`; the daemon endpoints were tested against a test service, not loaded in a live DMS/Dux session here.
+- **DMS / Dux widget (1.0.2)** — rewritten from scratch in QML/Qt Quick for 1.0.2; the popout does everything that used to need a separate app: **Receive** (live ring, speed/size, recent files), **Send** (nearby Android phones on the Wi-Fi, system file picker or drag & drop, starry send animation, live progress), **Devices** (pair code, rename, unpair) and **Settings** (rename, pair code, save folder with picker, paired phones, in-app updates with a red dot when one is available, and appearance: theme dark/light/system, accent Ocean/Violet/Emerald/Sunset, animation speed and star density). The separate GTK settings window (`neardrop-app` / `neardrop-ui`) and its menu entry are removed in 1.0.1. The status poll writes each value only when it changes; rings use Qt Quick Shapes and percent animates locally. 1.0.2 fixes the broken popout: no anchors inside Row/Column positioners, no width loops, valid Qt colors (QColor) for translucent surfaces and gradients, ring centred, popout content sets height and implicitHeight. The widget was exercised in a Qt Quick runtime (offscreen) with DMS API stubs and the real daemon: all four tabs, bar pills, offline / Ready to receive… / sending / done states, drag & drop, appearance, update check, pairing and unpair. It was not loaded in a live DMS/Dux session here.
 - **Ready to receive… overlay (1.0.1)** — when a paired Android 1.0.1 phone picks this PC in **Send → Local**, the phone sends a 2 s heartbeat and the daemon opens `neardrop-overlay --waiting` straight away: fade in, stars, the exact title **“Ready to receive…”** and the phone name. It fades out when the phone deselects the PC, starts the send, switches target or closes the app (the PC also times out after 6 s without a heartbeat). Escape or a click closes it. The same overlay switches to the receiving animation when files arrive. In-app updates moved to the daemon and widget: checked automatically when the service starts (cached 24 h) and with **Check now**, installed with **Install update** (downloads the `linux-v` archive, checks its paths, runs `install.sh update`, keeps settings and files).
 - **Receive overlay (1.0.1)** — a separate process (`neardrop-overlay`), started by `neardropd` when a batch begins or in waiting mode. It is not a normal window: on Wayland it uses the layer-shell protocol (gtk-layer-shell) to cover the screen on the overlay layer, with a transparent background so the desktop is merely dimmed; it never appears in the task bar. Without gtk-layer-shell it falls back to an undecorated fullscreen window. The animation runs on the GTK frame clock (60 fps measured under Xvfb), stars rise across the full bottom edge, and files land one by one. No text hint at the bottom: Escape or a click closes it. Checked under Xvfb (waiting, receive and cancel fade against real HTTP calls); the layer-shell path was not run inside a real Wayland session during this check.
 - The service and CLI use only the Python 3 standard library; the receive overlay needs GTK3 and PyGObject (the installer installs them with `apt`, `dnf`, `pacman` or `zypper` when missing). `gtk-layer-shell` is optional and installed best-effort for the borderless overlay on Wayland. No browser, Chromium, `notify-send` or clipboard tool is needed.
@@ -123,8 +125,8 @@ Both versions speak the same protocol and work together. All releases and previe
 **Requirements:** Linux with Python 3 and systemd user services, `curl` (installer checks), and GTK3 + PyGObject for the receive overlay (the installer installs the GTK packages with `apt`, `dnf`, `pacman` or `zypper` if they are missing). Optional: `gtk-layer-shell` for the borderless dimmed overlay on Wayland (installed best-effort by the installer). No browser, Chromium or clipboard tool is needed. DMS / Dux Shell with the NearDrop plugin is needed for the settings widget. `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active; on other firewalls (for example `ufw`), open those ports yourself.
 
 ```bash
-tar -xzf NearDrop-linux-1.0.1.tar.gz
-cd NearDrop-linux-1.0.1
+tar -xzf NearDrop-linux-1.0.2.tar.gz
+cd NearDrop-linux-1.0.2
 ./install.sh
 ```
 
@@ -141,7 +143,7 @@ With no argument, `./install.sh` opens a menu: install or update, status, full c
 
 Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pill and use Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, updates and appearance). After installing the plugin, open DMS Settings → Plugins → Scan for Plugins and enable **NearDrop**. There is no separate settings window; `neardropctl` stays as the CLI fallback.
 
-To update later, open the widget → **Settings → Check now → Install update** (settings and received files are kept; the service resets). You can also download a new `linux-v` archive and run `./install.sh update`. Coming from 0.9.3 or older: install 1.0.1 once by hand from the archive; from 1.0.0 on, the updater handles later Linux releases. Upgrading from 1.0.0 removes `neardrop-app`, `neardrop-ui`, the menu entry and the icon, keeps your config, and updates the DMS widget.
+To update later, open the widget → **Settings → Check now → Install update** (settings and received files are kept; the service resets). You can also download a new `linux-v` archive and run `./install.sh update`. Coming from 0.9.3 or older: install 1.0.x once by hand from the archive; from 1.0.0 on, the updater handles later Linux releases. Upgrading from 1.0.0 removes `neardrop-app`, `neardrop-ui`, the menu entry and the icon, keeps your config, and updates the DMS widget.
 
 - **Received files** — in the save folder (`~/Pictures/NearDrop` by default; change it in the widget **Settings → Save folder → Change** or with `neardropctl folder <path>`; `neardropctl status` shows the exact path).
 - **Config and paired phones** — `~/.config/neardrop/config.json` (mode 600; also holds the appearance settings).

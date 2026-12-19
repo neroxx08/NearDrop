@@ -7,21 +7,21 @@ import qs.Widgets
 import qs.Modules.Plugins
 
 /*
- * NearDrop bar widget for DankMaterialShell / Dux Shell (1.0.1).
+ * NearDrop bar widget for DankMaterialShell / Dux Shell (1.0.2).
  *
  * Everything lives in the widget popout:
  *   Receive  - live ring, speed/size, recent files
- *   Send     - pick nearby Android phones, choose files (picker or drag & drop),
+ *   Send     - nearby Android phones, files (picker or drag & drop),
  *              starry send animation, live progress
  *   Devices  - pairing code, PC name, paired phones
  *   Settings - PC name/code/save folder/service, paired phones, in-app update,
  *              appearance (theme, accent, animation speed, star density)
  *
- * Performance: the status poll writes each value only when it changes, so
- * bindings and list delegates are not rebuilt on every poll. Rings are drawn
- * with Qt Quick Shapes (GPU) and progress animates locally with a
- * NumberAnimation. The send stars are a small Canvas that only repaints while
- * a send is active.
+ * Layout rules kept strict on purpose (1.0.1 broke because of these):
+ *   - no anchors on children of Row / Column / positioners (use fixed-size
+ *     wrappers or width + horizontalAlignment instead);
+ *   - no child width bound to a Row's own implicit width;
+ *   - the popout content item sets both height and implicitHeight.
  */
 PluginComponent {
     id: root
@@ -63,14 +63,14 @@ PluginComponent {
     readonly property color okColor: "#3ddc84"
 
     // ------------------------------------------------------------------
-    // State written only when values change
+    // State (written only when values change)
     // ------------------------------------------------------------------
     property bool online: false
     property string pcName: "This PC"
     property string pairCode: "------"
     property string addressText: "no Wi-Fi address"
     property string receiveDir: ""
-    property string versionText: "1.0.1"
+    property string versionText: "1.0.2"
     property var devices: []
     property string devicesSig: ""
     property var recent: []
@@ -128,6 +128,8 @@ PluginComponent {
     readonly property bool receiving: root.online && root.transfer.active === true
     readonly property bool sending: root.online && root.sendJob.active === true
     readonly property bool preparing: root.online && root.prepare.active === true
+    readonly property bool sendDoneIdle: root.sendJob.done === true && root.sendJob.active !== true
+    readonly property bool sendReady: root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending
     readonly property int activeTab: root.uiTab
     readonly property var sendTarget: {
         for (let i = 0; i < root.nearby.length; i++) {
@@ -155,10 +157,16 @@ PluginComponent {
     readonly property string heroPercentText: root.receiving ? (Math.round(root.shownPercent) + "%") : (root.showDone ? String(root.lastDone.count || 1) : "Ready")
     readonly property string heroLabelText: root.receiving
         ? (root.transfer.total > 1 ? ((root.transfer.index || 1) + " of " + root.transfer.total) : "Receiving")
-        : (root.showDone ? ((root.lastDone.count || 1) === 1 ? "file" : "files") : "Waiting for phone")
+        : (root.showDone ? ((root.lastDone.count || 1) === 1 ? "file" : "files") : (root.preparing ? "Get ready" : "Waiting for phone"))
+    readonly property string heroTitleText: root.receiving
+        ? ("Receiving from " + (root.transfer.from || "Phone"))
+        : (root.showDone ? root.doneTitle : (root.preparing ? "Ready to receive…" : "Ready for your phone"))
+    readonly property string heroSubtitleText: root.receiving
+        ? (root.transfer.file || "Incoming file…")
+        : (root.showDone ? root.doneSubtitle : (root.preparing ? "NearDrop is opening on your phone. Keep both devices on this Wi-Fi." : "Open NearDrop on Android and send files to this PC."))
     readonly property string sendTitle: {
         if (root.sending) return "Sending to " + (root.sendJob.to || "phone");
-        if (root.sendJob.done === true && !root.sendJob.active) return "Files sent";
+        if (root.sendDoneIdle) return "Files sent";
         return "Send to a phone";
     }
     readonly property string sendSubtitle: {
@@ -183,6 +191,15 @@ PluginComponent {
     // Formatting
     // ------------------------------------------------------------------
     function rgba(color, alpha) {
+        const c = (typeof color === "string") ? Qt.color(color) : color;
+        const a = (alpha === undefined) ? ((c && c.a !== undefined) ? c.a : 1) : alpha;
+        const r = Math.round(Math.max(0, Math.min(1, c.r)) * 255);
+        const g = Math.round(Math.max(0, Math.min(1, c.g)) * 255);
+        const b = Math.round(Math.max(0, Math.min(1, c.b)) * 255);
+        return Qt.rgba(r / 255, g / 255, b / 255, Math.max(0, Math.min(1, a)));
+    }
+    // CSS string for Canvas 2D (Qt color properties take the QColor above).
+    function rgbaCss(color, alpha) {
         const c = (typeof color === "string") ? Qt.color(color) : color;
         const a = (alpha === undefined) ? ((c && c.a !== undefined) ? c.a : 1) : alpha;
         const r = Math.round(Math.max(0, Math.min(1, c.r)) * 255);
@@ -233,11 +250,6 @@ PluginComponent {
             try { s = decodeURIComponent(s); } catch (e) {}
         }
         return s;
-    }
-    function themeLabel(v) {
-        if (v === "light") return "Light";
-        if (v === "system") return "System";
-        return "Dark";
     }
 
     // ------------------------------------------------------------------
@@ -334,7 +346,7 @@ PluginComponent {
         if (addr !== root.addressText) root.addressText = addr;
         const dir = data.receive_dir ? String(data.receive_dir) : "";
         if (dir !== root.receiveDir) root.receiveDir = dir;
-        const ver = data.version ? String(data.version) : "1.0.0";
+        const ver = data.version ? String(data.version) : "1.0.2";
         if (ver !== root.versionText) root.versionText = ver;
 
         const devs = data.devices || [];
@@ -440,9 +452,6 @@ PluginComponent {
             root.updateError = up.error ? String(up.error) : "";
             root.updateSize = up.size > 0 ? root.formatSize(up.size) : "";
             root.updateChecking = up.checking === true;
-            if (root.updateChecking && !wasChecking && root.actionMsg === "Checking for updates…") {
-                root.flashAction("Checking for updates…", true);
-            }
             if (!root.updateChecking && wasChecking) {
                 if (root.updateAvailable) root.flashAction("NearDrop " + root.updateLatest + " is available.", true);
                 else if (root.updateError !== "") root.flashAction("Update check failed.", false);
@@ -738,9 +747,13 @@ PluginComponent {
     }
 
     onReceivingChanged: {
-        if (root.receiving) {
-            root.showDone = false;
-        }
+        if (root.receiving) root.showDone = false;
+    }
+    onUiTabChanged: {
+        if (root.uiTab === 1 && root.online) root.refreshNearby();
+    }
+    onOnlineChanged: {
+        if (root.online && root.activeTab === 1) root.refreshNearby();
     }
 
     // ------------------------------------------------------------------
@@ -768,12 +781,6 @@ PluginComponent {
         repeat: true
         running: root.sending && root.activeTab === 1 && !root.calm
         onTriggered: root.starTick = root.starTick + 1
-    }
-    onUiTabChanged: {
-        if (root.uiTab === 1 && root.online) root.refreshNearby();
-    }
-    onOnlineChanged: {
-        if (root.online && root.activeTab === 1) root.refreshNearby();
     }
     Timer {
         id: doneHideTimer
@@ -836,28 +843,64 @@ PluginComponent {
     // ------------------------------------------------------------------
     // Reusable components
     // ------------------------------------------------------------------
-    component PillButton: Rectangle {
+    component NdIcon: Item {
+        id: ic
+        property string name: ""
+        property int size: 16
+        property color color: root.ink
+        implicitWidth: size
+        implicitHeight: size
+        DankIcon {
+            anchors.centerIn: parent
+            name: ic.name
+            size: ic.size
+            color: ic.color
+        }
+    }
+
+    component NdButton: Rectangle {
         id: btn
-        property string label: ""
+        property string text: ""
+        property string icon: ""
         property bool primary: false
         property bool compact: false
+        property bool danger: false
+        property bool active: true
         signal clicked()
+        readonly property color fg: btn.danger ? root.danger : (btn.primary ? root.accentInk : root.ink)
+        implicitWidth: btnRow.implicitWidth + (compact ? 24 : 34)
         implicitHeight: compact ? 32 : 38
-        implicitWidth: btnRow.implicitWidth + (compact ? 22 : 30)
+        width: implicitWidth
+        height: implicitHeight
         radius: height / 2
-        color: btn.primary ? root.accent : root.rgba(root.ink, mouse.containsMouse ? 0.12 : 0.06)
+        opacity: active ? 1.0 : 0.55
+        color: btn.primary ? root.accent : root.rgba(root.ink, btnMouse.containsMouse ? 0.12 : 0.06)
         border.width: 1
         border.color: btn.primary ? root.rgba(root.ink, 0.22) : root.rgba(root.ink, 0.12)
-        scale: mouse.pressed ? 0.97 : 1.0
+        scale: btnMouse.pressed ? 0.97 : 1.0
         Behavior on scale { NumberAnimation { duration: 90 } }
         Row {
             id: btnRow
             anchors.centerIn: parent
-            spacing: 6
+            spacing: 5
+            NdIcon {
+                visible: btn.icon !== ""
+                name: btn.icon
+                size: btn.compact ? 14 : 16
+                color: btn.fg
+            }
+            StyledText {
+                visible: btn.text !== ""
+                text: btn.text
+                color: btn.fg
+                font.pixelSize: btn.compact ? 11 : Theme.fontSizeSmall
+                font.weight: btn.primary ? Font.Bold : Font.Medium
+            }
         }
         MouseArea {
-            id: mouse
+            id: btnMouse
             anchors.fill: parent
+            enabled: btn.active
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: btn.clicked()
@@ -871,6 +914,8 @@ PluginComponent {
         signal clicked()
         implicitWidth: chipLabel.implicitWidth + 26
         implicitHeight: 32
+        width: implicitWidth
+        height: implicitHeight
         radius: 16
         color: chip.selected ? root.rgba(root.accent, 0.22) : root.rgba(root.ink, 0.06)
         border.width: 1
@@ -891,7 +936,7 @@ PluginComponent {
         }
     }
 
-    component SectionTitle: StyledText {
+    component SectionLabel: StyledText {
         text: ""
         color: root.accent
         font.pixelSize: 10
@@ -899,21 +944,30 @@ PluginComponent {
         font.letterSpacing: 1.2
     }
 
-    component InfoRow: Row {
-        property string k: ""
-        property string v: ""
+    // Left key, wrapped value. Item (not Row) so children may be anchored.
+    component InfoRow: Item {
+        id: info
+        property string label: ""
+        property string value: ""
         width: parent ? parent.width : 0
-        spacing: 8
+        height: Math.max(18, infoValue.implicitHeight)
         StyledText {
-            text: k
+            id: infoKey
+            anchors.left: parent.left
+            anchors.top: parent.top
             width: 96
+            text: info.label
             color: root.muted
             font.pixelSize: Theme.fontSizeSmall
             elide: Text.ElideRight
         }
         StyledText {
-            text: v
-            width: Math.max(10, parent.width - 104)
+            id: infoValue
+            anchors.left: infoKey.right
+            anchors.leftMargin: 8
+            anchors.right: parent.right
+            anchors.top: parent.top
+            text: info.value
             color: root.ink
             font.pixelSize: Theme.fontSizeSmall
             wrapMode: Text.WrapAnywhere
@@ -930,8 +984,6 @@ PluginComponent {
         width: 40
         height: 40
         antialiasing: true
-        layer.enabled: true
-        layer.samples: 4
         readonly property real arcRadius: Math.max(1, Math.min(width, height) / 2 - thickness / 2 - inset)
         ShapePath {
             strokeColor: ring.trackColor
@@ -1027,13 +1079,12 @@ PluginComponent {
                 Row {
                     id: hRow
                     anchors.centerIn: parent
+                    height: 20
                     spacing: 6
 
                     Item {
                         width: 20
                         height: 20
-                        anchors.verticalCenter: parent.verticalCenter
-
                         ProgressRing {
                             anchors.fill: parent
                             visible: root.receiving || root.showDone
@@ -1042,36 +1093,51 @@ PluginComponent {
                             value: root.receiving ? root.shownPercent / 100 : (root.showDone ? 1 : 0)
                             fillColor: (root.showDone && !root.receiving) ? root.okColor : root.accent
                         }
-                        DankIcon {
+                        NdIcon {
                             anchors.centerIn: parent
                             name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : "send")
                             size: 11
                             color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.ink)
                         }
                     }
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
+                    Item {
                         visible: root.receiving
-                        text: Math.round(root.shownPercent) + "%"
-                        color: root.ink
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Font.Bold
+                        width: hPct.implicitWidth
+                        height: 20
+                        StyledText {
+                            id: hPct
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Math.round(root.shownPercent) + "%"
+                            color: root.ink
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Bold
+                        }
                     }
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
+                    Item {
                         visible: !root.receiving && root.showDone
-                        text: root.pillDoneText
-                        color: root.ink
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Font.Bold
+                        width: hDone.implicitWidth
+                        height: 20
+                        StyledText {
+                            id: hDone
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.pillDoneText
+                            color: root.ink
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Bold
+                        }
                     }
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
+                    Item {
                         visible: !root.receiving && !root.showDone
-                        text: root.online ? "NearDrop" : "NearDrop off"
-                        color: root.online ? root.ink : root.muted
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Font.Medium
+                        width: hIdle.implicitWidth
+                        height: 20
+                        StyledText {
+                            id: hIdle
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.online ? "NearDrop" : "NearDrop off"
+                            color: root.online ? root.ink : root.muted
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                        }
                     }
                 }
             }
@@ -1113,8 +1179,6 @@ PluginComponent {
                     Item {
                         width: 20
                         height: 20
-                        anchors.horizontalCenter: parent.horizontalCenter
-
                         ProgressRing {
                             anchors.fill: parent
                             visible: root.receiving || root.showDone
@@ -1123,7 +1187,7 @@ PluginComponent {
                             value: root.receiving ? root.shownPercent / 100 : (root.showDone ? 1 : 0)
                             fillColor: (root.showDone && !root.receiving) ? root.okColor : root.accent
                         }
-                        DankIcon {
+                        NdIcon {
                             anchors.centerIn: parent
                             name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : "send")
                             size: 11
@@ -1131,8 +1195,9 @@ PluginComponent {
                         }
                     }
                     StyledText {
-                        anchors.horizontalCenter: parent.horizontalCenter
                         visible: root.receiving
+                        width: 20
+                        horizontalAlignment: Text.AlignHCenter
                         text: Math.round(root.shownPercent) + "%"
                         rotation: 90
                         color: root.ink
@@ -1167,7 +1232,8 @@ PluginComponent {
             Item {
                 id: ui
                 width: parent.width
-                height: Math.max(440, root.popoutHeight - pop.headerHeight - pop.detailsHeight - 46)
+                implicitHeight: Math.max(460, root.popoutHeight - pop.headerHeight - pop.detailsHeight - 30)
+                height: implicitHeight
 
                 // ---------------- Offline ----------------
                 Rectangle {
@@ -1189,13 +1255,18 @@ PluginComponent {
                         anchors.leftMargin: 18
                         anchors.rightMargin: 18
                         spacing: 8
-                        DankIcon { name: "cloud_off"; size: 26; color: root.muted; anchors.horizontalCenter: parent.horizontalCenter }
+                        Item {
+                            width: parent.width
+                            height: 28
+                            NdIcon { anchors.centerIn: parent; name: "cloud_off"; size: 26; color: root.muted }
+                        }
                         StyledText {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
                             text: "NearDrop is not running"
                             color: root.ink
                             font.pixelSize: Theme.fontSizeLarge
                             font.weight: Font.Bold
-                            anchors.horizontalCenter: parent.horizontalCenter
                         }
                         StyledText {
                             width: parent.width
@@ -1252,11 +1323,13 @@ PluginComponent {
                         }
                         Row {
                             x: 3
+                            y: 0
                             width: tabBar.width - 6
                             height: tabBar.height
                             Repeater {
                                 model: ["Receive", "Send", "Devices", "Settings"]
                                 Item {
+                                    id: tabItem
                                     width: (tabBar.width - 6) / 4
                                     height: tabBar.height
                                     StyledText {
@@ -1282,7 +1355,7 @@ PluginComponent {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.activeTab = index
+                                        onClicked: root.uiTab = index
                                     }
                                 }
                             }
@@ -1301,7 +1374,7 @@ PluginComponent {
                             anchors.fill: parent
                             visible: root.activeTab === 0
                             contentWidth: width
-                            contentHeight: receiveCol.height
+                            contentHeight: receiveCol.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
 
@@ -1313,7 +1386,7 @@ PluginComponent {
                                 Rectangle {
                                     id: heroCard
                                     width: parent.width
-                                    height: 296
+                                    height: 266
                                     radius: 22
                                     color: root.card
                                     border.width: 1
@@ -1341,47 +1414,50 @@ PluginComponent {
                                     }
 
                                     Column {
+                                        id: heroCol
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         anchors.top: parent.top
-                                        anchors.topMargin: 14
+                                        anchors.topMargin: 8
+                                        width: parent.width - 28
                                         spacing: 4
 
                                         Item {
-                                            width: 164
-                                            height: 164
-                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: parent.width
+                                            height: 150
 
-                                            // Tick dots around the ring (static, cheap)
-                                            Repeater {
-                                                model: 44
+                                            Item {
+                                                id: ringBox
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                width: 150
+                                                height: 150
+                                                Repeater {
+                                                    model: 44
                                                 Rectangle {
                                                     readonly property real ang: index * Math.PI * 2 / 44
                                                     width: index % 4 === 0 ? 2.4 : 1.7
                                                     height: width
                                                     radius: width / 2
-                                                    x: 82 + Math.cos(ang) * 79 - width / 2
-                                                    y: 82 + Math.sin(ang) * 79 - height / 2
+                                                    x: 75 + Math.cos(ang) * 71 - width / 2
+                                                    y: 75 + Math.sin(ang) * 71 - height / 2
                                                     color: root.rgba(root.ink, index % 4 === 0 ? 0.30 : 0.14)
                                                 }
                                             }
-                                            // Live soft glow ring
                                             Rectangle {
                                                 anchors.centerIn: parent
-                                                width: 150
-                                                height: 150
-                                                radius: 75
+                                                width: 138
+                                                height: 138
+                                                radius: 69
                                                 color: "transparent"
                                                 border.width: 1.5
                                                 border.color: root.rgba(root.accent, 0.35)
                                                 visible: root.receiving
                                                 opacity: 0.2 + 0.7 * root.liveGlow
                                             }
-                                            // Done pulse ring
                                             Rectangle {
                                                 anchors.centerIn: parent
-                                                width: 138
-                                                height: 138
-                                                radius: 69
+                                                width: 128
+                                                height: 128
+                                                radius: 64
                                                 color: "transparent"
                                                 border.width: 2
                                                 border.color: root.okColor
@@ -1391,8 +1467,8 @@ PluginComponent {
                                             }
                                             ProgressRing {
                                                 anchors.centerIn: parent
-                                                width: 138
-                                                height: 138
+                                                width: 128
+                                                height: 128
                                                 thickness: 6
                                                 inset: 2
                                                 trackColor: root.rgba(root.ink, 0.10)
@@ -1401,104 +1477,119 @@ PluginComponent {
                                             }
                                             Column {
                                                 anchors.centerIn: parent
+                                                width: 118
                                                 spacing: 0
-                                                DankIcon {
-                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                    name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : "wifi")
-                                                    size: 28
-                                                    color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.muted)
+                                                Item {
+                                                    width: parent.width
+                                                    height: 28
+                                                    NdIcon {
+                                                        anchors.centerIn: parent
+                                                        name: root.receiving ? "arrow_downward" : (root.showDone ? "check" : (root.preparing ? "wifi_tethering" : "wifi"))
+                                                        size: 26
+                                                        color: root.receiving ? root.accent : (root.showDone ? root.okColor : root.muted)
+                                                    }
                                                 }
                                                 StyledText {
-                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    width: parent.width
+                                                    horizontalAlignment: Text.AlignHCenter
                                                     text: root.heroPercentText
                                                     color: root.ink
-                                                    font.pixelSize: root.receiving || root.showDone ? 28 : 18
+                                                    font.pixelSize: root.receiving || root.showDone ? 26 : 17
                                                     font.weight: Font.Bold
                                                 }
-                                                StyledText {
-                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                    text: root.heroLabelText
-                                                    color: root.muted
-                                                    font.pixelSize: Theme.fontSizeSmall
+                                                    StyledText {
+                                                        width: parent.width
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        text: root.heroLabelText
+                                                        color: root.muted
+                                                        font.pixelSize: Theme.fontSizeSmall
+                                                    }
                                                 }
                                             }
                                         }
 
                                         StyledText {
-                                            width: 320
-                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: parent.width
                                             horizontalAlignment: Text.AlignHCenter
-                                            text: root.receiving
-                                                ? ("Receiving from " + (root.transfer.from || "Phone"))
-                                                : (root.showDone ? root.doneTitle : "Ready for your phone")
+                                            text: root.heroTitleText
                                             color: root.ink
                                             font.pixelSize: Theme.fontSizeLarge
                                             font.weight: Font.Bold
                                             elide: Text.ElideRight
                                         }
                                         StyledText {
-                                            width: 330
-                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: parent.width
                                             horizontalAlignment: Text.AlignHCenter
-                                            text: root.receiving
-                                                ? (root.transfer.file || "Incoming file…")
-                                                : (root.showDone ? root.doneSubtitle : "Open NearDrop on Android and send files to this PC.")
+                                            text: root.heroSubtitleText
                                             color: root.muted
                                             font.pixelSize: Theme.fontSizeSmall
                                             elide: Text.ElideRight
                                         }
-                                        Row {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            spacing: 6
+                                        Item {
+                                            width: parent.width
+                                            height: 24
                                             visible: root.receiving || root.showDone
-                                            Rectangle {
-                                                visible: root.receiving && root.formatSpeed(root.transfer.speed) !== ""
+                                            Row {
+                                                anchors.horizontalCenter: parent.horizontalCenter
                                                 height: 24
-                                                width: speedLabel.implicitWidth + 16
-                                                radius: 12
-                                                color: root.rgba(root.accent, 0.12)
-                                                StyledText { id: speedLabel; anchors.centerIn: parent; text: root.formatSpeed(root.transfer.speed); color: root.accent; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
-                                            }
-                                            Rectangle {
-                                                visible: root.receiving
-                                                height: 24
-                                                width: sizeLabel.implicitWidth + 16
-                                                radius: 12
-                                                color: root.rgba(root.ink, 0.06)
-                                                StyledText {
-                                                    id: sizeLabel
-                                                    anchors.centerIn: parent
-                                                    text: root.transfer.size > 0
-                                                        ? (root.formatSize(root.transfer.received) + " / " + root.formatSize(root.transfer.size))
-                                                        : root.formatSize(root.transfer.received)
-                                                    color: root.ink
-                                                    font.pixelSize: Theme.fontSizeSmall
+                                                spacing: 6
+                                                Rectangle {
+                                                    visible: root.receiving && root.formatSpeed(root.transfer.speed) !== ""
+                                                    height: 24
+                                                    width: speedLabel.implicitWidth + 16
+                                                    radius: 12
+                                                    color: root.rgba(root.accent, 0.12)
+                                                    StyledText { id: speedLabel; anchors.centerIn: parent; text: root.formatSpeed(root.transfer.speed); color: root.accent; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
+                                                }
+                                                Rectangle {
+                                                    visible: root.receiving
+                                                    height: 24
+                                                    width: sizeLabel.implicitWidth + 16
+                                                    radius: 12
+                                                    color: root.rgba(root.ink, 0.06)
+                                                    StyledText {
+                                                        id: sizeLabel
+                                                        anchors.centerIn: parent
+                                                        text: root.transfer.size > 0
+                                                            ? (root.formatSize(root.transfer.received) + " / " + root.formatSize(root.transfer.size))
+                                                            : root.formatSize(root.transfer.received)
+                                                        color: root.ink
+                                                        font.pixelSize: Theme.fontSizeSmall
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    visible: root.showDone && !root.receiving
+                                                    height: 24
+                                                    width: savedLabel.implicitWidth + 16
+                                                    radius: 12
+                                                    color: root.rgba(root.okColor, 0.14)
+                                                    StyledText { id: savedLabel; anchors.centerIn: parent; text: "Saved to " + (root.receiveDir ? root.baseName(root.receiveDir) : "NearDrop"); color: root.okColor; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                Row {
+                                Item {
                                     width: parent.width
-                                    spacing: 8
-                                    PillButton {
-                                        width: (parent.width - 8) / 2
-                                        onClicked: root.openFolder()
-                                        Row {
-                                            spacing: 6
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder_open"; size: 16; color: root.ink }
-                                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Show in folder"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
+                                    height: 38
+                                    Row {
+                                        anchors.fill: parent
+                                        spacing: 8
+                                        NdButton {
+                                            width: (receiveCol.width - 8) / 2
+                                            height: 38
+                                            icon: "folder_open"
+                                            text: "Show in folder"
+                                            onClicked: root.openFolder()
                                         }
-                                    }
-                                    PillButton {
-                                        width: (parent.width - 8) / 2
-                                        primary: true
-                                        onClicked: root.openSendPage()
-                                        Row {
-                                            spacing: 6
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "upload"; size: 16; color: root.accentInk }
-                                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Send files"; color: root.accentInk; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Bold }
+                                        NdButton {
+                                            width: (receiveCol.width - 8) / 2
+                                            height: 38
+                                            primary: true
+                                            icon: "upload"
+                                            text: "Send files"
+                                            onClicked: root.openSendPage()
                                         }
                                     }
                                 }
@@ -1547,6 +1638,7 @@ PluginComponent {
                                 Repeater {
                                     model: root.recentList
                                     delegate: Rectangle {
+                                        id: recentRow
                                         required property var modelData
                                         width: receiveCol.width
                                         height: 54
@@ -1560,49 +1652,59 @@ PluginComponent {
                                             anchors.leftMargin: 10
                                             anchors.rightMargin: 12
                                             spacing: 10
-                                            Rectangle {
+                                            Item {
                                                 width: 34
-                                                height: 34
-                                                radius: 10
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                color: root.rgba(root.accent, 0.12)
-                                                border.width: 1
-                                                border.color: root.rgba(root.accent, 0.22)
-                                                DankIcon {
+                                                height: parent.height
+                                                Rectangle {
+                                                    width: 34
+                                                    height: 34
+                                                    radius: 10
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    color: root.rgba(root.accent, 0.12)
+                                                    border.width: 1
+                                                    border.color: root.rgba(root.accent, 0.22)
+                                                    NdIcon {
+                                                        anchors.centerIn: parent
+                                                        name: String(modelData.mime || "").indexOf("image/") === 0 ? "image" : "description"
+                                                        size: 17
+                                                        color: root.accent
+                                                    }
+                                                }
+                                            }
+                                            Item {
+                                                width: parent.width - 34 - 16 - 20
+                                                height: parent.height
+                                                Column {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: parent.width
+                                                    spacing: 1
+                                                    StyledText {
+                                                        width: parent.width
+                                                        text: modelData.name || "file"
+                                                        color: root.ink
+                                                        font.pixelSize: Theme.fontSizeSmall
+                                                        font.weight: Font.Medium
+                                                        elide: Text.ElideMiddle
+                                                    }
+                                                    StyledText {
+                                                        width: parent.width
+                                                        text: root.formatSize(modelData.size) + " · " + (modelData.from || "Phone") + " · " + root.formatTime(modelData.at)
+                                                        color: root.muted
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
+                                            Item {
+                                                width: 16
+                                                height: parent.height
+                                                NdIcon {
                                                     anchors.centerIn: parent
-                                                    name: String(modelData.mime || "").indexOf("image/") === 0 ? "image" : "description"
-                                                    size: 17
-                                                    color: root.accent
-                                                }
-                                            }
-                                            Column {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: parent.width - 44 - 24
-                                                spacing: 1
-                                                StyledText {
-                                                    width: parent.width
-                                                    text: modelData.name || "file"
-                                                    color: root.ink
-                                                    font.pixelSize: Theme.fontSizeSmall
-                                                    font.weight: Font.Medium
-                                                    elide: Text.ElideMiddle
-                                                }
-                                                StyledText {
-                                                    width: parent.width
-                                                    text: root.formatSize(modelData.size) + " · " + (modelData.from || "Phone") + " · " + root.formatTime(modelData.at)
+                                                    name: "chevron_right"
+                                                    size: 16
                                                     color: root.muted
-                                                    font.pixelSize: 11
-                                                    elide: Text.ElideRight
                                                 }
                                             }
-                                        }
-                                        DankIcon {
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: 12
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            name: "chevron_right"
-                                            size: 16
-                                            color: root.muted
                                         }
                                         MouseArea {
                                             id: fileMouse
@@ -1622,7 +1724,7 @@ PluginComponent {
                             anchors.fill: parent
                             visible: root.activeTab === 1
                             contentWidth: width
-                            contentHeight: sendCol.height
+                            contentHeight: sendCol.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
 
@@ -1635,22 +1737,21 @@ PluginComponent {
                                 Rectangle {
                                     id: sendCard
                                     width: parent.width
-                                    height: 246
+                                    height: 238
                                     radius: 22
                                     color: root.cardInner
                                     border.width: dropArea.containsDrag ? 2 : 1
                                     border.color: dropArea.containsDrag
                                         ? root.accent
-                                        : (root.sending ? root.rgba(root.accent, 0.45) : (root.sendJob.done === true && !root.sendJob.active ? root.rgba(root.okColor, 0.35) : root.rgba(root.ink, 0.09)))
+                                        : (root.sending ? root.rgba(root.accent, 0.45) : (root.sendDoneIdle ? root.rgba(root.okColor, 0.35) : root.rgba(root.ink, 0.09)))
                                     clip: true
                                     Behavior on border.color { ColorAnimation { duration: 200 } }
 
-                                    // Stars drawn only while sending (or on the sent screen).
                                     Canvas {
                                         id: sendStars
                                         anchors.fill: parent
-                                        visible: root.sending || (root.sendJob.done === true && !root.sendJob.active)
-                                        opacity: root.sending || (root.sendJob.done === true && !root.sendJob.active) ? 1 : 0
+                                        visible: root.sending || root.sendDoneIdle
+                                        opacity: root.sending || root.sendDoneIdle ? 1 : 0
                                         property real ticker: root.starTick + root.sendShownPercent * 0.01 + root.animSpeed + root.starDensity + (root.accentName === "ocean" ? 0 : (root.accentName === "violet" ? 1 : (root.accentName === "emerald" ? 2 : 3)))
                                         onTickerChanged: requestPaint()
                                         onWidthChanged: requestPaint()
@@ -1664,9 +1765,9 @@ PluginComponent {
                                                 : (root.accentName === "emerald" ? "#3ddc84"
                                                 : (root.accentName === "sunset" ? "#ff8a65" : "#4cc5f2"));
                                             var glow = ctx.createLinearGradient(0, h, 0, 0);
-                                            glow.addColorStop(0, root.rgba(accentHex, 0.16));
-                                            glow.addColorStop(0.65, root.rgba(accentHex, 0.03));
-                                            glow.addColorStop(1, root.rgba(accentHex, 0));
+                                            glow.addColorStop(0, root.rgbaCss(accentHex, 0.16));
+                                            glow.addColorStop(0.65, root.rgbaCss(accentHex, 0.03));
+                                            glow.addColorStop(1, root.rgbaCss(accentHex, 0));
                                             ctx.fillStyle = glow;
                                             ctx.fillRect(0, 0, w, h);
                                             var count = Math.round(52 * Math.max(0.3, Math.min(1.5, root.starDensity)));
@@ -1698,19 +1799,24 @@ PluginComponent {
                                         anchors.centerIn: parent
                                         width: parent.width - 40
                                         spacing: 5
-                                        DankIcon {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            name: root.sending ? "upload" : ((root.sendJob.done === true && !root.sendJob.active) ? "check_circle" : "north")
-                                            size: 26
-                                            color: root.sending ? root.accent : ((root.sendJob.done === true && !root.sendJob.active) ? root.okColor : root.muted)
+                                        Item {
+                                            width: parent.width
+                                            height: 28
+                                            NdIcon {
+                                                anchors.centerIn: parent
+                                                name: root.sending ? "upload" : (root.sendDoneIdle ? "check_circle" : "north")
+                                                size: 26
+                                                color: root.sending ? root.accent : (root.sendDoneIdle ? root.okColor : root.muted)
+                                            }
                                         }
                                         StyledText {
-                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
                                             text: root.sending
                                                 ? (Math.round(root.sendShownPercent) + "%")
-                                                : ((root.sendJob.done === true && !root.sendJob.active) ? "Sent" : "Drop files here")
+                                                : (root.sendDoneIdle ? "Sent" : "Drop files here")
                                             color: root.ink
-                                            font.pixelSize: 25
+                                            font.pixelSize: 24
                                             font.weight: Font.Bold
                                         }
                                         StyledText {
@@ -1730,23 +1836,30 @@ PluginComponent {
                                             font.pixelSize: Theme.fontSizeSmall
                                             elide: Text.ElideRight
                                         }
-                                        Rectangle {
-                                            visible: root.sending || (root.sendJob.done === true && !root.sendJob.active)
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            width: 240
+                                        Item {
+                                            width: parent.width
                                             height: 6
-                                            radius: 3
-                                            color: root.rgba(root.ink, 0.12)
+                                            visible: root.sending || root.sendDoneIdle
                                             Rectangle {
-                                                width: parent.width * Math.max(0, Math.min(1, root.sendShownPercent / 100))
-                                                height: parent.height
+                                                anchors.centerIn: parent
+                                                width: 240
+                                                height: 6
                                                 radius: 3
-                                                color: (root.sendJob.done === true && !root.sendJob.active) ? root.okColor : root.accent
+                                                color: root.rgba(root.ink, 0.12)
+                                                Rectangle {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    width: parent.width * Math.max(0, Math.min(1, root.sendShownPercent / 100))
+                                                    radius: 3
+                                                    color: root.sendDoneIdle ? root.okColor : root.accent
+                                                }
                                             }
                                         }
                                         StyledText {
                                             visible: dropArea.containsDrag
-                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
                                             text: "Release to add these files"
                                             color: root.accent
                                             font.pixelSize: Theme.fontSizeSmall
@@ -1785,50 +1898,58 @@ PluginComponent {
                                         spacing: 8
                                         Item {
                                             width: parent.width
-                                            height: 28
+                                            height: 30
                                             Row {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
-                                                DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "attach_file"; size: 16; color: root.accent }
-                                                SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "FILES TO SEND" }
+                                                NdIcon { name: "attach_file"; size: 16; color: root.accent }
+                                                SectionLabel { text: "FILES TO SEND" }
                                             }
                                             Row {
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
-                                                StyledText {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: root.sendFiles.length > 0 ? (root.sendFiles.length + (root.sendFiles.length === 1 ? " file" : " files")) : ""
-                                                    color: root.muted
-                                                    font.pixelSize: 11
+                                                Item {
+                                                    visible: root.sendFiles.length > 0
+                                                    width: filesCount.implicitWidth
+                                                    height: 32
+                                                    StyledText {
+                                                        id: filesCount
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: root.sendFiles.length + (root.sendFiles.length === 1 ? " file" : " files")
+                                                        color: root.muted
+                                                        font.pixelSize: 11
+                                                    }
                                                 }
-                                                PillButton {
+                                                NdButton {
                                                     visible: root.sendFiles.length > 0 && !root.sending
                                                     compact: true
+                                                    height: 30
+                                                    text: "Clear"
                                                     onClicked: root.clearSendFiles()
-                                                    StyledText { text: "Clear"; color: root.muted; font.pixelSize: 11; font.weight: Font.Medium }
                                                 }
                                             }
                                         }
-                                        Row {
-                                            spacing: 8
-                                            PillButton {
+                                        Item {
+                                            width: parent.width
+                                            height: 34
+                                            NdButton {
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
                                                 compact: true
                                                 primary: true
+                                                icon: "add"
+                                                text: "Add files"
                                                 onClicked: root.pickFiles()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "add"; size: 15; color: root.accentInk }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Add files"; color: root.accentInk; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Bold }
-                                                }
                                             }
-                                            StyledText {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: "or drag & drop files on the card above"
-                                                color: root.muted
-                                                font.pixelSize: 11
-                                            }
+                                        }
+                                        StyledText {
+                                            width: parent.width
+                                            text: "You can also drag & drop files on the card above."
+                                            color: root.muted
+                                            font.pixelSize: 11
+                                            wrapMode: Text.WordWrap
                                         }
                                         StyledText {
                                             visible: root.sendFiles.length === 0
@@ -1849,27 +1970,28 @@ PluginComponent {
                                                 Row {
                                                     anchors.fill: parent
                                                     anchors.leftMargin: 10
-                                                    anchors.rightMargin: 6
+                                                    anchors.rightMargin: 4
                                                     spacing: 8
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "description"; size: 16; color: root.accent }
-                                                    StyledText {
-                                                        width: parent.width - 70
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: root.baseName(modelData)
-                                                        color: root.ink
-                                                        font.pixelSize: Theme.fontSizeSmall
-                                                        elide: Text.ElideMiddle
+                                                    NdIcon { name: "description"; size: 16; color: root.accent }
+                                                    Item {
+                                                        width: parent.width - 16 - 26 - 16
+                                                        height: parent.height
+                                                        StyledText {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: parent.width
+                                                            text: root.baseName(modelData)
+                                                            color: root.ink
+                                                            font.pixelSize: Theme.fontSizeSmall
+                                                            elide: Text.ElideMiddle
+                                                        }
                                                     }
                                                     MouseArea {
                                                         visible: !root.sending
-                                                        anchors.right: parent.right
-                                                        anchors.rightMargin: 4
                                                         width: 26
-                                                        height: 26
-                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        height: parent.height
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: root.removeSendFile(index)
-                                                        DankIcon { anchors.centerIn: parent; name: "close"; size: 15; color: root.muted }
+                                                        NdIcon { anchors.centerIn: parent; name: "close"; size: 15; color: root.muted }
                                                     }
                                                 }
                                             }
@@ -1900,19 +2022,17 @@ PluginComponent {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
-                                                DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "smartphone"; size: 16; color: root.accent }
-                                                SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "NEARBY PHONES" }
+                                                NdIcon { name: "smartphone"; size: 16; color: root.accent }
+                                                SectionLabel { text: "NEARBY PHONES" }
                                             }
-                                            PillButton {
+                                            NdButton {
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 compact: true
+                                                height: 30
+                                                icon: "refresh"
+                                                text: root.nearbyBusy ? "Scanning…" : "Scan"
                                                 onClicked: root.refreshNearby()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "refresh"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: root.nearbyBusy ? "Scanning…" : "Scan"; color: root.ink; font.pixelSize: 11; font.weight: Font.Medium }
-                                                }
                                             }
                                         }
                                         StyledText {
@@ -1930,7 +2050,7 @@ PluginComponent {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 width: phonesCol.width
-                                                height: 52
+                                                height: 54
                                                 radius: 14
                                                 color: root.nearbyTargetId === modelData.id ? root.rgba(root.accent, 0.14) : root.rgba(root.ink, 0.045)
                                                 border.width: 1
@@ -1941,25 +2061,30 @@ PluginComponent {
                                                     anchors.leftMargin: 12
                                                     anchors.rightMargin: 8
                                                     spacing: 10
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "smartphone"; size: 19; color: root.accent }
-                                                    Column {
-                                                        width: parent.width - 104
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        spacing: 1
-                                                        StyledText { width: parent.width; text: modelData.name || "Android"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium; elide: Text.ElideRight }
-                                                        StyledText { width: parent.width; text: (modelData.host || "") + ":" + (modelData.port || 0); color: root.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                                                    NdIcon { name: "smartphone"; size: 19; color: root.accent }
+                                                    Item {
+                                                        width: parent.width - 19 - 82 - 20
+                                                        height: parent.height
+                                                        Column {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: parent.width
+                                                            spacing: 1
+                                                            StyledText { width: parent.width; text: modelData.name || "Android"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium; elide: Text.ElideRight }
+                                                            StyledText { width: parent.width; text: (modelData.host || "") + ":" + (modelData.port || 0); color: root.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                                                        }
                                                     }
-                                                    PillButton {
-                                                        anchors.right: parent.right
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        compact: true
-                                                        primary: root.nearbyTargetId === modelData.id
-                                                        onClicked: root.chooseTarget(modelData)
-                                                        StyledText {
+                                                    Item {
+                                                        width: 82
+                                                        height: parent.height
+                                                        NdButton {
+                                                            anchors.right: parent.right
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 82
+                                                            height: 32
+                                                            compact: true
+                                                            primary: root.nearbyTargetId === modelData.id
                                                             text: root.nearbyTargetId === modelData.id ? "Selected" : "Select"
-                                                            color: root.nearbyTargetId === modelData.id ? root.accentInk : root.ink
-                                                            font.pixelSize: 11
-                                                            font.weight: root.nearbyTargetId === modelData.id ? Font.Bold : Font.Medium
+                                                            onClicked: root.chooseTarget(modelData)
                                                         }
                                                     }
                                                 }
@@ -1968,31 +2093,18 @@ PluginComponent {
                                     }
                                 }
 
-                                PillButton {
+                                NdButton {
                                     width: parent.width
-                                    primary: root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending
+                                    height: 40
+                                    primary: root.sendReady
+                                    active: root.sendReady
+                                    icon: root.sending ? "hourglass_top" : "send"
+                                    text: root.sending
+                                        ? "Sending…"
+                                        : (root.sendReady
+                                            ? ("Send " + root.sendFiles.length + (root.sendFiles.length === 1 ? " file to " : " files to ") + (root.sendTarget.name || "phone"))
+                                            : "Pick a phone and files")
                                     onClicked: root.startSend()
-                                    opacity: (root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending) ? 1.0 : 0.55
-                                    Row {
-                                        spacing: 6
-                                        DankIcon {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            name: root.sending ? "hourglass_top" : "send"
-                                            size: 16
-                                            color: (root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending) ? root.accentInk : root.ink
-                                        }
-                                        StyledText {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: root.sending
-                                                ? "Sending…"
-                                                : (root.sendTarget !== null && root.sendFiles.length > 0
-                                                    ? ("Send " + root.sendFiles.length + (root.sendFiles.length === 1 ? " file to " : " files to ") + (root.sendTarget.name || "phone"))
-                                                    : "Pick a phone and files")
-                                            color: (root.sendTarget !== null && root.sendFiles.length > 0 && !root.sending) ? root.accentInk : root.ink
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            font.weight: Font.Bold
-                                        }
-                                    }
                                 }
                                 StyledText {
                                     width: parent.width
@@ -2010,7 +2122,7 @@ PluginComponent {
                             anchors.fill: parent
                             visible: root.activeTab === 2
                             contentWidth: width
-                            contentHeight: devicesCol.height
+                            contentHeight: devicesCol.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
 
@@ -2048,8 +2160,19 @@ PluginComponent {
                                         spacing: 8
                                         Row {
                                             spacing: 8
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "key"; size: 18; color: root.accent }
-                                            StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Pair your phone"; color: root.ink; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Bold }
+                                            NdIcon { name: "key"; size: 18; color: root.accent }
+                                            Item {
+                                                width: pairTitle.implicitWidth
+                                                height: 20
+                                                StyledText {
+                                                    id: pairTitle
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: "Pair your phone"
+                                                    color: root.ink
+                                                    font.pixelSize: Theme.fontSizeMedium
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
                                         }
                                         StyledText {
                                             width: parent.width
@@ -2082,25 +2205,27 @@ PluginComponent {
                                                 }
                                             }
                                         }
-                                        Row {
-                                            spacing: 8
-                                            PillButton {
-                                                compact: true
-                                                primary: true
-                                                onClicked: root.copyCode()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: root.copied ? "check" : "content_copy"; size: 14; color: "#08121a" }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: root.copied ? "Copied" : "Copy code"; color: "#08121a"; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Bold }
+                                        Item {
+                                            width: parent.width
+                                            height: 34
+                                            Row {
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 8
+                                                NdButton {
+                                                    compact: true
+                                                    height: 34
+                                                    primary: true
+                                                    icon: root.copied ? "check" : "content_copy"
+                                                    text: root.copied ? "Copied" : "Copy code"
+                                                    onClicked: root.copyCode()
                                                 }
-                                            }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: root.newCode()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "refresh"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "New code"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
+                                                NdButton {
+                                                    compact: true
+                                                    height: 34
+                                                    icon: "refresh"
+                                                    text: "New code"
+                                                    onClicked: root.newCode()
                                                 }
                                             }
                                         }
@@ -2122,30 +2247,33 @@ PluginComponent {
                                         anchors.leftMargin: 16
                                         anchors.rightMargin: 16
                                         spacing: 8
-                                        StyledText { text: "THIS PC"; color: root.accent; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1.2 }
-                                        InfoRow { k: "Address"; v: root.addressText }
-                                        InfoRow { k: "Port"; v: root.portText }
-                                        InfoRow { k: "Save folder"; v: root.shortPath(root.receiveDir) }
+                                        SectionLabel { text: "THIS PC" }
+                                        InfoRow { label: "Address"; value: root.addressText }
+                                        InfoRow { label: "Port"; value: root.portText }
+                                        InfoRow { label: "Save folder"; value: root.shortPath(root.receiveDir) }
                                         Item { width: 1; height: 2 }
-                                        Row {
-                                            spacing: 8
+                                        Item {
                                             visible: !root.editingName
-                                            PillButton {
+                                            width: parent.width
+                                            height: 32
+                                            NdButton {
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
                                                 compact: true
+                                                icon: "edit"
+                                                text: "Rename PC"
                                                 onClicked: root.beginRename()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "edit"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Rename PC"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
-                                                }
                                             }
                                         }
-                                        Row {
-                                            spacing: 8
+                                        Item {
                                             visible: root.editingName
+                                            width: parent.width
+                                            height: 36
                                             Rectangle {
-                                                width: parent.width - 124
-                                                height: 36
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.bottom: parent.bottom
+                                                width: parent.width - 148
                                                 radius: 10
                                                 color: root.rgba("#000000", 0.25)
                                                 border.width: 1
@@ -2167,20 +2295,26 @@ PluginComponent {
                                                     Keys.onEscapePressed: { root.editingName = false; root.nameMsg = ""; }
                                                 }
                                             }
-                                            PillButton {
-                                                compact: true
-                                                primary: true
-                                                onClicked: root.saveName()
-                                                StyledText { text: "Save"; color: "#08121a"; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Bold }
-                                            }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: { root.editingName = false; root.nameMsg = ""; }
-                                                StyledText { text: "Cancel"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
+                                            Row {
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 6
+                                                NdButton {
+                                                    compact: true
+                                                    primary: true
+                                                    text: "Save"
+                                                    onClicked: root.saveName()
+                                                }
+                                                NdButton {
+                                                    compact: true
+                                                    text: "Cancel"
+                                                    onClicked: { root.editingName = false; root.nameMsg = ""; }
+                                                }
                                             }
                                         }
                                         StyledText {
                                             visible: root.nameMsg !== ""
+                                            width: parent.width
                                             text: root.nameMsg
                                             color: root.nameErr ? root.danger : root.okColor
                                             font.pixelSize: 11
@@ -2188,7 +2322,7 @@ PluginComponent {
                                     }
                                 }
 
-                                Row {
+                                Item {
                                     width: parent.width
                                     height: 26
                                     StyledText {
@@ -2231,7 +2365,7 @@ PluginComponent {
                                     delegate: Rectangle {
                                         required property var modelData
                                         width: devicesCol.width
-                                        height: 52
+                                        height: 54
                                         radius: 16
                                         color: root.rgba(root.ink, 0.045)
                                         border.width: 1
@@ -2241,26 +2375,31 @@ PluginComponent {
                                             anchors.leftMargin: 12
                                             anchors.rightMargin: 8
                                             spacing: 10
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "smartphone"; size: 19; color: root.accent }
-                                            Column {
-                                                width: parent.width - 128
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 1
-                                                StyledText { width: parent.width; text: modelData.name || "Phone"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium; elide: Text.ElideRight }
-                                                StyledText { width: parent.width; text: "paired " + root.formatTime(modelData.paired_at); color: root.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                                            NdIcon { name: "smartphone"; size: 19; color: root.accent }
+                                            Item {
+                                                width: parent.width - 19 - 88 - 20
+                                                height: parent.height
+                                                Column {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: parent.width
+                                                    spacing: 1
+                                                    StyledText { width: parent.width; text: modelData.name || "Phone"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium; elide: Text.ElideRight }
+                                                    StyledText { width: parent.width; text: "paired " + root.formatTime(modelData.paired_at); color: root.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                                                }
                                             }
-                                        }
-                                        PillButton {
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: 8
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            compact: true
-                                            onClicked: root.requestUnpair(modelData)
-                                            StyledText {
-                                                text: root.pendingUnpairId === modelData.id ? "Confirm?" : "Unpair"
-                                                color: root.danger
-                                                font.pixelSize: 11
-                                                font.weight: Font.Medium
+                                            Item {
+                                                width: 88
+                                                height: parent.height
+                                                NdButton {
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 88
+                                                    height: 32
+                                                    compact: true
+                                                    danger: true
+                                                    text: root.pendingUnpairId === modelData.id ? "Confirm?" : "Unpair"
+                                                    onClicked: root.requestUnpair(modelData)
+                                                }
                                             }
                                         }
                                     }
@@ -2274,7 +2413,7 @@ PluginComponent {
                             anchors.fill: parent
                             visible: root.activeTab === 3
                             contentWidth: width
-                            contentHeight: settingsCol.height
+                            contentHeight: settingsCol.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
 
@@ -2309,26 +2448,29 @@ PluginComponent {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
-                                                DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "system_update"; size: 17; color: root.updateAvailable ? "#ff7a7a" : root.accent }
-                                                SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "UPDATES" }
+                                                NdIcon { name: "system_update"; size: 17; color: root.updateAvailable ? "#ff7a7a" : root.accent }
+                                                SectionLabel { text: "UPDATES" }
                                             }
                                             Row {
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 5
-                                                Rectangle {
+                                                Item {
                                                     visible: root.updateAvailable && !root.updateInstalling
-                                                    width: 7
-                                                    height: 7
-                                                    radius: 3.5
-                                                    color: "#ff5a5a"
-                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 8
+                                                    height: 16
+                                                    Rectangle { anchors.centerIn: parent; width: 7; height: 7; radius: 3.5; color: "#ff5a5a" }
                                                 }
-                                                StyledText {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: "NearDrop " + root.versionText
-                                                    color: root.muted
-                                                    font.pixelSize: 11
+                                                Item {
+                                                    width: updVer.implicitWidth
+                                                    height: 16
+                                                    StyledText {
+                                                        id: updVer
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "NearDrop " + root.versionText
+                                                        color: root.muted
+                                                        font.pixelSize: 11
+                                                    }
                                                 }
                                             }
                                         }
@@ -2339,41 +2481,29 @@ PluginComponent {
                                             font.pixelSize: Theme.fontSizeSmall
                                             wrapMode: Text.WordWrap
                                         }
-                                        Row {
-                                            spacing: 8
-                                            PillButton {
-                                                compact: true
-                                                primary: !root.updateAvailable
-                                                onClicked: root.checkUpdate()
-                                                opacity: root.updateChecking ? 0.6 : 1.0
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "refresh"; size: 14; color: !root.updateAvailable ? root.accentInk : root.ink }
-                                                    StyledText {
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: root.updateChecking ? "Checking…" : "Check now"
-                                                        color: !root.updateAvailable ? root.accentInk : root.ink
-                                                        font.pixelSize: Theme.fontSizeSmall
-                                                        font.weight: Font.Bold
-                                                    }
+                                        Item {
+                                            width: parent.width
+                                            height: 32
+                                            Row {
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 8
+                                                NdButton {
+                                                    compact: true
+                                                    primary: !root.updateAvailable
+                                                    active: !root.updateChecking
+                                                    icon: "refresh"
+                                                    text: root.updateChecking ? "Checking…" : "Check now"
+                                                    onClicked: root.checkUpdate()
                                                 }
-                                            }
-                                            PillButton {
-                                                visible: root.updateAvailable
-                                                compact: true
-                                                primary: true
-                                                onClicked: root.installUpdate()
-                                                opacity: root.updateInstalling ? 0.6 : 1.0
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "download"; size: 14; color: root.accentInk }
-                                                    StyledText {
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: root.updateInstalling ? "Installing…" : ("Install update" + (root.updateLatest !== "" ? " " + root.updateLatest : ""))
-                                                        color: root.accentInk
-                                                        font.pixelSize: Theme.fontSizeSmall
-                                                        font.weight: Font.Bold
-                                                    }
+                                                NdButton {
+                                                    visible: root.updateAvailable
+                                                    compact: true
+                                                    primary: true
+                                                    active: !root.updateInstalling
+                                                    icon: "download"
+                                                    text: root.updateInstalling ? "Installing…" : ("Install update" + (root.updateLatest !== "" ? " " + root.updateLatest : ""))
+                                                    onClicked: root.installUpdate()
                                                 }
                                             }
                                         }
@@ -2398,12 +2528,12 @@ PluginComponent {
                                         spacing: 8
                                         Row {
                                             spacing: 6
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "computer"; size: 17; color: root.accent }
-                                            SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "THIS PC" }
+                                            NdIcon { name: "computer"; size: 17; color: root.accent }
+                                            SectionLabel { text: "THIS PC" }
                                         }
                                         Item {
                                             width: parent.width
-                                            height: 28
+                                            height: 30
                                             StyledText {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -2412,27 +2542,26 @@ PluginComponent {
                                                 font.pixelSize: Theme.fontSizeMedium
                                                 font.weight: Font.Bold
                                                 elide: Text.ElideRight
-                                                width: parent.width - 112
+                                                width: parent.width - 96
                                             }
-                                            PillButton {
+                                            NdButton {
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 compact: true
-                                                visible: !root.editingName
+                                                icon: "edit"
+                                                text: "Rename"
                                                 onClicked: root.beginRename()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "edit"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Rename"; color: root.ink; font.pixelSize: 11; font.weight: Font.Medium }
-                                                }
                                             }
                                         }
-                                        Row {
-                                            spacing: 8
+                                        Item {
                                             visible: root.editingName
+                                            width: parent.width
+                                            height: 36
                                             Rectangle {
-                                                width: parent.width - 124
-                                                height: 36
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.bottom: parent.bottom
+                                                width: parent.width - 148
                                                 radius: 10
                                                 color: root.rgba("#000000", 0.25)
                                                 border.width: 1
@@ -2454,20 +2583,26 @@ PluginComponent {
                                                     Keys.onEscapePressed: { root.editingName = false; root.nameMsg = ""; }
                                                 }
                                             }
-                                            PillButton {
-                                                compact: true
-                                                primary: true
-                                                onClicked: root.saveName()
-                                                StyledText { text: "Save"; color: root.accentInk; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Bold }
-                                            }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: { root.editingName = false; root.nameMsg = ""; }
-                                                StyledText { text: "Cancel"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
+                                            Row {
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 6
+                                                NdButton {
+                                                    compact: true
+                                                    primary: true
+                                                    text: "Save"
+                                                    onClicked: root.saveName()
+                                                }
+                                                NdButton {
+                                                    compact: true
+                                                    text: "Cancel"
+                                                    onClicked: { root.editingName = false; root.nameMsg = ""; }
+                                                }
                                             }
                                         }
                                         StyledText {
                                             visible: root.nameMsg !== ""
+                                            width: parent.width
                                             text: root.nameMsg
                                             color: root.nameErr ? root.danger : root.okColor
                                             font.pixelSize: 11
@@ -2493,59 +2628,56 @@ PluginComponent {
                                                     font.family: "monospace"
                                                 }
                                             }
-                                            PillButton {
+                                            NdButton {
                                                 compact: true
+                                                height: 34
                                                 primary: true
+                                                icon: root.copied ? "check" : "content_copy"
+                                                text: root.copied ? "Copied" : "Copy code"
                                                 onClicked: root.copyCode()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: root.copied ? "check" : "content_copy"; size: 14; color: root.accentInk }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: root.copied ? "Copied" : "Copy code"; color: root.accentInk; font.pixelSize: 11; font.weight: Font.Bold }
-                                                }
                                             }
-                                            PillButton {
+                                            NdButton {
                                                 compact: true
+                                                height: 34
+                                                icon: "refresh"
+                                                text: "New code"
                                                 onClicked: root.newCode()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "refresh"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "New code"; color: root.ink; font.pixelSize: 11; font.weight: Font.Medium }
-                                                }
                                             }
                                         }
 
                                         // Save folder
-                                        Row {
+                                        Item {
                                             width: parent.width
-                                            spacing: 8
+                                            height: 44
                                             Column {
-                                                width: parent.width - 160
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 172
                                                 spacing: 1
-                                                StyledText { text: "SAVE FOLDER"; color: root.muted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1.0 }
+                                                StyledText { width: parent.width; text: "SAVE FOLDER"; color: root.muted; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1.0 }
                                                 StyledText { width: parent.width; text: root.shortPath(root.receiveDir); color: root.ink; font.pixelSize: Theme.fontSizeSmall; elide: Text.ElideMiddle }
                                             }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: root.pickFolder()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "drive_folder_upload"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Change"; color: root.ink; font.pixelSize: 11; font.weight: Font.Medium }
+                                            Row {
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 8
+                                                NdButton {
+                                                    compact: true
+                                                    icon: "drive_folder_upload"
+                                                    text: "Change"
+                                                    onClicked: root.pickFolder()
                                                 }
-                                            }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: root.openFolder()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder_open"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Open"; color: root.ink; font.pixelSize: 11; font.weight: Font.Medium }
+                                                NdButton {
+                                                    compact: true
+                                                    icon: "folder_open"
+                                                    text: "Open"
+                                                    onClicked: root.openFolder()
                                                 }
                                             }
                                         }
 
-                                        InfoRow { k: "Address"; v: root.addressText }
-                                        InfoRow { k: "Service"; v: "NearDrop " + root.versionText + " · port " + root.portText }
+                                        InfoRow { label: "Address"; value: root.addressText }
+                                        InfoRow { label: "Service"; value: "NearDrop " + root.versionText + " · port " + root.portText }
                                     }
                                 }
 
@@ -2557,6 +2689,7 @@ PluginComponent {
                                     color: root.card
                                     border.width: 1
                                     border.color: root.rgba(root.ink, 0.08)
+
                                     Column {
                                         id: lookCol
                                         anchors.left: parent.left
@@ -2567,8 +2700,8 @@ PluginComponent {
                                         spacing: 10
                                         Row {
                                             spacing: 6
-                                            DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "palette"; size: 17; color: root.accent }
-                                            SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "APPEARANCE" }
+                                            NdIcon { name: "palette"; size: 17; color: root.accent }
+                                            SectionLabel { text: "APPEARANCE" }
                                         }
                                         StyledText {
                                             text: "THEME"
@@ -2609,31 +2742,37 @@ PluginComponent {
                                                     { label: "Sunset", value: "sunset", color: "#ff8a65" }
                                                 ]
                                                 Column {
+                                                    width: 56
                                                     spacing: 4
-                                                    Rectangle {
-                                                        width: 32
+                                                    Item {
+                                                        width: 56
                                                         height: 32
-                                                        radius: 16
-                                                        anchors.horizontalCenter: parent.horizontalCenter
-                                                        color: modelData.color
-                                                        border.width: root.accentName === modelData.value ? 2.5 : 1
-                                                        border.color: root.accentName === modelData.value ? root.ink : root.rgba(root.ink, 0.2)
                                                         Rectangle {
-                                                            visible: root.accentName === modelData.value
-                                                            anchors.centerIn: parent
-                                                            width: 10
-                                                            height: 10
-                                                            radius: 5
-                                                            color: "#08121a"
-                                                        }
-                                                        MouseArea {
-                                                            anchors.fill: parent
-                                                            cursorShape: Qt.PointingHandCursor
-                                                            onClicked: root.setAppearance("accent", modelData.value)
+                                                            width: 32
+                                                            height: 32
+                                                            radius: 16
+                                                            anchors.horizontalCenter: parent.horizontalCenter
+                                                            color: modelData.color
+                                                            border.width: root.accentName === modelData.value ? 2.5 : 1
+                                                            border.color: root.accentName === modelData.value ? root.ink : root.rgba(root.ink, 0.2)
+                                                            Rectangle {
+                                                                visible: root.accentName === modelData.value
+                                                                anchors.centerIn: parent
+                                                                width: 10
+                                                                height: 10
+                                                                radius: 5
+                                                                color: "#08121a"
+                                                            }
+                                                            MouseArea {
+                                                                anchors.fill: parent
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: root.setAppearance("accent", modelData.value)
+                                                            }
                                                         }
                                                     }
                                                     StyledText {
-                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        width: 56
+                                                        horizontalAlignment: Text.AlignHCenter
                                                         text: modelData.label
                                                         color: root.accentName === modelData.value ? root.ink : root.muted
                                                         font.pixelSize: 10
@@ -2719,8 +2858,8 @@ PluginComponent {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
-                                                DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "smartphone"; size: 16; color: root.accent }
-                                                SectionTitle { anchors.verticalCenter: parent.verticalCenter; text: "PAIRED PHONES" }
+                                                NdIcon { name: "smartphone"; size: 16; color: root.accent }
+                                                SectionLabel { text: "PAIRED PHONES" }
                                             }
                                             StyledText {
                                                 anchors.right: parent.right
@@ -2743,7 +2882,7 @@ PluginComponent {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 width: pairedCol.width
-                                                height: 44
+                                                height: 46
                                                 radius: 12
                                                 color: root.rgba(root.ink, 0.045)
                                                 Row {
@@ -2751,25 +2890,31 @@ PluginComponent {
                                                     anchors.leftMargin: 10
                                                     anchors.rightMargin: 6
                                                     spacing: 8
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "smartphone"; size: 17; color: root.accent }
-                                                    StyledText {
-                                                        width: parent.width - 120
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: (modelData.name || "Phone") + (modelData.paired_at ? (" · paired " + root.formatTime(modelData.paired_at)) : "")
-                                                        color: root.ink
-                                                        font.pixelSize: Theme.fontSizeSmall
-                                                        elide: Text.ElideRight
-                                                    }
-                                                    PillButton {
-                                                        anchors.right: parent.right
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        compact: true
-                                                        onClicked: root.requestUnpair(modelData)
+                                                    NdIcon { name: "smartphone"; size: 17; color: root.accent }
+                                                    Item {
+                                                        width: parent.width - 17 - 96 - 16
+                                                        height: parent.height
                                                         StyledText {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: parent.width
+                                                            text: (modelData.name || "Phone") + (modelData.paired_at ? (" · paired " + root.formatTime(modelData.paired_at)) : "")
+                                                            color: root.ink
+                                                            font.pixelSize: Theme.fontSizeSmall
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+                                                    Item {
+                                                        width: 96
+                                                        height: parent.height
+                                                        NdButton {
+                                                            anchors.right: parent.right
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 96
+                                                            height: 30
+                                                            compact: true
+                                                            danger: true
                                                             text: root.pendingUnpairId === modelData.id ? "Confirm?" : "Unpair"
-                                                            color: root.danger
-                                                            font.pixelSize: 11
-                                                            font.weight: Font.Medium
+                                                            onClicked: root.requestUnpair(modelData)
                                                         }
                                                     }
                                                 }
