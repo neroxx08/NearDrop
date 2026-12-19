@@ -1,7 +1,5 @@
 # NearDrop
 
-**English** · [Français](README.fr.md)
-
 Share files, photos and clipboard text between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases/latest)
