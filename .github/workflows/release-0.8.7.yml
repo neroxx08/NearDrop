@@ -27,8 +27,8 @@ jobs:
           curl -fsSL -A "$UA" "$URL" -o /tmp/rel.tar.gz
           mkdir -p /tmp/rel
           tar -xzf /tmp/rel.tar.gz -C /tmp/rel
-          ls -la /tmp/rel/release /tmp/rel/release/assets
-          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/rel/release/src/ ./
+          ls -la /tmp/rel/src /tmp/rel/assets
+          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/rel/src/ ./
           git config user.name "neroxx08"
           git config user.email "neroxx08@users.noreply.github.com"
           git add -A
@@ -37,7 +37,7 @@ jobs:
           git push origin HEAD:main
           git tag 0.8.7
           git push origin refs/tags/0.8.7
-          gh release create 0.8.7 -R neroxx08/NearDrop --title "NearDrop 0.8.7" --notes-file /tmp/rel/release/notes.md --latest /tmp/rel/release/assets/NearDrop-android-0.8.7.apk /tmp/rel/release/assets/NearDrop-pc-0.4.0.tar.gz /tmp/rel/release/assets/preview-share.png /tmp/rel/release/assets/preview-receive.png /tmp/rel/release/assets/preview-settings.png /tmp/rel/release/assets/preview-animation.png
+          gh release create 0.8.7 -R neroxx08/NearDrop --title "NearDrop 0.8.7" --notes-file /tmp/rel/notes.md --latest /tmp/rel/assets/NearDrop-android-0.8.7.apk /tmp/rel/assets/NearDrop-pc-0.4.0.tar.gz /tmp/rel/assets/preview-share.png /tmp/rel/assets/preview-receive.png /tmp/rel/assets/preview-settings.png /tmp/rel/assets/preview-animation.png
           git rm .github/workflows/release-0.8.7.yml
           git commit -m "chore: remove temporary release workflow" -m "$(printf '\ud83e\udd16 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
           git push origin HEAD:main
