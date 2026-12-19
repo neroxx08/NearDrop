@@ -71,7 +71,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
  * Settings home: a clean list of five categories that open a focused sheet.
  * Personalization (Animations / Appearance), Performance (auto-detection,
  * profiles, Liquid glass slider), Motion (haptics and vibrator strength),
- * Permissions (permissions and devices) and About (version and updates).
+ * Permissions (permissions and devices) and About (version, updates and Lite mode).
  * The liquid search bar filters the categories as you type.
  */
 @Composable
@@ -97,7 +97,7 @@ fun SettingsTab(
     val showPerformance = matches(
         q,
         "Performance",
-        "auto detection detect hardware device profile profiles liquid glass slider strength lite low-end lag 120 hz refresh rate screen",
+        "auto detection detect hardware device profile profiles liquid glass slider strength lag refresh rate screen",
     )
     val showMotion = matches(
         q,
@@ -117,7 +117,7 @@ fun SettingsTab(
     val showAbout = matches(
         q,
         "About",
-        "version update updates available what's new changelog release credits setup info beta automatic",
+        "version update updates available what's new changelog release credits info beta automatic lite low-end mode switch",
     )
     val anything = showPersonalization || showPerformance || showMotion || showPermissions || showAbout
 
@@ -249,7 +249,7 @@ fun SettingsTab(
                         subtitle = if (availableUpdateVersion != null) {
                             "V${BuildConfig.VERSION_NAME} · Update available · $availableUpdateVersion"
                         } else {
-                            "Version ${BuildConfig.VERSION_NAME}, updates and setup"
+                            "Version ${BuildConfig.VERSION_NAME} · updates and Lite mode"
                         },
                         glyph = GLYPH_ABOUT,
                         haptics = haptics,

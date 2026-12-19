@@ -278,7 +278,8 @@ fun SendFlowScreen(
     // The device was picked from the Send tab menu: start right away.
     LaunchedEffect(Unit) {
         if (autoStart) {
-            delay(140)
+            activeName = target?.name
+            delay(60)
             startSend()
         }
     }
@@ -305,8 +306,13 @@ fun SendFlowScreen(
                 scaleY = s
             },
     ) {
+        val displayPhase = if (autoStart && target != null && phase == FlowPhase.Choose) {
+            FlowPhase.Sending
+        } else {
+            phase
+        }
         AnimatedContent(
-            targetState = phase,
+            targetState = displayPhase,
             transitionSpec = {
                 (
                     fadeIn(tween(260)) +

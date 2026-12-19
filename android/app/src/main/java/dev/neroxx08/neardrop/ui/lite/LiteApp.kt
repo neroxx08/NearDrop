@@ -1398,7 +1398,7 @@ private fun LiteSettingsTab(
             },
             text = {
                 Text(
-                    "The whole app switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → Performance.",
+                    "The whole app switches to the full interface with liquid glass and animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → About.",
                     color = Starlight.copy(alpha = 0.7f),
                 )
             },

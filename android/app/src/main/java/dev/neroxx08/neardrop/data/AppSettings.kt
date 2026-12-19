@@ -37,11 +37,11 @@ object AppSettings {
     private const val KEY_GLASS = "liquid_glass"
     private const val KEY_GLASS_STRENGTH = "liquid_glass_strength"
     private const val KEY_120 = "high_refresh_rate"
+    private const val KEY_REFRESH_HZ = "refresh_rate_hz"
     private const val KEY_HAPTICS = "haptics"
     private const val KEY_THEME = "theme"
     private const val KEY_ACCENT_HUE = "accent_hue"
     private const val KEY_MODE = "theme_mode"
-    private const val KEY_SETUP = "setup_done"
     private const val KEY_DARK_BG = "dark_bg_level"
     private const val KEY_LAST_SEEN = "last_seen_version"
     private const val KEY_GLASS_TINT = "glass_tint"
@@ -71,7 +71,13 @@ object AppSettings {
     /** Last chosen profile tier id ("high", "balanced", "low"), or null for automatic. */
     var profileTier by mutableStateOf<String?>(null)
         private set
-    var highRefreshRate by mutableStateOf(false)
+
+    /** Chosen display refresh rate in Hz; -1 only while an old install is migrated. */
+    var refreshRateHz by mutableStateOf(0)
+        private set
+
+    /** True until an install from 0.9.0 or older picks an explicit refresh rate. */
+    var refreshRateNeedsMigration by mutableStateOf(false)
         private set
 
     /** User choice for haptics. Ignored when the phone has a classic vibrator. */
@@ -84,10 +90,6 @@ object AppSettings {
 
     /** Haptic strength: 0 = light, 1 = strong. Scales vibration amplitudes. */
     var hapticStrength by mutableStateOf(0.6f)
-        private set
-
-    /** False until the first-run setup screen has been completed. */
-    var setupDone by mutableStateOf(false)
         private set
 
     /** True once the hardware profile was applied automatically at first start. */
@@ -171,16 +173,22 @@ object AppSettings {
             0f
         }
         profileTier = prefs.getString(KEY_PROFILE_TIER, null)
-        highRefreshRate = prefs.getBoolean(KEY_120, false)
+        val hadExistingData = prefs.contains(KEY_THEME) || prefs.contains(KEY_MODE) ||
+            prefs.contains(KEY_GLASS) || prefs.contains(KEY_120) || prefs.contains(KEY_REFRESH_HZ) ||
+            prefs.contains(KEY_HAPTICS) || prefs.contains("phone_id") ||
+            prefs.contains("this_device_name") || prefs.contains("devices") ||
+            prefs.contains("destination_id")
+        // 0.9.0 and older only saved a 120 Hz on/off switch (KEY_120).
+        if (prefs.contains(KEY_REFRESH_HZ)) {
+            refreshRateHz = prefs.getInt(KEY_REFRESH_HZ, 0).coerceIn(0, 300)
+            refreshRateNeedsMigration = false
+        } else {
+            refreshRateNeedsMigration = true
+            refreshRateHz = if (prefs.getBoolean(KEY_120, false)) -1 else 0
+        }
         haptics = prefs.getBoolean(KEY_HAPTICS, true)
         hapticsSupported = hasPreciseHaptics(context)
         hapticStrength = prefs.getFloat(KEY_HAPTIC_STRENGTH, 0.6f).coerceIn(0f, 1f)
-        // Existing installs that already have data skip the setup screen.
-        val hadExistingData = prefs.contains(KEY_THEME) || prefs.contains(KEY_MODE) ||
-            prefs.contains(KEY_GLASS) || prefs.contains(KEY_120) || prefs.contains(KEY_HAPTICS) ||
-            prefs.contains("phone_id") || prefs.contains("this_device_name") ||
-            prefs.contains("devices") || prefs.contains("destination_id")
-        setupDone = prefs.getBoolean(KEY_SETUP, hadExistingData)
         val hasHue = prefs.contains(KEY_ACCENT_HUE)
         val savedHue = if (hasHue) {
             prefs.getFloat(KEY_ACCENT_HUE, AppTheme.DEFAULT_HUE)
@@ -190,6 +198,11 @@ object AppSettings {
         theme = AppTheme.fromHue(savedHue)
         darkBackground = prefs.getFloat(KEY_DARK_BG, 0f).coerceIn(0f, 1f)
         lastSeenVersion = prefs.getString(KEY_LAST_SEEN, null)
+        if (!hadExistingData) {
+            // Fresh install: no What's new overlay on the first start.
+            lastSeenVersion = BuildConfig.VERSION_NAME
+            prefs.edit().putString(KEY_LAST_SEEN, lastSeenVersion).apply()
+        }
         glassTint = GlassTint.fromId(prefs.getString(KEY_GLASS_TINT, null))
         glassTintStrength = prefs.getFloat(KEY_GLASS_TINT_STRENGTH, 0.5f).coerceIn(0f, 1f)
         animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
@@ -246,7 +259,7 @@ object AppSettings {
 
     /**
      * Applies a whole performance preset in one preference write instead of
-     * five separate ones, so tapping a profile or Auto-configure is instant.
+     * five separate ones, so tapping a profile is instant.
      */
     fun applyPerformancePreset(
         context: Context,
@@ -254,7 +267,7 @@ object AppSettings {
         stars: Float,
         speed: Float,
         suction: Float,
-        highRefreshRate: Boolean,
+        refreshRateHz: Int,
         tierId: String,
     ) {
         val g = glassStrength.coerceIn(0f, 1f)
@@ -263,12 +276,14 @@ object AppSettings {
         val s = stars.coerceIn(0f, 1f)
         val v = speed.coerceIn(0f, 1f)
         val u = suction.coerceIn(0f, 1f)
+        val hz = refreshRateHz.coerceIn(0, 300)
         this.liquidGlass = on
         this.glassStrength = nextGlass
         this.animStars = s
         this.animSpeed = v
         this.animSuction = u
-        this.highRefreshRate = highRefreshRate
+        this.refreshRateHz = hz
+        this.refreshRateNeedsMigration = false
         this.profileTier = tierId
         this.autoProfileDone = true
         prefs(context).edit()
@@ -277,7 +292,8 @@ object AppSettings {
             .putFloat(KEY_ANIM_STARS, s)
             .putFloat(KEY_ANIM_SPEED, v)
             .putFloat(KEY_ANIM_SUCTION, u)
-            .putBoolean(KEY_120, highRefreshRate)
+            .putInt(KEY_REFRESH_HZ, hz)
+            .putBoolean(KEY_120, hz > 0)
             .putString(KEY_PROFILE_TIER, tierId)
             .putBoolean(KEY_AUTO_PROFILE, true)
             .apply()
@@ -323,9 +339,15 @@ object AppSettings {
         prefs(context).edit().putFloat(KEY_ANIM_SUCTION, next).apply()
     }
 
-    fun setHighRefreshRate(context: Context, enabled: Boolean) {
-        highRefreshRate = enabled
-        prefs(context).edit().putBoolean(KEY_120, enabled).apply()
+    fun setRefreshRate(context: Context, hz: Int) {
+        val next = hz.coerceIn(0, 300)
+        if (refreshRateHz == next && !refreshRateNeedsMigration) return
+        refreshRateHz = next
+        refreshRateNeedsMigration = false
+        prefs(context).edit()
+            .putInt(KEY_REFRESH_HZ, next)
+            .putBoolean(KEY_120, next > 0)
+            .apply()
     }
 
     fun setHaptics(context: Context, enabled: Boolean) {
@@ -373,11 +395,6 @@ object AppSettings {
             .apply()
     }
 
-    fun setSetupDone(context: Context, done: Boolean) {
-        setupDone = done
-        prefs(context).edit().putBoolean(KEY_SETUP, done).apply()
-    }
-
     fun setAutoProfileDone(context: Context, done: Boolean) {
         autoProfileDone = done
         prefs(context).edit().putBoolean(KEY_AUTO_PROFILE, done).apply()
@@ -388,13 +405,9 @@ object AppSettings {
         prefs(context).edit().putBoolean(KEY_LITE_MODE, enabled).apply()
     }
 
-    /**
-     * True when the app was just updated to a version with notes, or when an
-     * older install never saw the What's new screen.
-     */
+    /** True when this version has notes and the user has not seen them yet. */
     fun shouldShowWhatsNew(): Boolean =
-        setupDone &&
-            lastSeenVersion != BuildConfig.VERSION_NAME &&
+        lastSeenVersion != BuildConfig.VERSION_NAME &&
             Changelog.current() != null
 
     fun markVersionSeen(context: Context) {

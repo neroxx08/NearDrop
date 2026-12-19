@@ -188,11 +188,11 @@ fun AppScreen(
     var shareBurst by remember { mutableStateOf(false) }
     var burstUp by remember { mutableStateOf(false) }
     var burstDestination by remember { mutableStateOf<String?>(null) }
+    var burstFiles by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showLocalDevices by remember { mutableStateOf(false) }
     var flowAndroid by remember { mutableStateOf<DiscoveredPc?>(null) }
     val burstProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var showSetup by remember { mutableStateOf(!AppSettings.setupDone) }
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
@@ -258,7 +258,7 @@ fun AppScreen(
     // Check GitHub at app open and when the beta channel changes: no toast,
     // Settings shows a red dot when a newer release exists.
     LaunchedEffect(AppSettings.updateBeta) {
-        while (showSetup || showWhatsNew) delay(200)
+        while (showWhatsNew) delay(200)
         delay(600)
         val result = AppUpdater.checkForUpdates(
             BuildConfig.VERSION_NAME,
@@ -287,7 +287,7 @@ fun AppScreen(
             return@LaunchedEffect
         }
         if (!AppSettings.updateAuto) return@LaunchedEffect
-        while (showSetup || showWhatsNew) delay(300)
+        while (showWhatsNew) delay(300)
         delay(700)
         if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
             AppSettings.clearPendingUpdate(context)
@@ -344,6 +344,7 @@ fun AppScreen(
         haptics.select()
         burstUp = true
         burstDestination = targetName
+        burstFiles = filesToShare
         shareBurst = true
         scope.launch {
             haptics.sendStart()
@@ -366,7 +367,7 @@ fun AppScreen(
         }
     }
 
-    val overlayOpen = showSetup || showWhatsNew || showDevices || sendFiles != null ||
+    val overlayOpen = showWhatsNew || showDevices || sendFiles != null ||
         showLocalDevices || settingsPanel != null || showPair ||
         renameTarget != null || deleteTarget != null
 
@@ -397,9 +398,21 @@ fun AppScreen(
                         mode = sendMode,
                         onModeChange = { sendMode = it },
                         files = pickedFiles,
+                        destination = destination,
                         haptics = haptics,
                         onPickFiles = { filePicker.launch(arrayOf("*/*")) },
                         onOpenDevices = { showLocalDevices = true },
+                        onSend = {
+                            val dest = destination
+                            if (pickedFiles.isNotEmpty() && !shareBurst) {
+                                if (dest != null) {
+                                    startLocalSend(LocalChoice.Pc(dest))
+                                } else {
+                                    haptics.click()
+                                    showLocalDevices = true
+                                }
+                            }
+                        },
                         onShare = {
                             if (pickedFiles.isNotEmpty() && !shareBurst) {
                                 haptics.select()
@@ -561,10 +574,6 @@ fun AppScreen(
                     SettingsPanel.About -> AboutSettingsSheet(
                         backdrop = backdrop,
                         onDismiss = { settingsPanel = null },
-                        onOpenSetup = {
-                            settingsPanel = null
-                            showSetup = true
-                        },
                         onOpenWhatsNew = {
                             settingsPanel = null
                             showWhatsNew = true
@@ -643,31 +652,6 @@ fun AppScreen(
             }
 
             AnimatedVisibility(
-                visible = showSetup,
-                enter = fadeIn(tween(260)) + slideInVertically(tween(340)) { it / 12 },
-                exit = fadeOut(tween(180)),
-            ) {
-                AuraSurface {
-                    SetupScreen(
-                        backdrop = backdrop,
-                        store = store,
-                        canClose = AppSettings.setupDone,
-                        onClose = { showSetup = false },
-                        onDone = { showSetup = false },
-                        onChangeSettings = {
-                            showSetup = false
-                            tab = TAB_SETTINGS
-                        },
-                        onOpenLiteSwitch = {
-                            AppSettings.setSetupDone(context, true)
-                            AppSettings.markVersionSeen(context)
-                            dev.neroxx08.neardrop.util.LiteMode.apply(context, true)
-                        },
-                    )
-                }
-            }
-
-            AnimatedVisibility(
                 visible = showWhatsNew,
                 enter = fadeIn(tween(260)) + slideInVertically(tween(340)) { it / 12 },
                 exit = fadeOut(tween(180)),
@@ -689,7 +673,8 @@ fun AppScreen(
             if (shareBurst) {
                 ShareBurstOverlay(
                     progress = burstProgress.value,
-                    fileCount = pickedFiles.size,
+                    files = burstFiles,
+                    fileCount = burstFiles.size,
                     destination = burstDestination,
                     up = burstUp,
                 )
@@ -1105,9 +1090,11 @@ private fun SendTab(
     mode: SendMode,
     onModeChange: (SendMode) -> Unit,
     files: List<Uri>,
+    destination: Device?,
     haptics: Haptics,
     onPickFiles: () -> Unit,
     onOpenDevices: () -> Unit,
+    onSend: () -> Unit,
     onShare: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1131,11 +1118,12 @@ private fun SendTab(
         }
     }
     val totalSize = metas.sumOf { it.second.coerceAtLeast(0L) }
+    val localReady = mode == SendMode.Local && files.isNotEmpty()
     Box(modifier = Modifier.fillMaxSize()) {
         // Once files are picked, stars rush up into the top light to show they will leave.
         if (files.isNotEmpty()) {
             TopSuctionLight(
-                intensity = if (mode == SendMode.Local) 0.62f else 0.5f,
+                intensity = if (localReady) 0.85f else if (mode == SendMode.Local) 0.62f else 0.5f,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1150,8 +1138,12 @@ private fun SendTab(
         ) {
             Box(modifier = Modifier.fillMaxWidth().rememberEnter()) {
                 GlassHeader(
-                    title = "Send",
-                    subtitle = "Pick files, then share.",
+                    title = if (localReady) "Ready to send" else "Send",
+                    subtitle = when {
+                        localReady && destination != null -> "Tap Send to send to ${destination.name}."
+                        localReady -> "Pick a PC, then tap Send."
+                        else -> "Pick files, then share."
+                    },
                     center = true,
                 )
             }
@@ -1185,7 +1177,27 @@ private fun SendTab(
             }
 
             if (files.isNotEmpty()) {
-                Spacer(Modifier.height(30.dp))
+                Spacer(Modifier.height(if (localReady) 22.dp else 30.dp))
+                if (localReady) {
+                    Row(
+                        modifier = Modifier.rememberEnter(delayMillis = 30, slide = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(HaloGold),
+                        )
+                        Text(
+                            text = "Ready to send",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = HaloGold,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
                 Box(modifier = Modifier.rememberEnter(delayMillis = 40, slide = 14.dp)) {
                     SelectedFilesPreview(
                         files = files,
@@ -1249,21 +1261,41 @@ private fun SendTab(
                     slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
                 exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)),
             ) {
-                Column {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     LiquidButton(
                         onClick = {
                             haptics.click()
                             onOpenDevices()
                         },
                         backdrop = backdrop,
-                        tint = accentTint,
-                        height = 54.dp,
+                        height = 40.dp,
                         modifier = Modifier
                             .widthIn(max = 320.dp)
                             .fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Choose device",
+                            text = destination?.let { "To ${it.name} · Change" } ?: "Choose a PC",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (destination != null) HaloGold else Starlight.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LiquidButton(
+                        onClick = {
+                            haptics.select()
+                            onSend()
+                        },
+                        backdrop = backdrop,
+                        tint = accentTint,
+                        height = 58.dp,
+                        modifier = Modifier
+                            .widthIn(max = 320.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Send",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             maxLines = 1,
@@ -1662,10 +1694,21 @@ fun WifiGlyph(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun ShareBurstOverlay(
     progress: Float,
+    files: List<Uri>,
     fileCount: Int,
     destination: String?,
     up: Boolean,
 ) {
+    val context = LocalContext.current
+    var burstNames by remember(files) { mutableStateOf<List<String>>(emptyList()) }
+    var burstPreviews by remember(files) { mutableStateOf<List<ImageBitmap?>>(emptyList()) }
+    LaunchedEffect(files) {
+        if (files.isEmpty()) return@LaunchedEffect
+        burstNames = withContext(Dispatchers.IO) { files.take(3).map { displayName(context, it) } }
+        burstPreviews = withContext(Dispatchers.IO) {
+            files.take(3).map { ImageLoader.loadPreview(context, it, 240) }
+        }
+    }
     val p = progress.coerceIn(0f, 1f)
     val enter = (p / 0.16f).coerceIn(0f, 1f)
     val exit = ((p - 0.80f) / 0.20f).coerceIn(0f, 1f)
@@ -1675,13 +1718,9 @@ private fun ShareBurstOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = contentAlpha }
             .background(Color.Black),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = contentAlpha },
-        ) {
         TopSuctionLight(
             intensity = 0.85f + 0.45f * bell,
             extraFlash = { 0.55f * bell },
@@ -1732,7 +1771,31 @@ private fun ShareBurstOverlay(
                         .background(HaloGold),
                 )
             }
-        }
+            if (files.isNotEmpty()) {
+                Spacer(Modifier.height(30.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val count = minOf(files.size, 3)
+                    repeat(count) { index ->
+                        val local = ((p - index * 0.05f) / 0.90f).coerceIn(0f, 1f)
+                        val lift = FastOutSlowInEasing.transform(local)
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                translationY = -lift * 430.dp.toPx()
+                                val s = 1f - 0.82f * lift
+                                scaleX = s
+                                scaleY = s
+                                rotationZ = (if (index % 2 == 0) -12f else 12f) * lift
+                                alpha = 1f - ((local - 0.66f) / 0.34f).coerceIn(0f, 1f)
+                            },
+                        ) {
+                            FileTile(
+                                name = burstNames.getOrNull(index) ?: "file_${index + 1}",
+                                preview = burstPreviews.getOrNull(index),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

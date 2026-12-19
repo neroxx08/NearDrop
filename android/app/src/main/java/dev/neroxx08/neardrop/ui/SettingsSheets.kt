@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,10 +63,9 @@ import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
 import dev.neroxx08.neardrop.util.AppUpdater
 import dev.neroxx08.neardrop.util.Haptics
+import dev.neroxx08.neardrop.util.LiteMode
 import dev.neroxx08.neardrop.util.UpdateInfo
 import dev.neroxx08.neardrop.util.UpdateState
-import dev.neroxx08.neardrop.util.applyHighRefreshRate
-import dev.neroxx08.neardrop.util.findActivity
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -74,18 +75,18 @@ import kotlin.math.roundToInt
 /** Menus opened from the Settings grid tiles. */
 enum class SettingsPanel { Personalization, Performance, Motion, Permissions, About }
 
-/** About sheet: version, updates, credits and the setup shortcut. */
+/** About sheet: version, updates, NearDrop Lite switch and credits. */
 @Composable
 fun AboutSettingsSheet(
     backdrop: Backdrop,
     onDismiss: () -> Unit,
-    onOpenSetup: () -> Unit,
     onOpenWhatsNew: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var confirmLite by remember { mutableStateOf(false) }
 
     // Loaded after composition so toggling a switch never rebuilds the whole sheet.
     var receiveBeta by remember { mutableStateOf(false) }
@@ -364,26 +365,71 @@ fun AboutSettingsSheet(
         Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(10.dp))
-        SheetNote("Share files, photos and text in a tap, on Wi-Fi or with NFC.\nLiquid glass components from AndroidLiquidGlass (Kyant0).")
-        Spacer(Modifier.height(12.dp))
-        LiquidButton(
-            onClick = {
-                haptics.click()
-                onDismiss()
-                onOpenSetup()
-            },
-            backdrop = backdrop,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = "Open setup",
-                style = MaterialTheme.typography.labelLarge,
-                color = Starlight,
-            )
+        SheetCard {
+            SheetCardTitle("NearDrop Lite", "A lighter mode for low-end phones.")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 14.dp),
+            ) {
+                LiquidButton(
+                    onClick = {
+                        haptics.select()
+                        confirmLite = true
+                    },
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Switch to NearDrop Lite",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Starlight,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "NearDrop Lite is a mode of this app: every feature, no liquid glass or animations. You can switch back from its Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Starlight.copy(alpha = 0.55f),
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        SheetNote("Choose your device, accent color and options again.")
+        Spacer(Modifier.height(10.dp))
+        SheetNote("Share files, photos and text in a tap, on Wi-Fi or with NFC.\nLiquid glass components from AndroidLiquidGlass (Kyant0).")
         SheetDoneButton(backdrop = backdrop, haptics = haptics, onDismiss = dismissSheet)
+    }
+
+    if (confirmLite) {
+        AlertDialog(
+            onDismissRequest = { confirmLite = false },
+            containerColor = Color(0xFF111722),
+            title = {
+                Text("Switch to NearDrop Lite?", color = Starlight, fontWeight = FontWeight.SemiBold)
+            },
+            text = {
+                Text(
+                    "The whole app switches to the flat interface with no liquid glass and no animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Lite Settings.",
+                    color = Starlight.copy(alpha = 0.7f),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLite = false
+                        haptics.select()
+                        LiteMode.apply(context, true)
+                    },
+                ) {
+                    Text("Switch", color = TabAccent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLite = false }) {
+                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
+                }
+            },
+        )
     }
 }
 

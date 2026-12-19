@@ -3,40 +3,32 @@
 Share files, photos and clipboard text between your phone and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Latest release](https://img.shields.io/github/v/release/neroxx08/NearDrop?style=flat-square&label=release)](https://github.com/neroxx08/NearDrop/releases/latest)
-[![Android](https://img.shields.io/badge/Android-0.9.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-0.7.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-0.9.2-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-0.9.2-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
 | Platform | Version | Download | Requirements |
 | --- | --- | --- | --- |
-| **Android** | **0.9.0** | [`NearDrop-android-0.9.0.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.9.0.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **0.7.0** | [`NearDrop-pc-0.7.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/0.7.0/NearDrop-pc-0.7.0.tar.gz) | Python 3 and systemd user services |
+| **Android** | **0.9.2** | [`NearDrop-android-0.9.2.apk`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-android-0.9.2.apk) | Android 9 (API 28) or newer |
+| **Linux (PC)** | **0.9.2** | [`NearDrop-pc-0.9.2.tar.gz`](https://github.com/neroxx08/NearDrop/releases/latest/download/NearDrop-pc-0.9.2.tar.gz) | Python 3, systemd user services, GTK3 + PyGObject |
 
-All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page. Release **0.7.0** (PC) is marked pre-release so Android 0.9.0 stays the latest release for the in-app Android updater; the PC download link above points directly to the 0.7.0 archive.
+Both platforms share version **0.9.2** in one latest release. All files and preview images are on the [Releases](https://github.com/neroxx08/NearDrop/releases/latest) page.
 
 ## Overview
 
 - **NearDrop for Android** — a Liquid Glass app with three tabs: **Send**, **Receive** and **Settings**. Pair devices, send over NFC or Wi-Fi, and follow transfers live.
-- **NearDrop Lite mode** — a mode of the same Android app with the same features on a flat, lightweight interface with no liquid glass and no animations, made for low-end phones. Switch the whole app in one tap from **Settings → Performance**; nothing is installed or removed, and your devices and settings stay.
-- **NearDrop for PC** — a small background service, a command line tool, a full dark-glass PC app with transfer animations (Receive, Clipboard, Devices, Settings) and a DMS/Dux bar plugin with a live progress pill and control popout. It receives files over Wi-Fi, pairs phones with a 6-digit code and exposes the PC clipboard.
+- **NearDrop Lite mode** — a mode of the same Android app with the same features on a flat, lightweight interface with no liquid glass and no animations, made for low-end phones. Switch the whole app in one tap from **Settings → About**; nothing is installed or removed, and your devices and settings stay.
+- **NearDrop for PC** — a small background service, a command line tool, a **native GTK3 PC app** (Receive, Clipboard, Devices, Settings) with a **full-screen receive overlay** (dimmed screen, stars across the bottom edge, files arriving one by one) and a DMS/Dux bar plugin with a live progress pill and control popout. It receives files over Wi-Fi, pairs phones with a 6-digit code and exposes the PC clipboard. There is **no web UI, no browser window and no desktop notification** — the overlay animation is the only receive alert.
 
 > NearDrop was called **SimpleDrop** before 0.4.0. Old SimpleDrop releases stay on the [Releases](https://github.com/neroxx08/NearDrop/releases) page with an `Archive` title prefix.
 
 <table>
   <tr>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-share.png" width="180" alt="Send screen"><br><sub><b>Send</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-receive.png" width="180" alt="Receive screen"><br><sub><b>Receive</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-settings.png" width="180" alt="Settings screen"><br><sub><b>Settings</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-animation.png" width="180" alt="NFC send animation"><br><sub><b>NFC tap</b></sub></td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/0.7.0/preview-pc-receive.png" width="300" alt="PC app receive screen"><br><sub><b>PC app · Receive</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/0.7.0/preview-pc-receiving.png" width="300" alt="PC app live transfer"><br><sub><b>PC app · Live transfer</b></sub></td>
-    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/download/0.7.0/preview-pc-devices.png" width="300" alt="PC app devices"><br><sub><b>PC app · Devices</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-android-ready.png" width="180" alt="Android Send tab, Ready to send"><br><sub><b>Android · Ready to send</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-android-sent.png" width="180" alt="Android Sent screen"><br><sub><b>Android · Sent</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-pc-app.png" width="300" alt="PC app main window"><br><sub><b>PC app · Receive</b></sub></td>
+    <td align="center"><img src="https://github.com/neroxx08/NearDrop/releases/latest/download/preview-pc-overlay.png" width="300" alt="PC full-screen receive overlay"><br><sub><b>PC · Receive overlay</b></sub></td>
   </tr>
 </table>
 
@@ -45,21 +37,22 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 | Distro | Service + CLI | Installer | Status |
 | --- | --- | --- | --- |
 | **Fedora Workstation** | Works | Works | Main target |
-| **Ubuntu 24.04** | Tested: discovery, pairing, transfer, receive | Tested: files copied | Service and installer work |
+| **Ubuntu 24.04** | Tested: discovery, pairing, transfer, receive, overlay launch | Tested: files copied, GTK dependencies checked | Service and installer work |
 | **Debian, Arch, openSUSE, others** | Not tested | Not tested | Expected to work; not officially tested |
 
-- **PC app (0.7.0)** — web UI served locally by `neardropd` on `http://127.0.0.1:8787/ui` (loopback only) and opened by `neardrop-ui` in a Chromium app window (or the default browser). Dark glass style, animated transfer ring, recent files, clipboard, pairing and devices, settings. Its glass is CSS blur/translucency, not real liquid-glass refraction. Checked in headless Chromium (desktop and narrow widths, idle/receiving/done states, clipboard, rename) on Ubuntu 24.04.
-- **DMS / Dux plugin (0.7.0)** — rewritten for DMS 2 / Dux Shell (`~/.config/dms/plugins/NearDrop`) and DMS 1 (`~/.config/DankMaterialShell/plugins/NearDrop`): always-visible bar pill with a live progress ring, check on completion, and a 3-tab popout (Receive, Devices, Settings) plus a port setting. The QML passed `qmllint` and follows the DMS plugin API, but it was not loaded in a live DMS/Dux session during this check; report any API mismatch if your DMS build differs.
-- The service and UI use only the Python 3 standard library and plain HTML/CSS/JS. Desktop notifications use DMS or `notify-send`.
-- On Ubuntu 24.04, the installer copies the service, CLI and systemd unit. The firewall step only handles `firewalld`; if `ufw` is active, open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
-- Ubuntu 24.04 was tested with the service, installer and PC app (headless Chromium); it was not tested with the Android app over a real Wi-Fi network.
+- **PC app (0.9.2)** — native GTK3 / Cairo app (`neardrop-app`, Python 3 + PyGObject), started by `neardrop-ui`, `neardropctl ui` or `./install.sh ui`. It has no browser, no Chromium and no web server: the daemon no longer serves `/ui`. The main window has the dark-glass tabs Receive, Clipboard, Devices and Settings, a Cairo-drawn animated hero, live transfer stats and recent files with thumbnails. When files arrive, the daemon launches a separate full-screen overlay (`neardrop-app --overlay`): the screen dims, stars glow across the full bottom edge, and files land one by one with a live progress pill. There are no notifications at all. Checked under Xvfb on Ubuntu 24.04 (window tabs, live daemon data, overlay during a real HTTP upload), not on a physical Wayland desktop with a GPU.
+- **DMS / Dux plugin (0.9.2)** — for DMS 2 / Dux Shell (`~/.config/dms/plugins/NearDrop`) and DMS 1 (`~/.config/DankMaterialShell/plugins/NearDrop`): always-visible bar pill with a live progress ring, check on completion, and a 3-tab popout (Receive, Devices, Settings) plus a port setting. The notifier row and test notification button were removed. The QML passed `qmllint` and follows the DMS plugin API, but it was not loaded in a live DMS/Dux session during this check; report any API mismatch if your DMS build differs.
+- The service and CLI use only the Python 3 standard library; the PC app needs GTK3 and PyGObject (the installer installs them with `apt`, `dnf`, `pacman` or `zypper` when missing). No browser, Chromium or `notify-send` is needed. The optional shared clipboard uses `wl-clipboard` (with `dms cl copy` as write fallback).
+- On Ubuntu 24.04, the installer copies the service, CLI and native app. The firewall step only handles `firewalld`; if `ufw` is active, open ports `8787/tcp` and `8787/udp` yourself (`sudo ufw allow 8787`).
+- Ubuntu 24.04 was tested with the service, installer and native PC app (under Xvfb); it was not tested with the Android app over a real Wi-Fi network.
 
 ## Features
 
 ### Sending
 
 - **Send tab** — pick one or several files; thumbnails stay centred (up to 3, with a `+N` tile beyond that). Liquid tabs switch between **Tap-to-share** (NFC) and **Local** (Wi-Fi or a paired PC).
-- **Choose the destination** — in Local mode, the send flow lists your devices: pick **PC** or **Android**, choose the exact device, and the Send button shows its name. Android phones appear while NearDrop is open on their Receive tab or while Background mode is on.
+- **Ready to send (Send → Local)** — after picking files, the tab shows **Ready to send**, a star-lit top bar, your chosen PC and a liquid **Send** button. Tapping **Send** plays the suction animation: the file tiles are pulled up into the top light with stars, then the transfer starts automatically to the PC.
+- **Choose the destination** — tap **To <PC> · Change** to pick another paired PC, or use the Tap-to-share (NFC) / Local Android picker. Android phones appear while NearDrop is open on their Receive tab or while Background mode is on.
 - **Share menu** — NearDrop accepts every file type, several files at once, shared text and the text selection menu.
 - **Phone to phone over NFC** — open Receive on the receiving phone, share from the sending phone and hold both phones together. A tap burst and top-light flash play, then the photos fly into the light and land on the other phone. NFC only exchanges the address and one-time session key; files travel over Wi-Fi.
 - **Live transfer** — percentage, speed, file counter, success screen and history.
@@ -73,18 +66,19 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 ### Interface
 
 - **Liquid Glass** — blur, vibrancy and lens refraction, a tint menu (Smoke, Accent, Blue, Violet, Rose, Mint, Amber) and a tint strength slider.
-- **Top light and stars** — a soft light glows from the top edge. Stars fall into the light on Receive, stream out of it when you tap Share, and follow your drag on swipe-to-send with soft haptic pulses.
+- **Top light and stars** — a soft light glows from the top edge. Stars fall into the light on Receive, stream out of it when you tap Share or Send, and follow your drag on swipe-to-send with soft haptic pulses.
 - **Photo fan** — up to 6 photos in a tilting fan; a `+X` badge counts the rest, and cards are pulled into the light one by one while sending.
 - **Themes and accents** — dark, light or system; accent colors Ocean, Violet, Emerald and Sunset; a Background slider in dark mode goes from pure AMOLED black to soft dark grey. The launcher icon follows the accent color.
-- **Auto setup** — at first start NearDrop checks RAM, GPU, CPU cores and screen refresh rate (no benchmark), then applies a High, Balanced or Low-end profile on its own. The setup screen shows what it detected and applied, with **Continue** and **Change Settings**. On low-end phones it also suggests **NearDrop Lite**.
-- **Lag warning** — NearDrop asks before you change Liquid glass, the Send animation sliders or 120 Hz, and before opening settings from setup. Screen detection reads display modes and system peak refresh rate settings, so high refresh screens such as 144 Hz on a Xiaomi 13T are reported correctly.
+- **Automatic setup** — no first-start setup screen: NearDrop detects the phone and applies the best profile on its own, keeping any existing refresh rate choice.
+- **Lag warning** — NearDrop asks before you change Liquid glass, the Send animation sliders or high refresh, and before opening settings. Screen detection reads display modes and system peak refresh rate settings, so high refresh screens such as 144 Hz on a Xiaomi 13T are reported correctly.
 - **Settings categories** — **Personalization** (liquid tabs **Animations** and **Appearance**), **Performance**, **Motion**, **Permissions** (with Devices) and **About**.
-- **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Auto-configure again**, **Profiles** (High performance, Balanced, Low-end), the **Liquid glass** slider from Off to Strong, **120 Hz** and **Switch to NearDrop Lite**.
+- **Performance section** — **Settings → Performance** shows the detected hardware, the applied profile, **Profiles** as liquid tabs (High performance, Balanced, Low-end) that apply a preset in one tap, the **Liquid glass** slider from Off to Strong, and a refresh rate picker with every rate the screen reports (for example 60, 90 and 120 Hz).
+- **Preview animation** — in **Settings**, a **Send** button plays the suction animation on the sample photo and shows **Sent**.
 - **Motion section** — **Settings → Motion** has the Haptics switch, a strength slider shown only when the phone's vibrator supports amplitude control, a test vibration and a **Vibrator capabilities** card read from the hardware (motor type, strength, precise haptics, primitives and effects).
-- **Update size** — an available update shows its download size, for example `Update available: V0.9.0 (Download: 2.9 MB)`.
+- **Update size** — an available update shows its download size, for example `Update available: V0.9.2 (Download: 2.9 MB)`.
 - **NearDrop Lite mode** — every feature (send, receive, PC pairing, NFC tap, background mode, share sheet, updates) on a flat Material interface with no glass and no animations. While Lite mode is on, the launcher name becomes NearDrop Lite and the icon shows the same white halo with a lightning badge.
-- **Switching modes** — one tap and confirmation. The whole app switches between the full interface and Lite mode at once; no download, no install and no uninstall, and your phone name, paired PCs and settings stay as they are.
-- **Pairing and settings** — pairing a PC uses a pulsing radar, glass PC cards, a fold-out manual address field and six code boxes. Settings home has five categories: Personalization (Animations, Appearance), Performance, Motion, Permissions and About (version and updates together).
+- **Switching modes** — one tap and confirmation. The whole app switches between the full interface and Lite mode at once; no download, no install and no uninstall, and your phone name, paired PCs and settings stay as they are. The switch lives in **Settings → About**.
+- **Pairing and settings** — pairing a PC uses a pulsing radar, glass PC cards, a fold-out manual address field and six code boxes.
 
 ### Updates and permissions
 
@@ -95,8 +89,9 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 
 ### PC side
 
-- **Service and CLI** — UDP discovery, 6-digit pairing, HTTP uploads on port 8787, one desktop notification per batch, and `neardropctl` for status, pair code, rename, unpair and opening the PC app.
-- **PC app** — dark-glass interface with a star field, a hero ring with live percentage/speed/file counter, particles and flying file cards, a green burst when a batch finishes, recent files with image thumbnails, a preview animation button, clipboard editor and history, six-box pairing code, PC rename, paired phones, notifier test and folder shortcuts. Opened with `neardrop-ui` (Chromium `--app` window) or in the browser; respects reduced motion.
+- **Service and CLI** — UDP discovery, 6-digit pairing, HTTP uploads on port 8787, overlay launch at the start of each batch, and `neardropctl` for status, pair code, rename, unpair and opening the PC app. No notifications.
+- **PC app** — native GTK3/Cairo app with dark-glass styling, a star field, an animated hero with live percentage/speed/file counter, recent files with image thumbnails, a preview animation button, clipboard editor and history, six-box pairing code, PC rename, paired phones with Unpair and folder shortcuts. Opened with `neardrop-ui`, `neardropctl ui`, `./install.sh ui` or the application menu; no browser.
+- **Full-screen receive overlay** — launched automatically when files start arriving: dimmed screen, stars glowing across the full bottom edge, each file landing one by one as a card with a live pill. Closes by itself after the batch or with Escape / a click.
 - **DMS / Dux plugin** — bar pill with live ring and `Received` check, plus a popout with Receive / Devices / Settings tabs, polling the local service with `XMLHttpRequest` (320 ms while receiving, 1500 ms idle). Port configurable in the plugin settings.
 - **Shared clipboard** — PC app and plugin show the shared clipboard (`wl-clipboard`, with a fallback to `dms cl copy`; the last 20 clips stay in memory). The Android Clipboard tab is hidden for now.
 
@@ -106,10 +101,10 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest): `NearDrop-android-0.9.0.apk`. One app includes both the full interface and **NearDrop Lite mode**.
+1. Download the latest APK from [Releases](https://github.com/neroxx08/NearDrop/releases/latest): `NearDrop-android-0.9.2.apk`. One app includes both the full interface and **NearDrop Lite mode**.
 2. Open it and allow installs from this source when Android asks.
-3. To update later, use **Settings → Updates → Check for updates**, or install the new APK over the old one. Your data is kept.
-4. To switch to Lite mode, use **Settings → Performance → Switch to NearDrop Lite** (or **Settings → About → Switch to NearDrop** in Lite). The app switches at once; your data stays. If you installed the separate NearDrop Lite 0.8.6 app, uninstall it: 0.8.7 has Lite mode built in.
+3. To update later, use **Settings → About → Check for updates**, or install the new APK over the old one. Your data is kept.
+4. To switch to Lite mode, use **Settings → About → Switch to NearDrop Lite** (or **Settings → About → Switch to NearDrop** in Lite). The app switches at once; your data stays. If you installed the separate NearDrop Lite 0.8.6 app, uninstall it: Lite mode is built in since 0.8.7.
 
 - SimpleDrop 0.3.3-rev5 and older are a separate app: uninstall SimpleDrop after the move, then pair your PC again in NearDrop.
 - Optional: enable **NearDrop clipboard sync** in Android's accessibility settings to sync the clipboard in the background while the screen is on.
@@ -117,11 +112,11 @@ All files and preview images are on the [Releases](https://github.com/neroxx08/N
 
 ### Linux (PC)
 
-**Requirements:** Linux with Python 3 and systemd user services, and `curl` (installer checks). Optional: Chromium/Brave/Chrome/Edge for the dedicated PC app window (else the default browser opens), `wl-clipboard` for the shared clipboard (`sudo dnf install wl-clipboard` on Fedora, `sudo apt install wl-clipboard` on Ubuntu), `notify-send` when DMS is not available. `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active; on other firewalls (for example `ufw`), open those ports yourself.
+**Requirements:** Linux with Python 3 and systemd user services, `curl` (installer checks), and GTK3 + PyGObject (`python3-gobject`) for the native PC app; the installer installs the GTK packages with `apt`, `dnf`, `pacman` or `zypper` if they are missing. Optional: `wl-clipboard` for the shared clipboard (`sudo dnf install wl-clipboard` on Fedora, `sudo apt install wl-clipboard` on Ubuntu). No browser or Chromium is needed. `firewalld` is optional: the installer opens ports `8787/tcp` and `8787/udp` when it is active; on other firewalls (for example `ufw`), open those ports yourself.
 
 ```bash
-tar -xzf NearDrop-pc-0.7.0.tar.gz
-cd NearDrop-pc-0.7.0
+tar -xzf NearDrop-pc-0.9.2.tar.gz
+cd NearDrop-pc-0.9.2
 ./install.sh
 ```
 
@@ -137,9 +132,9 @@ With no argument, `./install.sh` opens a menu: install or update, status, full c
 ./install.sh uninstall    # remove NearDrop (keeps settings and files)
 ```
 
-Open the PC app with `neardrop-ui`, `neardropctl ui`, `./install.sh ui`, the **NearDrop** entry in your application menu, or `http://127.0.0.1:8787/ui` in a browser. After installing the plugin, open DMS Settings → Plugins → Scan for Plugins and enable **NearDrop**.
+Open the PC app with `neardrop-ui`, `neardropctl ui`, `./install.sh ui` or the **NearDrop** entry in your application menu (native GTK3 window, no browser). After installing the plugin, open DMS Settings → Plugins → Scan for Plugins and enable **NearDrop**.
 
-Upgrading from SimpleDrop: `./install.sh install` removes the old SimpleDrop service and binaries. Old config and received files are kept.
+Upgrading from SimpleDrop: `./install.sh install` removes the old SimpleDrop service and binaries. Old config and received files are kept. Upgrading from NearDrop PC 0.7.0 or older removes the old web UI folder (`~/.local/share/neardrop/ui/`) and installs `neardrop-app` instead.
 
 - **Received files** — in your Pictures folder under `NearDrop` (`neardropctl status` shows the exact path).
 - **Config and paired phones** — `~/.config/neardrop/config.json` (mode 600).
@@ -153,10 +148,10 @@ More PC details are in `pc/README.md`, inside the release archive.
 1. Put both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
 2. On the PC, get the 6-digit code from the PC app (**Devices**), the DMS pill popout (**Devices**), or `neardropctl code` / `neardropctl status`.
 3. On the phone: **Settings → Devices → Pair a PC**, pick your PC in the list (or open **Enter the PC address manually** and type its IP address), and enter the code.
-4. Share files from any app to NearDrop and swipe up, or open **Send**, tap **Pick one or multiple files**, keep **Local** selected and tap **Share**. In the send flow, choose PC or Android, pick the exact device and tap **Send to <device>**.
-5. Files arrive on the PC: the PC app and DMS pill animate the transfer live, `neardropctl status` shows the recent files, and one notification appears for the whole batch.
+4. On the phone: open **Send**, tap **Pick Files**, choose one or several files. With **Local** selected, the tab shows **Ready to send**; tap the liquid **Send** button. The files are sucked up into the top light with stars, then sent to your PC. You can change the PC with **To <PC> · Change**.
+5. Files arrive on the PC: the full-screen overlay shows stars across the bottom and the files landing one by one, the main app and DMS pill animate the transfer live, and `neardropctl status` shows the recent files. No desktop notification is sent.
 
-**Phone to phone over Wi-Fi (no NFC):** open **Receive** on the receiving phone. On the sending phone, open **Send**, pick the files, keep **Local**, tap **Share**, choose **Android** and pick the phone. The receiver shows up while its Receive tab is open, or all the time while **Background mode** is on.
+**Phone to phone over Wi-Fi (no NFC):** open **Receive** on the receiving phone. On the sending phone, open **Send**, pick the files and use **To <PC> · Change** to choose an Android phone (or use Tap-to-share/Local). The receiver shows up while its Receive tab is open, or all the time while **Background mode** is on.
 
 If the PC does not show up on the phone, check that both devices are on the same Wi-Fi, then type the PC's IP address (shown by `neardropctl status`).
 
@@ -164,10 +159,10 @@ If the PC does not show up on the phone, check that both devices are on the same
 
 - **Discovery** — UDP broadcast on port 8787. The phone sends `NEARDROP_DISCOVER_V1`; the PC answers with its name, id and port. An Android phone on the Receive tab (or in Background mode) answers with `kind: "android"` and a one-time session token. You can also type the PC's IP address.
 - **Pairing** — `POST /v1/pair` with the 6-digit code. The PC returns a secret token for that phone and picks a new code.
-- **Transfers** — HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder and sends one notification for the batch.
+- **Transfers** — HTTP uploads to port 8787, one file at a time (`POST /v1/transfer`), with optional batch headers. The PC saves each file in its receive folder, launches the receive overlay at the start of the batch and sends no notification.
 - **Phone to phone** — while NearDrop is running, the phone serves a small HTTP server on a random port and answers NFC readers through host card emulation (custom AID `NEARDROP-ANDROID`). The sender reads the receiver's name, Wi-Fi address, port and one-time session token from the NFC payload, then uploads each file with that token.
 - **Clipboard** — `GET /v1/clip` and `POST /v1/clip`, authenticated with the phone token. The PC uses `wl-clipboard`, with a fallback to `dms cl copy` to write. The last 20 clips stay in memory.
-- **PC app and admin API** — the daemon serves the local PC app on `/ui` and a loopback-only admin API (`/v1/admin/status`, `/file`, `/clipboard`, `/open`, `/code`, `/unpair`, `/name`, `/test-notify`) used by the PC app, the DMS plugin and `neardropctl`.
+- **PC app and admin API** — the daemon no longer serves `/ui`; the PC app is the native GTK3 process `neardrop-app`, which talks over loopback to the admin API (`/v1/admin/status`, `/file`, `/clipboard`, `/open`, `/code`, `/unpair`, `/name`). The DMS plugin and `neardropctl` use the same API. The PC overlay is a separate `neardrop-app --overlay` process launched by the daemon for each new batch.
 
 ## Privacy
 
@@ -185,6 +180,7 @@ Versions use the form `0.X.Y-revZ`. Small updates bump the revision (`rev1`, `re
 
 - [x] Android app and Linux companion (Fedora)
 - [x] DMS / Dux bar plugin and full PC app (0.7.0)
+- [x] Native GTK3 PC app and full-screen receive overlay, shared 0.9.2 release
 - [x] Rename to NearDrop (0.4.0)
 - [x] Linux service checked on Ubuntu 24.04
 - [ ] Linux for all distros: portable PC side and official packages

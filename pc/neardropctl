@@ -6,11 +6,10 @@ import os
 import shutil
 import subprocess
 import sys
-import webbrowser
 import urllib.error
 import urllib.request
 
-VERSION = "0.7.0"
+VERSION = "0.9.2"
 
 
 def config_port():
@@ -54,8 +53,7 @@ def main():
         print(f"  address   : {addresses} (port {status.get('port')})")
         print(f"  pair code : {status.get('code')}")
         print(f"  folder    : {status.get('receive_dir')}")
-        print(f"  PC app    : http://127.0.0.1:{status.get('port', config_port())}/ui")
-        print(f"  notifier  : {status.get('notifier')}")
+        print("  PC app    : native GTK3 app (neardrop-ui)")
         devices = status.get("devices") or []
         if not devices:
             print("  paired    : none")
@@ -87,72 +85,45 @@ def main():
                 file=sys.stderr,
             )
     elif cmd == "ui":
-        port = config_port()
+        app_cmd = os.environ.get("NEARDROP_APP")
+        if app_cmd and os.access(app_cmd, os.X_OK):
+            app_exe = app_cmd
+        else:
+            here = os.path.dirname(os.path.realpath(__file__))
+            local_app = os.path.join(here, "neardrop-app")
+            if os.access(local_app, os.X_OK):
+                app_exe = local_app
+            else:
+                app_exe = shutil.which("neardrop-app") or os.path.join(
+                    os.path.expanduser("~/.local/bin"), "neardrop-app"
+                )
+        if not os.access(app_exe, os.X_OK):
+            print(
+                "neardrop-app not found. Run ./install.sh install first "
+                "(GTK3 and PyGObject are required).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        port = str(config_port())
+        env = dict(os.environ)
+        env["NEARDROP_PORT"] = port
+        env.setdefault(
+            "NEARDROP_CONFIG_DIR",
+            os.path.join(
+                os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                "neardrop",
+            ),
+        )
         try:
-            status = request("/status")
-            port = int(status.get("port") or port)
-            url = f"http://127.0.0.1:{port}/ui"
-        except SystemExit:
-            raise
-        print(f"Opening NearDrop PC app: {url}")
-        opener = None
-        for name in (
-            "chromium",
-            "chromium-browser",
-            "google-chrome",
-            "google-chrome-stable",
-            "brave-browser",
-            "microsoft-edge",
-        ):
-            exe = shutil.which(name)
-            if exe:
-                opener = exe
-                break
-        launched = False
-        if opener and not os.environ.get("NEARDROP_UI_BROWSER"):
-            try:
-                subprocess.Popen(
-                    [opener, f"--app={url}", "--class=NearDrop", "--name=NearDrop"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                launched = True
-            except Exception:
-                launched = False
-        if not launched and os.environ.get("NEARDROP_UI_BROWSER"):
-            browser = os.environ["NEARDROP_UI_BROWSER"]
-            exe = shutil.which(browser) or browser
-            try:
-                subprocess.Popen(
-                    [exe, f"--app={url}", "--class=NearDrop"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                launched = True
-            except Exception:
-                launched = False
-        if not launched:
-            xdg = shutil.which("xdg-open")
-            if xdg:
-                try:
-                    subprocess.Popen(
-                        [xdg, url],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
-                    launched = True
-                except Exception:
-                    launched = False
-        if not launched:
-            try:
-                launched = webbrowser.open(url)
-            except Exception:
-                launched = False
-        if not launched:
-            print(f"Open this address in your browser: {url}", file=sys.stderr)
+            subprocess.Popen(
+                [app_exe, "--port", port],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except Exception as exc:
+            print(f"Could not open the NearDrop PC app: {exc}", file=sys.stderr)
             sys.exit(1)
     elif cmd == "code":
         result = request("/code", {})

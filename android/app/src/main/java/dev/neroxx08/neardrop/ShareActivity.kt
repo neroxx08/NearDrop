@@ -21,7 +21,7 @@ import dev.neroxx08.neardrop.ui.SendMode
 import dev.neroxx08.neardrop.ui.ShareScreen
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.ImageLoader
-import dev.neroxx08.neardrop.util.applyHighRefreshRate
+import dev.neroxx08.neardrop.util.applyConfiguredRefreshRate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,7 +52,7 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        applyHighRefreshRate(this, AppSettings.highRefreshRate)
+        applyConfiguredRefreshRate(this)
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(transparent, transparent),
@@ -131,7 +131,7 @@ class ShareActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyHighRefreshRate(this, AppSettings.highRefreshRate)
+        applyConfiguredRefreshRate(this)
     }
 
     companion object {

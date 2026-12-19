@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "0.9.2",
+            summary = "Local send is one tap: pick files and the Send tab shows Ready to send with stars on top and a liquid Send button. Performance is simpler, with profiles in liquid tabs and a refresh rate picker for every rate the screen reports. No setup on first start, and Preview sends with a Send button.",
+            changes = listOf(
+                "Send → Local: after picking files, the tab shows Ready to send, stars rush into the top light, and a liquid Send button plays the file suction animation before sending to your PC.",
+                "Performance: Profiles are now liquid tabs (High, Balanced, Low-end) that apply a preset in one tap.",
+                "Performance: the 120 Hz switch is replaced by a picker with every refresh rate the screen reports (for example 60, 90 and 120 Hz).",
+                "Removed Auto-configure again; profiles and manual changes are enough.",
+                "Moved Switch to NearDrop Lite from Performance to Settings → About.",
+                "Removed the first-start setup screen and Open setup: NearDrop detects the phone and applies the best profile by itself. Existing refresh rate choices are kept.",
+                "Preview in Settings: no more swipe up to send. A Send button plays the suction animation on the sample photo and shows Sent.",
+            ),
+        ),
+        ReleaseNote(
             version = "0.9.0",
             summary = "Settings is rebuilt around five clean categories, with a new Motion panel that reads the phone's vibrator capabilities.",
             changes = listOf(

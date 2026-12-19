@@ -9,7 +9,7 @@
 #   ./install.sh doctor          full check (versions, service, plugin, firewall...)
 #   ./install.sh restart         restart neardropd
 #   ./install.sh logs            show the last service logs
-#   ./install.sh ui              open the NearDrop PC app (window or browser)
+#   ./install.sh ui              open the NearDrop PC app (native window)
 #   ./install.sh plugin          reinstall the DMS plugin only
 #   ./install.sh firewall        open ports 8787/tcp and 8787/udp in firewalld
 #   ./install.sh uninstall       remove NearDrop (keeps config and received files)
@@ -31,7 +31,7 @@ DMS2_PLUGIN_DIR="$CONFIG_HOME/dms/plugins/NearDrop"
 DMS1_PLUGIN_DIR="$CONFIG_HOME/DankMaterialShell/plugins/NearDrop"
 NEARDROP_CONFIG_DIR="${NEARDROP_CONFIG_DIR:-$CONFIG_HOME/neardrop}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-UI_DIR="$DATA_HOME/neardrop/ui"
+LEGACY_UI_DIR="$DATA_HOME/neardrop/ui"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 APPS_DIR="$DATA_HOME/applications"
 
@@ -152,11 +152,8 @@ require_sources() {
         "$SCRIPT_DIR/neardropd" \
         "$SCRIPT_DIR/neardropctl" \
         "$SCRIPT_DIR/neardrop-ui" \
+        "$SCRIPT_DIR/neardrop-app" \
         "$SCRIPT_DIR/systemd/neardropd.service" \
-        "$SCRIPT_DIR/ui/index.html" \
-        "$SCRIPT_DIR/ui/style.css" \
-        "$SCRIPT_DIR/ui/app.js" \
-        "$SCRIPT_DIR/ui/icon.svg" \
         "$SCRIPT_DIR/assets/neardrop.svg" \
         "$SCRIPT_DIR/assets/neardrop.desktop" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
@@ -201,24 +198,86 @@ remove_legacy_install() {
     ok "Old SimpleDrop service, binaries and DMS plugin removed (old config and received files are kept)."
 }
 
+gtk_available() {
+    python3 -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk; import cairo' >/dev/null 2>&1
+}
+
+run_pkg_install() {
+    if [ "$(id -u)" = "0" ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        return 1
+    fi
+}
+
+ensure_gtk_deps() {
+    if gtk_available; then
+        ok "GTK3 + PyGObject ready for the PC app"
+        return 0
+    fi
+    if [ "${NEARDROP_GTK_AUTO_INSTALL:-1}" = "0" ]; then
+        warn "GTK3 / PyGObject missing; the PC app window will not start."
+        warn "Install python3-gi, python3-gi-cairo and gir1.2-gtk-3.0 (Debian/Ubuntu) or python3-gobject, gtk3 and python3-cairo (Fedora)."
+        return 1
+    fi
+    local hint=""
+    if command -v apt-get >/dev/null 2>&1; then
+        step "Installing the PC app dependencies: python3-gi python3-gi-cairo gir1.2-gtk-3.0"
+        hint="sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0"
+        if run_pkg_install apt-get update -qq >/dev/null 2>&1 \
+            && run_pkg_install apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 >/dev/null 2>&1 \
+            && gtk_available; then
+            ok "GTK3 + PyGObject installed"
+            return 0
+        fi
+    elif command -v dnf >/dev/null 2>&1; then
+        step "Installing the PC app dependencies: python3-gobject gtk3 python3-cairo"
+        hint="sudo dnf install -y python3-gobject gtk3 python3-cairo"
+        if run_pkg_install dnf install -y python3-gobject gtk3 python3-cairo >/dev/null 2>&1 && gtk_available; then
+            ok "GTK3 + PyGObject installed"
+            return 0
+        fi
+    elif command -v pacman >/dev/null 2>&1; then
+        step "Installing the PC app dependencies: python-gobject gtk3 python-cairo"
+        hint="sudo pacman -S --noconfirm python-gobject gtk3 python-cairo"
+        if run_pkg_install pacman -S --noconfirm python-gobject gtk3 python-cairo >/dev/null 2>&1 && gtk_available; then
+            ok "GTK3 + PyGObject installed"
+            return 0
+        fi
+    elif command -v zypper >/dev/null 2>&1; then
+        step "Installing the PC app dependencies: python3-gobject gtk3 python3-cairo"
+        hint="sudo zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0"
+        if run_pkg_install zypper install -y python3-gobject python3-gobject-Gdk python3-cairo typelib-1_0-Gtk-3_0 >/dev/null 2>&1 && gtk_available; then
+            ok "GTK3 + PyGObject installed"
+            return 0
+        fi
+    else
+        hint="install GTK3 and PyGObject (python3-gi, gir1.2-gtk-3.0) with your package manager"
+    fi
+    warn "GTK3 / PyGObject could not be installed automatically; the PC app window will not start."
+    warn "Install them with: $hint"
+    warn "Then run: ./install.sh update"
+    return 1
+}
+
 install_binaries() {
     install -d -m 0755 "$BIN_DIR"
     install -m 0755 "$SCRIPT_DIR/neardropd" "$BIN_DIR/neardropd"
     install -m 0755 "$SCRIPT_DIR/neardropctl" "$BIN_DIR/neardropctl"
     install -m 0755 "$SCRIPT_DIR/neardrop-ui" "$BIN_DIR/neardrop-ui"
+    install -m 0755 "$SCRIPT_DIR/neardrop-app" "$BIN_DIR/neardrop-app"
     install -d -m 0755 "$UNIT_DIR"
     install -m 0644 "$SCRIPT_DIR/systemd/neardropd.service" "$UNIT_DIR/$SERVICE_NAME.service"
-    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-ui)"
+    ok "Programs installed in $BIN_DIR (neardropd, neardropctl, neardrop-ui, neardrop-app)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
 }
 
 install_ui() {
-    install -d -m 0755 "$UI_DIR"
-    install -m 0644 "$SCRIPT_DIR/ui/index.html" "$UI_DIR/index.html"
-    install -m 0644 "$SCRIPT_DIR/ui/style.css" "$UI_DIR/style.css"
-    install -m 0644 "$SCRIPT_DIR/ui/app.js" "$UI_DIR/app.js"
-    install -m 0644 "$SCRIPT_DIR/ui/icon.svg" "$UI_DIR/icon.svg"
-    ok "PC app installed in $UI_DIR"
+    # Remove the old browser web UI files installed by 0.7.0 and older.
+    rm -rf "$LEGACY_UI_DIR"
+    ok "Native PC app installed: $BIN_DIR/neardrop-app (GTK3, no browser)"
     install -d -m 0755 "$ICON_DIR" "$APPS_DIR"
     install -m 0644 "$SCRIPT_DIR/assets/neardrop.svg" "$ICON_DIR/neardrop.svg"
     sed "s|^Exec=.*|Exec=$BIN_DIR/neardrop-ui|" "$SCRIPT_DIR/assets/neardrop.desktop" > "$APPS_DIR/neardrop.desktop"
@@ -319,7 +378,7 @@ print_after_install() {
     echo "  Check versions : neardropctl status   (or: ./install.sh status)"
     echo "  Pair code      : neardropctl code"
     echo "  Service logs   : journalctl --user -u $SERVICE_NAME -f"
-    echo "  Open PC app    : neardrop-ui   (or: ./install.sh ui)"
+    echo "  Open PC app    : neardrop-ui   (native window; or: ./install.sh ui)"
     echo "  DMS plugin     : DMS Settings -> Plugins -> Scan for Plugins, enable NearDrop"
     code="$(service_json | python3 -c '
 import json, sys
@@ -333,13 +392,14 @@ except Exception:
         echo "  Current code   : $code"
     fi
     echo
-    echo "On the phone, the NearDrop app must also be 0.4.0 or newer (both sides use the same protocol)."
+    echo "NearDrop 0.9.2 is a shared release: use the same version on Android and PC (protocol 0.4.0+ is kept)."
 }
 
 action_install() {
     require_sources || return 1
     remove_legacy_install
     step "Installing NearDrop $(source_version) from $SCRIPT_DIR"
+    ensure_gtk_deps || true
     install_binaries || return 1
     install_ui
     install_plugin
@@ -355,6 +415,7 @@ action_update() {
     old="$(installed_version)"
     remove_legacy_install
     step "Updating NearDrop: ${old:-not installed} -> $(source_version)"
+    ensure_gtk_deps || true
     install_binaries || return 1
     install_ui
     install_plugin
@@ -387,9 +448,13 @@ action_ui() {
         warn "neardrop-ui not found: run ./install.sh install first."
         return 1
     fi
+    if ! gtk_available; then
+        warn "GTK3 / PyGObject are missing: run ./install.sh update to install them."
+        return 1
+    fi
     step "Opening the NearDrop PC app"
     NEARDROP_PORT="$(config_port)" NEARDROP_CONFIG_DIR="$NEARDROP_CONFIG_DIR" "$launcher" || \
-        warn "Could not open the PC app. Run the service, then open http://127.0.0.1:$(config_port)/ui"
+        warn "Could not open the PC app. Check that GTK3 and PyGObject are installed (python3-gi, gir1.2-gtk-3.0)."
 }
 
 action_firewall() {
@@ -429,10 +494,15 @@ action_status() {
         echo "  DMS plugin       : $(plugin_version "$dir" || echo missing)  ($dir)"
     done < <(plugin_targets)
     [ "$plugin_ok" -eq 1 ] || echo "  DMS plugin       : not found"
-    if [ -f "$UI_DIR/index.html" ]; then
-        echo "  PC app           : installed  ($UI_DIR)"
+    if [ -x "$BIN_DIR/neardrop-app" ]; then
+        echo "  PC app           : installed  ($BIN_DIR/neardrop-app, native GTK3)"
     else
         echo "  PC app           : not installed"
+    fi
+    if gtk_available; then
+        echo "  GTK3 / PyGObject : ready"
+    else
+        echo "  GTK3 / PyGObject : missing (PC app window cannot start)"
     fi
     if [ -x "$BIN_DIR/neardrop-ui" ]; then
         echo "  Launcher         : $BIN_DIR/neardrop-ui"
@@ -485,10 +555,16 @@ action_doctor() {
         problems=$((problems + 1))
     fi
 
-    if [ -f "$UI_DIR/index.html" ] && [ -f "$UI_DIR/app.js" ] && [ -f "$UI_DIR/style.css" ]; then
-        ok "PC app found: $UI_DIR"
+    if [ -x "$BIN_DIR/neardrop-app" ]; then
+        ok "Native PC app found: $BIN_DIR/neardrop-app"
     else
-        fail "PC app missing in $UI_DIR -> ./install.sh update"
+        fail "Native PC app missing: $BIN_DIR/neardrop-app -> ./install.sh update"
+        problems=$((problems + 1))
+    fi
+    if gtk_available; then
+        ok "GTK3 + PyGObject ready"
+    else
+        fail "GTK3 / PyGObject missing -> ./install.sh update (installs python3-gi, python3-gi-cairo, gir1.2-gtk-3.0 or Fedora equivalents)"
         problems=$((problems + 1))
     fi
     if [ -x "$BIN_DIR/neardrop-ui" ]; then
@@ -526,14 +602,9 @@ action_doctor() {
     fi
 
     if [ -n "$svc" ]; then
-        local notifier
-        notifier="$(service_json | python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("notifier",""))
-except Exception: pass' 2>/dev/null)"
-        if [ "$notifier" = "none" ]; then
-            warn "No notification tool found (dms or notify-send)."
-        else
-            ok "Notifier: $notifier"
+        if [ -n "$LEGACY_UI_DIR" ] && [ -d "$LEGACY_UI_DIR" ]; then
+            warn "Old browser web UI still present in $LEGACY_UI_DIR -> ./install.sh update removes it"
+            problems=$((problems + 1))
         fi
     fi
 
@@ -582,8 +653,8 @@ action_uninstall() {
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --user disable --now "$SERVICE_NAME.service" >/dev/null 2>&1 || true
     fi
-    rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl" "$BIN_DIR/neardrop-ui"
-    rm -rf "$UI_DIR"
+    rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-app"
+    rm -rf "$LEGACY_UI_DIR"
     rm -f "$ICON_DIR/neardrop.svg" "$APPS_DIR/neardrop.desktop"
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
@@ -610,12 +681,11 @@ Usage: ./install.sh [action]
 
   install     install or update everything (programs, PC app, service, DMS plugin)
   update      update to the version in this folder and restart the service
-  ui          open the NearDrop PC app (window or default browser)
+  ui          open the NearDrop PC app (native GTK3 window)
   status      show the version of this folder, the installed files and the running service
-  doctor      full check: versions, service, plugin, firewall
+  doctor      full check: versions, service, PC app, GTK3, plugin, firewall
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
-  ui          open the NearDrop PC app (chromium window or browser)
   plugin      reinstall the DMS plugin only
   firewall    open ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld
   uninstall   remove NearDrop (keeps config and received files)

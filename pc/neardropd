@@ -5,7 +5,8 @@ Runs on the PC, on the local Wi-Fi network:
   * answers discovery requests from the Android app (UDP 8787)
   * pairs phones with a 6-digit code (HTTP 8787)
   * receives photos and files into ~/Pictures/NearDrop
-  * sends a desktop notification through DMS (or notify-send)
+  * launches the native NearDrop PC app in full-screen overlay mode when a
+    transfer starts (no desktop notifications are sent)
 
 Only the Python standard library is used. No root needed.
 """
@@ -27,7 +28,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "0.7.0"
+VERSION = "0.9.2"
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
@@ -43,8 +44,8 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 
 LOCK = threading.Lock()
 STATE = {}
-NOTIFIER = ("none", [])
 FAILED_PAIR_ATTEMPTS = []
+OVERLAY_LAUNCHED = {}   # batch id -> launch time
 
 # Live transfer progress and batches.
 TRANSFERS = {}          # active uploads keyed by a per-request id
@@ -142,19 +143,22 @@ def receive_dir():
         return expand_path(STATE.get("receive_dir") or default_receive_dir())
 
 
-def ui_dir():
-    """Folder with the PC app web interface (index.html, style.css, app.js)."""
-    override = os.environ.get("NEARDROP_UI_DIR")
-    if override:
+def app_binary():
+    """Path of the native NearDrop PC app (neardrop-app)."""
+    override = os.environ.get("NEARDROP_APP")
+    if override and os.access(expand_path(override), os.X_OK):
         return expand_path(override)
-    installed = os.path.join(
-        os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-        "neardrop",
-        "ui",
-    )
-    if os.path.isfile(os.path.join(installed, "index.html")):
+    here = os.path.dirname(os.path.realpath(__file__))
+    local = os.path.join(here, "neardrop-app")
+    if os.access(local, os.X_OK):
+        return local
+    found = shutil.which("neardrop-app")
+    if found:
+        return found
+    installed = os.path.join(os.path.expanduser("~/.local/bin"), "neardrop-app")
+    if os.access(installed, os.X_OK):
         return installed
-    return os.path.join(os.path.dirname(os.path.realpath(__file__)), "ui")
+    return None
 
 
 def path_in_receive_dir(raw_path):
@@ -209,58 +213,6 @@ def local_ipv4_addresses():
         if address and not address.startswith("127.") and address not in result:
             result.append(address)
     return result
-
-
-# --------------------------------------------------------------------------
-# Notifications
-# --------------------------------------------------------------------------
-
-def detect_notifier():
-    dms = shutil.which("dms")
-    if not dms:
-        local_dms = os.path.expanduser("~/.local/bin/dms")
-        if os.path.exists(local_dms):
-            dms = local_dms
-    if dms:
-        supports_file = False
-        try:
-            out = subprocess.run(
-                [dms, "notify", "--help"], capture_output=True, text=True, timeout=3
-            ).stdout
-            supports_file = "--file" in out
-        except Exception:
-            pass
-        return ("dms-file" if supports_file else "dms", [dms])
-    notify_send = shutil.which("notify-send") or (
-        "/usr/bin/notify-send" if os.path.exists("/usr/bin/notify-send") else None
-    )
-    if notify_send:
-        return ("notify-send", [notify_send])
-    return ("none", [])
-
-
-def notify(summary, body=None, file_path=None, icon=None):
-    kind, base = NOTIFIER
-    if kind == "none":
-        return
-    try:
-        if kind == "dms-file" and file_path:
-            cmd = base + ["notify", "-a", "NearDrop", "--file", file_path, summary]
-            if body:
-                cmd.append(body)
-        else:
-            cmd = base + ["notify" if kind.startswith("dms") else "", "-a", "NearDrop"]
-            cmd = [part for part in cmd if part]
-            if icon:
-                cmd += ["-i", icon]
-            cmd.append(summary)
-            if body:
-                cmd.append(body)
-        subprocess.run(
-            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False
-        )
-    except Exception as exc:
-        log(f"notification failed: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -339,28 +291,8 @@ def _new_batch(batch_id, total, from_name, now):
     return batch
 
 
-def _notify_batch(done):
-    """Send one single notification for a whole batch of received files."""
-    count = done["count"]
-    sender = done["from"]
-    names = done["files"]
-    if count == 1:
-        summary = f"File received from {sender}"
-        body = names[0]
-    else:
-        summary = f"{count} files received from {sender}"
-        body = f"{names[0]} and {count - 1} more"
-    file_path = done.get("first_image")
-    notify(
-        summary,
-        body,
-        file_path=file_path,
-        icon="image-x-generic" if file_path else "folder",
-    )
-
-
 def _finish_batch(batch_id, partial=False):
-    """Close a batch: keep a summary for the widget and notify once."""
+    """Close a batch: keep a summary for the widget and the overlay."""
     now = time.time()
     with LOCK:
         batch = BATCHES.pop(batch_id, None)
@@ -387,7 +319,6 @@ def _finish_batch(batch_id, partial=False):
         f"({done['bytes']} bytes in {done['duration']}s)"
         + (" [partial]" if partial else "")
     )
-    threading.Thread(target=_notify_batch, args=(done,), daemon=True).start()
     return done
 
 
@@ -529,6 +460,62 @@ def _wayland_env():
         except OSError:
             pass
     return env
+
+
+def _desktop_env():
+    """Environment for the desktop overlay window (Wayland or X11)."""
+    env = _wayland_env()
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if not env.get("DBUS_SESSION_BUS_ADDRESS"):
+        bus = os.path.join(runtime, "bus")
+        if os.path.exists(bus):
+            env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
+    if not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):
+        env["DISPLAY"] = ":0"
+    if not env.get("XAUTHORITY"):
+        xauth = os.path.expanduser("~/.Xauthority")
+        if os.path.exists(xauth):
+            env["XAUTHORITY"] = xauth
+    return env
+
+
+def _launch_overlay(batch_id, total, from_name, now):
+    """Start the native PC app in full-screen overlay mode for a new batch."""
+    app = app_binary()
+    if not app:
+        log("receive overlay skipped: neardrop-app is not installed")
+        return
+    try:
+        with LOCK:
+            for old_id, started in list(OVERLAY_LAUNCHED.items()):
+                if now - started > 3600:
+                    OVERLAY_LAUNCHED.pop(old_id, None)
+            if batch_id in OVERLAY_LAUNCHED:
+                return
+            OVERLAY_LAUNCHED[batch_id] = now
+            after_seq = int(LAST_DONE.get("seq") or 0)
+        cmd = [
+            app,
+            "--overlay",
+            "--port", str(listening_port()),
+            "--after-seq", str(after_seq),
+            "--since", f"{int(now)}",
+            "--count", str(max(1, total)),
+            "--from-name", from_name or "",
+        ]
+        subprocess.Popen(
+            cmd,
+            env=_desktop_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        log(
+            f"receive overlay launched for batch {batch_id} "
+            f"({max(1, total)} file(s) from {from_name or 'Phone'})"
+        )
+    except Exception as exc:
+        log(f"cannot launch receive overlay: {exc}")
 
 
 def detect_clipboard_tools():
@@ -718,7 +705,6 @@ def admin_status():
         "transfer": transfer_status(),
         "last_done": dict(LAST_DONE),
         "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
-        "ui_url": "/ui",
         "recent_dir": receive_dir(),
         "clipboard": {
             "seq": int(CLIP.get("seq", 0)),
@@ -727,7 +713,6 @@ def admin_status():
             "preview": (CLIP.get("text", "") or "")[:80],
             "tools": clipboard_tools_label(),
         },
-        "notifier": NOTIFIER[0],
     }
 
 
@@ -775,29 +760,6 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _serve_ui(self, path):
-        """Serve the PC app interface from the local UI folder (loopback only)."""
-        if not self._is_loopback():
-            return self._send_json(403, {"ok": False, "error": "loopback_only"})
-        base = os.path.realpath(ui_dir())
-        rel = path[len("/ui"):].lstrip("/") or "index.html"
-        if rel in ("", "index.html"):
-            rel = "index.html"
-        if "/" in rel or rel.startswith("."):
-            return self._send_json(404, {"ok": False, "error": "not_found"})
-        target = os.path.realpath(os.path.join(base, rel))
-        if not (target == base or target.startswith(base + os.sep)) or not os.path.isfile(target):
-            return self._send_json(404, {"ok": False, "error": "not_found"})
-        try:
-            with open(target, "rb") as handle:
-                data = handle.read()
-        except OSError:
-            return self._send_json(404, {"ok": False, "error": "not_found"})
-        ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
-            ctype += "; charset=utf-8"
-        return self._send_bytes(data, ctype)
-
     def _serve_receive_file(self, query):
         """Send a received file to the local PC app (loopback only)."""
         if not self._is_loopback():
@@ -830,19 +792,6 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parsed.query
-        if path == "/":
-            if not self._is_loopback():
-                return self._send_json(403, {"ok": False, "error": "loopback_only"})
-            try:
-                self.send_response(302)
-                self.send_header("Location", "/ui")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
-        if path == "/ui" or path.startswith("/ui/"):
-            return self._serve_ui(path)
         if path == "/v1/info":
             with LOCK:
                 payload = {
@@ -926,7 +875,6 @@ class Handler(BaseHTTPRequestHandler):
                 "proto": 1,
             }
         log(f"paired device {device_name!r} ({device_id})")
-        notify("NearDrop", f"{device_name} is paired with this PC.")
         return self._send_json(200, response)
 
     def _auth_device(self):
@@ -1033,8 +981,15 @@ class Handler(BaseHTTPRequestHandler):
 
         now = time.time()
         with LOCK:
+            new_batch = batch_id not in BATCHES
             batch = _new_batch(batch_id, batch_total, from_name, now)
             bytes_before = batch["bytes"]
+        if new_batch:
+            threading.Thread(
+                target=_launch_overlay,
+                args=(batch_id, batch_total, from_name, now),
+                daemon=True,
+            ).start()
         final_path = unique_path(target_dir, sanitize_filename(raw_name))
         temp_path = final_path + ".part"
         transfer_id = secrets.token_hex(8)
@@ -1214,9 +1169,6 @@ class Handler(BaseHTTPRequestHandler):
             if not opened:
                 return self._send_json(500, {"ok": False, "error": "no_desktop_opener"})
             return self._send_json(200, {"ok": True})
-        if path == "/v1/admin/test-notify":
-            notify("NearDrop", "Test notification from the PC app.")
-            return self._send_json(200, {"ok": True, "notifier": NOTIFIER[0]})
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
 
@@ -1259,14 +1211,13 @@ def udp_loop(port, stop_event):
 
 
 def main():
-    global STATE, NOTIFIER
+    global STATE
     if len(sys.argv) > 1 and sys.argv[1] in ("--version", "-V", "version"):
         print(f"NearDrop {VERSION}")
         return 0
     os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
     STATE = load_state()
     save_state()
-    NOTIFIER = detect_notifier()
     detect_clipboard_tools()
     port = listening_port()
     try:
@@ -1288,7 +1239,7 @@ def main():
     signal.signal(signal.SIGINT, on_signal)
     log(
         f"NearDrop {VERSION} running as {STATE['name']!r} on port {port} "
-        f"(notifier: {NOTIFIER[0]}, folder: {receive_dir()})"
+        f"(folder: {receive_dir()})"
     )
     try:
         httpd.serve_forever(poll_interval=0.5)

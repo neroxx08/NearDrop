@@ -6,6 +6,7 @@ set -euo pipefail
 systemctl --user disable --now neardropd.service 2>/dev/null || true
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -f "$HOME/.local/bin/neardropd" "$HOME/.local/bin/neardropctl" "$HOME/.local/bin/neardrop-ui" \
+    "$HOME/.local/bin/neardrop-app" \
     "$HOME/.config/systemd/user/neardropd.service" \
     "$DATA_HOME/applications/neardrop.desktop" \
     "$DATA_HOME/icons/hicolor/scalable/apps/neardrop.svg"

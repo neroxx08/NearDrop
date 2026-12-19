@@ -279,15 +279,8 @@ PluginComponent {
     function openPath(path) {
         if (path) Quickshell.execDetached(["xdg-open", path]);
     }
-    function testNotify() {
-        root.post("/v1/admin/test-notify", {}, function(data, code) {
-            if (code === 200 && data && data.ok) {
-                root.flashAction(data.notifier === "none" ? "No notification tool found." : "Test notification sent.", data.notifier !== "none");
-            }
-        });
-    }
     function openPcApp() {
-        Quickshell.execDetached(["xdg-open", root.baseUrl + "/ui"]);
+        Quickshell.execDetached(["neardropctl", "ui"]);
     }
 
     onReceivingChanged: {
@@ -1393,7 +1386,7 @@ PluginComponent {
                                         }
                                         StyledText {
                                             width: parent.width
-                                            text: "Receives files from the NearDrop Android app over local Wi-Fi. The full PC app opens in your browser as a desktop window."
+                                            text: "Receives files from the NearDrop Android app over local Wi-Fi. The full PC app is a native desktop window with a full-screen receive animation; no desktop notifications are sent."
                                             color: root.muted
                                             font.pixelSize: Theme.fontSizeSmall
                                             wrapMode: Text.WordWrap
@@ -1431,7 +1424,6 @@ PluginComponent {
                                         spacing: 8
                                         StyledText { text: "SERVICE"; color: root.accent; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 1.2 }
                                         InfoRow { k: "Service"; v: "NearDrop " + root.versionText + " · " + root.portText }
-                                        InfoRow { k: "Notifier"; v: (root.info && root.info.notifier) ? root.info.notifier : "unknown" }
                                         InfoRow { k: "Clipboard"; v: (root.info && root.info.clipboard && root.info.clipboard.tools) ? root.info.clipboard.tools : "unknown" }
                                         InfoRow { k: "Messages"; v: root.actionMsg !== "" ? root.actionMsg : "—" }
                                         Row {
@@ -1443,15 +1435,6 @@ PluginComponent {
                                                     spacing: 5
                                                     DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder_open"; size: 14; color: root.ink }
                                                     StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Open folder"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
-                                                }
-                                            }
-                                            PillButton {
-                                                compact: true
-                                                onClicked: root.testNotify()
-                                                Row {
-                                                    spacing: 5
-                                                    DankIcon { anchors.verticalCenter: parent.verticalCenter; name: "notifications"; size: 14; color: root.ink }
-                                                    StyledText { anchors.verticalCenter: parent.verticalCenter; text: "Test notify"; color: root.ink; font.pixelSize: Theme.fontSizeSmall; font.weight: Font.Medium }
                                                 }
                                             }
                                         }

@@ -2,7 +2,7 @@
     "id": "nearDrop",
     "name": "NearDrop",
     "description": "Send files from your Android phone to this PC over Wi-Fi. Shows live transfer progress, pairing code, recent files and clipboard from the bar.",
-    "version": "0.7.0",
+    "version": "0.9.2",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": ["dankbar-widget"],

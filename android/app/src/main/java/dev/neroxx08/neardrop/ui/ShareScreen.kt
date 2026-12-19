@@ -306,6 +306,34 @@ fun ShareScreen(
     }
 
     fun startSend(flightDistance: Float, phone: NfcPhone? = null, localDevice: Device? = null) {
+        if (phase != SendPhase.Idle) return
+        if (isDemo) {
+            // Preview: play the full suction animation without sending anything.
+            nfcSend = false
+            flightOrigin = stageOffset.value
+            phase = SendPhase.Flying
+            errorMessage = null
+            haptics.proximityBump()
+            val shownCards = minOf(photoCount, FAN_MAX)
+            val steps = 1f + (shownCards - 1) * FAN_STAGGER
+            scope.launch {
+                val exponent = AppSettings.sendSuctionExponent
+                stageOffset.snapTo(0f)
+                flightMaster.snapTo(0f)
+                flightMaster.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = (AppSettings.sendFlightMillis * steps).roundToInt(),
+                        easing = Easing { t -> t.pow(exponent) },
+                    ),
+                )
+                phase = SendPhase.Sent
+                haptics.success()
+                delay(1500)
+                onFinished()
+            }
+            return
+        }
         val target = localDevice ?: phone?.toDevice() ?: destination
         if (phone == null && localDevice == null && (target == null || !target.isPaired)) {
             haptics.click()
@@ -313,7 +341,6 @@ fun ShareScreen(
             return
         }
         if (target == null) return
-        if (phase != SendPhase.Idle) return
         nfcSend = phone != null
         if (localDevice != null) destination = localDevice
         // Where the card sits when the flight starts: the drag offset for a
@@ -459,8 +486,8 @@ fun ShareScreen(
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
-                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id, nfcPhone?.name, inApp) {
-                            if (phase != SendPhase.Idle || inApp) return@pointerInput
+                        .pointerInput(phase, thresholdPx, flightPx, textMode, destination?.id, nfcPhone?.name, inApp, isDemo) {
+                            if (phase != SendPhase.Idle || inApp || isDemo) return@pointerInput
                             var armed = false
                             var pulseIndex = 0
                             val pulses = floatArrayOf(0.20f, 0.42f, 0.64f, 0.85f)
@@ -523,6 +550,7 @@ fun ShareScreen(
                             errorMessage = errorMessage,
                             screenWidth = screenWidth,
                             textMode = textMode,
+                            isDemo = isDemo,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp),
@@ -554,8 +582,8 @@ fun ShareScreen(
                     Spacer(Modifier.height(bottomGap))
                 }
             }
-            // In-app tap-to-share: a Cancel pill at the top left, before sending.
-            if (inApp && !isDemo && !textMode && phase == SendPhase.Idle) {
+            // In-app tap-to-share and Preview: a Cancel pill at the top left, before sending.
+            if ((inApp || isDemo) && !textMode && phase == SendPhase.Idle) {
                 LiquidButton(
                     onClick = {
                         haptics.click()
@@ -588,7 +616,30 @@ fun ShareScreen(
                     .graphicsLayer { alpha = buttonAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (inApp) {
+                if (isDemo) {
+                    // Preview: the Send button sucks the sample photo into the light.
+                    if (phase == SendPhase.Idle) {
+                        LiquidButton(
+                            onClick = {
+                                haptics.select()
+                                startSend(flightPx)
+                            },
+                            backdrop = backdrop,
+                            tint = AppSettings.theme.buttonTint,
+                            height = 52.dp,
+                            modifier = Modifier
+                                .widthIn(max = 320.dp)
+                                .fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Send",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                } else if (inApp) {
                     // Forgot a file? Pick more right here before sending.
                     if (!isDemo && !textMode && phase == SendPhase.Idle) {
                         LiquidButton(
@@ -792,6 +843,7 @@ private fun PromptText(
     errorMessage: String?,
     screenWidth: Dp,
     textMode: Boolean,
+    isDemo: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val prefixSp = (0.052f * screenWidth.value).coerceIn(15f, 22f).sp
@@ -819,6 +871,28 @@ private fun PromptText(
                 textAlign = TextAlign.Center,
                 lineHeight = errorSp * 1.3f,
             )
+        } else if (isDemo) {
+            val label = when (phase) {
+                SendPhase.Flying, SendPhase.Sending -> "Sending"
+                SendPhase.Sent -> "Sent"
+                else -> ""
+            }
+            if (label.isNotEmpty()) {
+                Crossfade(
+                    targetState = label,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "demo-prompt",
+                ) { value ->
+                    Text(
+                        text = value,
+                        color = WarmWhite,
+                        fontSize = (baseNameSp * 0.62f).coerceIn(22f, 38f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         } else {
             Crossfade(
                 targetState = prefix to target,
@@ -850,7 +924,7 @@ private fun PromptText(
                 }
             }
         }
-        if (textMode && phase == SendPhase.Idle && errorMessage == null) {
+        if (!isDemo && textMode && phase == SendPhase.Idle && errorMessage == null) {
             Text(
                 text = "Goes to the PC clipboard",
                 color = HaloBlue.copy(alpha = 0.9f),

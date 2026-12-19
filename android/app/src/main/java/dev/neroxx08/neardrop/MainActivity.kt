@@ -17,7 +17,7 @@ import dev.neroxx08.neardrop.ui.lite.LiteApp
 import dev.neroxx08.neardrop.ui.lite.LiteShare
 import dev.neroxx08.neardrop.ui.theme.NearDropTheme
 import dev.neroxx08.neardrop.util.DeviceProfiler
-import dev.neroxx08.neardrop.util.applyHighRefreshRate
+import dev.neroxx08.neardrop.util.applyConfiguredRefreshRate
 
 class MainActivity : ComponentActivity() {
     // Bumped by notification taps so AppScreen switches to the Receive tab.
@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         AndroidReceiver.ensureStarted(applicationContext)
         BackgroundMode.resumeIfEnabled(applicationContext)
         handleOpenIntent(intent)
-        applyHighRefreshRate(this, AppSettings.highRefreshRate)
+        applyConfiguredRefreshRate(this)
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(transparent, transparent),
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyHighRefreshRate(this, AppSettings.highRefreshRate)
+        applyConfiguredRefreshRate(this)
     }
 
     private fun handleOpenIntent(intent: Intent?) {

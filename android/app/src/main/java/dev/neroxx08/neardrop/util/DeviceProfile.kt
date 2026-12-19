@@ -29,6 +29,7 @@ data class DeviceProfile(
     val gpu: String,
     val glVersion: String,
     val maxRefreshRate: Float,
+    val refreshRates: List<Int>,
     val lowRamDevice: Boolean,
     val androidSdk: Int,
 ) {
@@ -81,6 +82,14 @@ data class DeviceProfile(
 
     val presetHighRefresh: Boolean
         get() = tier == DeviceTier.HIGH && maxRefreshRate >= 90f
+
+    /** Refresh rate a profile asks for: highest for High on 90 Hz+ screens, lowest otherwise. */
+    val presetRefreshHz: Int
+        get() = if (presetHighRefresh) {
+            refreshRates.lastOrNull() ?: maxRefreshRate.roundToInt()
+        } else {
+            refreshRates.firstOrNull() ?: minOf(maxRefreshRate.roundToInt(), 60)
+        }
 }
 
 /**
@@ -111,7 +120,8 @@ object DeviceProfiler {
         val lowRam = runCatching { am?.isLowRamDevice == true }.getOrDefault(false)
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val (gpu, glVersion) = gpuInfo()
-        val maxRefresh = maxRefreshRate(app)
+        val rates = displayRefreshRates(app)
+        val maxRefresh = (rates.lastOrNull()?.toFloat() ?: 60f).coerceIn(30f, 300f)
         val tier = classify(ramGb, cores, lowRam, gpu)
         return DeviceProfile(
             tier = tier,
@@ -120,6 +130,7 @@ object DeviceProfiler {
             gpu = gpu,
             glVersion = glVersion,
             maxRefreshRate = maxRefresh,
+            refreshRates = rates,
             lowRamDevice = lowRam,
             androidSdk = Build.VERSION.SDK_INT,
         )
@@ -138,7 +149,7 @@ object DeviceProfiler {
         applyTierPreset(context, profile, profile.tier)
     }
 
-    /** Applies the preset of [tier] to [profile] (used by the Profiles switches). */
+    /** Applies the preset of [tier] to [profile] (used by the Profiles tabs). */
     fun applyTierPreset(context: Context, profile: DeviceProfile, tier: DeviceTier) {
         val preset = profile.copy(tier = tier)
         AppSettings.applyPerformancePreset(
@@ -147,7 +158,7 @@ object DeviceProfiler {
             stars = preset.presetStars,
             speed = preset.presetSpeed,
             suction = preset.presetSuction,
-            highRefreshRate = preset.presetHighRefresh,
+            refreshRateHz = preset.presetRefreshHz,
             tierId = tier.name.lowercase(Locale.US),
         )
     }
@@ -172,38 +183,6 @@ object DeviceProfiler {
             "adreno 3", "adreno 4", "adreno 5",
             "powervr", "swiftshader", "android emulator", "virgl",
         ).any { g.contains(it) }
-    }
-
-    private fun maxRefreshRate(context: Context): Float {
-        val candidates = mutableListOf<Float>()
-        fun add(value: Float?) {
-            if (value != null && value in 30f..300f) candidates.add(value)
-        }
-        // Prefer DisplayManager: it works from any context, including the
-        // application context where Context.display is not available.
-        val display = runCatching {
-            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-            dm?.getDisplay(Display.DEFAULT_DISPLAY)
-        }.getOrNull() ?: runCatching { context.display }.getOrNull()
-        runCatching {
-            display?.supportedModes?.forEach { mode -> add(mode.refreshRate) }
-        }
-        runCatching { add(display?.refreshRate) }
-
-        // Some ROMs (MIUI / HyperOS on Xiaomi, for example) only list the
-        // active mode in supportedModes when the system is set to 60 Hz,
-        // while the panel supports more. Read the system refresh settings too.
-        val resolver = context.contentResolver
-        fun addSetting(value: String?) {
-            val parsed = value?.trim()?.toFloatOrNull() ?: return
-            add(parsed)
-        }
-        runCatching { addSetting(Settings.System.getString(resolver, "peak_refresh_rate")) }
-        runCatching { addSetting(Settings.System.getString(resolver, "min_refresh_rate")) }
-        runCatching { addSetting(Settings.System.getString(resolver, "user_refresh_rate")) }
-        runCatching { addSetting(Settings.Secure.getString(resolver, "miui_refresh_rate")) }
-        runCatching { add(Settings.System.getFloat(resolver, "peak_refresh_rate")) }
-        return (candidates.maxOrNull() ?: 60f).coerceIn(30f, 240f)
     }
 
     /** Reads the OpenGL ES renderer name and version from a tiny offscreen context. */

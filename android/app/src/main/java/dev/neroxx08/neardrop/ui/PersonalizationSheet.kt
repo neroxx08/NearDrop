@@ -200,7 +200,7 @@ fun PersonalizationSettingsSheet(
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "Opens a sample photo. Swipe up to try the send animation with these settings.",
+                                text = "Opens a sample photo. Tap Send to watch the suction animation with these settings.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Starlight.copy(alpha = 0.5f),
                             )

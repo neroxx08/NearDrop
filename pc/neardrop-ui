@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Open the NearDrop PC app in a small desktop window (Chromium --app)
-# or in the default browser when Chromium is not installed.
+# Open the native NearDrop PC app (GTK3 desktop window).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -x "$HERE/neardropctl" ]; then
-    exec "$HERE/neardropctl" ui "$@"
+if [ -x "$HERE/neardrop-app" ]; then
+    exec "$HERE/neardrop-app" "$@"
 fi
-if command -v neardropctl >/dev/null 2>&1; then
-    exec neardropctl ui "$@"
+if command -v neardrop-app >/dev/null 2>&1; then
+    exec neardrop-app "$@"
 fi
-echo "neardropctl not found. Run ./install.sh install first." >&2
+echo "neardrop-app not found. Run ./install.sh install first (GTK3 and PyGObject are required)." >&2
 exit 1

@@ -1,13 +1,11 @@
 package dev.neroxx08.neardrop.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,33 +22,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import dev.neroxx08.neardrop.data.AppSettings
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTab
+import dev.neroxx08.neardrop.ui.glass.catalog.LiquidBottomTabs
 import dev.neroxx08.neardrop.ui.glass.catalog.LiquidButton
-import dev.neroxx08.neardrop.ui.glass.catalog.LiquidToggle
-import dev.neroxx08.neardrop.ui.theme.HaloGold
 import dev.neroxx08.neardrop.ui.theme.Starlight
 import dev.neroxx08.neardrop.ui.theme.TabAccent
-import dev.neroxx08.neardrop.util.DeviceProfile
 import dev.neroxx08.neardrop.util.DeviceProfiler
 import dev.neroxx08.neardrop.util.DeviceTier
-import dev.neroxx08.neardrop.util.LiteMode
-import dev.neroxx08.neardrop.util.applyHighRefreshRate
+import dev.neroxx08.neardrop.util.applyRefreshRate
 import dev.neroxx08.neardrop.util.findActivity
 import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Settings → Performance sheet: auto-detection, applied profile, profiles,
- * the Liquid glass slider and 120 Hz. Everything fits in one clean column.
+ * Settings → Performance sheet: auto-detection, applied profile, profiles as
+ * liquid tabs, the Liquid glass slider and a picker for every refresh rate
+ * the screen reports.
  */
 @Composable
 fun PerformanceSettingsSheet(
@@ -60,7 +57,7 @@ fun PerformanceSettingsSheet(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val profile = remember { DeviceProfiler.detect(context) }
-    var confirmLite by remember { mutableStateOf(false) }
+    val rates = remember(profile) { profile.refreshRates.ifEmpty { listOf(60) } }
     var perfWarned by remember { mutableStateOf(false) }
     var pendingPerf by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun guardPerf(apply: () -> Unit) {
@@ -77,12 +74,14 @@ fun PerformanceSettingsSheet(
         it.name.lowercase(Locale.US) == AppSettings.profileTier
     } ?: profile.tier
     val activeProfile = remember(profile, chosenTier) { profile.copy(tier = chosenTier) }
+    val savedRate = AppSettings.refreshRateHz
+    val selectedRate = savedRate.takeIf { it in rates } ?: activeProfile.presetRefreshHz
     val customized = AppSettings.liquidGlass != activeProfile.presetGlass ||
         (AppSettings.liquidGlass && AppSettings.glassStrength != activeProfile.presetGlassStrength) ||
         AppSettings.animStars != activeProfile.presetStars ||
         AppSettings.animSpeed != activeProfile.presetSpeed ||
         AppSettings.animSuction != activeProfile.presetSuction ||
-        AppSettings.highRefreshRate != activeProfile.presetHighRefresh
+        (savedRate > 0 && savedRate != activeProfile.presetRefreshHz)
 
     // Local slider state: only the slider, its value text and its labels read it,
     // so dragging never recomposes the whole sheet.
@@ -99,6 +98,24 @@ fun PerformanceSettingsSheet(
     }
     DisposableEffect(Unit) {
         onDispose { AppSettings.setGlassStrength(context, latestGlass) }
+    }
+
+    fun selectTier(tier: DeviceTier) {
+        if (chosenTier == tier) return
+        haptics.select()
+        val next = profile.copy(tier = tier)
+        glassValue = next.presetGlassStrength
+        DeviceProfiler.applyTierPreset(context, profile, tier)
+        applyRefreshRate(context.findActivity(), next.presetRefreshHz)
+    }
+
+    fun selectRate(hz: Int) {
+        if (hz == savedRate) return
+        haptics.select()
+        guardPerf {
+            AppSettings.setRefreshRate(context, hz)
+            applyRefreshRate(context.findActivity(), hz)
+        }
     }
 
     GlassSheet(backdrop = backdrop, onDismiss = onDismiss) {
@@ -160,11 +177,14 @@ fun PerformanceSettingsSheet(
                     if (AppSettings.liquidGlass) "On · ${(AppSettings.glassStrength * 100).roundToInt()}%" else "Off",
                 )
                 SheetInfoRow("Send animation", "${AppSettings.sendStarCount} stars · ${AppSettings.sendFlightMillis} ms")
-                SheetInfoRow("120 Hz", if (AppSettings.highRefreshRate) "On" else "Off")
+                SheetInfoRow(
+                    "Refresh rate",
+                    if (savedRate > 0) "$savedRate Hz" else "Default",
+                )
                 if (customized) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "You changed some settings by hand. Auto-configure brings back the recommended profile.",
+                        text = "Some settings were changed by hand. Pick a profile below to reset them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Starlight.copy(alpha = 0.55f),
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -173,64 +193,56 @@ fun PerformanceSettingsSheet(
                 Spacer(Modifier.height(8.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            LiquidButton(
-                onClick = {
-                    haptics.select()
-                    DeviceProfiler.applyPreset(context, profile)
-                    glassValue = if (profile.presetGlass) profile.presetGlassStrength else 0f
-                },
-                backdrop = backdrop,
-                tint = AppSettings.theme.buttonTint,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Auto-configure again", style = MaterialTheme.typography.labelLarge, color = Color.White)
-            }
-
             Spacer(Modifier.height(12.dp))
 
-            // ---- Profiles ----
+            // ---- Profiles as liquid tabs ----
             SheetCard {
                 SheetCardTitle(
                     title = "Profiles",
                     subtitle = "Pick how NearDrop balances effects and smoothness on this phone.",
                 )
-                DeviceTier.entries.forEachIndexed { index, tier ->
-                    if (index > 0) SheetDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.height(10.dp))
+                LiquidBottomTabs(
+                    selectedTabIndex = { chosenTier.ordinal },
+                    onTabSelected = { index ->
+                        DeviceTier.entries.getOrNull(index)?.let { selectTier(it) }
+                    },
+                    backdrop = backdrop,
+                    tabsCount = DeviceTier.entries.size,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                ) {
+                    DeviceTier.entries.forEach { tier ->
+                        LiquidBottomTab(onClick = { selectTier(tier) }) {
                             Text(
-                                text = tier.label,
-                                style = MaterialTheme.typography.titleSmall,
+                                text = tier.shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = Starlight,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tierDescription(tier),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Starlight.copy(alpha = 0.55f),
+                                maxLines = 1,
                             )
                         }
-                        LiquidToggle(
-                            selected = { chosenTier == tier },
-                            onSelect = {
-                                if (chosenTier != tier) {
-                                    haptics.select()
-                                    glassValue = profile.copy(tier = tier).presetGlassStrength
-                                    DeviceProfiler.applyTierPreset(context, profile, tier)
-                                }
-                            },
-                            backdrop = backdrop,
-                        )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    Text(
+                        text = activeProfile.tier.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Starlight,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tierDescription(activeProfile.tier),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Starlight.copy(alpha = 0.55f),
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -266,77 +278,25 @@ fun PerformanceSettingsSheet(
 
             Spacer(Modifier.height(10.dp))
 
+            // ---- Refresh rate picker ----
             SheetCard {
-                SheetToggleRow(
-                    title = "120 Hz",
-                    subtitle = "Ask the screen for its highest refresh rate",
-                    selected = AppSettings.highRefreshRate,
-                    backdrop = backdrop,
-                    onSelect = { enabled ->
-                        if (enabled) haptics.select() else haptics.tick()
-                        guardPerf {
-                            AppSettings.setHighRefreshRate(context, enabled)
-                            applyHighRefreshRate(context.findActivity(), enabled)
-                        }
-                    },
+                SheetCardTitle(
+                    title = "Refresh rate",
+                    subtitle = "Pick from the rates this screen reports. High uses the highest; Balanced and Low-end use the lowest.",
                 )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // ---- Lite mode ----
-            if (profile.tier == DeviceTier.LOW) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(TabAccent.copy(alpha = 0.12f))
-                        .padding(14.dp),
-                ) {
-                    Text(
-                        "NearDrop Lite is recommended for this phone",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Starlight,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Same app, same features, with no liquid glass and no animations. It stays smooth on low-end hardware.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Starlight.copy(alpha = 0.65f),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    LiquidButton(
-                        onClick = {
-                            haptics.select()
-                            confirmLite = true
-                        },
-                        backdrop = backdrop,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Switch to NearDrop Lite", style = MaterialTheme.typography.labelLarge, color = Starlight)
-                    }
-                }
                 Spacer(Modifier.height(10.dp))
-            } else {
-                LiquidButton(
-                    onClick = {
-                        haptics.select()
-                        confirmLite = true
-                    },
+                RefreshRateTabs(
+                    rates = rates,
+                    selectedRate = selectedRate,
                     backdrop = backdrop,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Switch to NearDrop Lite", style = MaterialTheme.typography.labelLarge, color = Starlight)
-                }
-                Spacer(Modifier.height(6.dp))
-                SheetNote(
-                    "NearDrop Lite is a mode of this app: every feature, no liquid glass or animations. You can switch back from its Settings.",
+                    onSelect = { hz -> selectRate(hz) },
                 )
+                Spacer(Modifier.height(12.dp))
             }
 
             Spacer(Modifier.height(10.dp))
             SheetNote(
-                "Changing Liquid glass, Send animation sliders or 120 Hz can make NearDrop lag. NearDrop asks before applying them.",
+                "Changing Liquid glass, Send animation sliders or refresh rate can make NearDrop lag. NearDrop asks before applying them.",
             )
         }
 
@@ -363,42 +323,42 @@ fun PerformanceSettingsSheet(
             onDismiss = { pendingPerf = null },
         )
     }
+}
 
-    if (confirmLite) {
-        AlertDialog(
-            onDismissRequest = { confirmLite = false },
-            containerColor = Color(0xFF111722),
-            title = {
-                Text("Switch to NearDrop Lite?", color = Starlight, fontWeight = FontWeight.SemiBold)
-            },
-            text = {
+@Composable
+private fun RefreshRateTabs(
+    rates: List<Int>,
+    selectedRate: Int,
+    backdrop: Backdrop,
+    onSelect: (Int) -> Unit,
+) {
+    val selectedIndex = rates.indexOf(selectedRate).takeIf { it >= 0 }
+        ?: rates.indices.minByOrNull { abs(rates[it] - selectedRate) }
+        ?: 0
+    LiquidBottomTabs(
+        selectedTabIndex = { selectedIndex },
+        onTabSelected = { index -> rates.getOrNull(index)?.let(onSelect) },
+        backdrop = backdrop,
+        tabsCount = rates.size,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+    ) {
+        rates.forEach { hz ->
+            LiquidBottomTab(onClick = { onSelect(hz) }) {
                 Text(
-                    "The whole app switches to the flat interface with no liquid glass and no animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Lite Settings.",
-                    color = Starlight.copy(alpha = 0.7f),
+                    text = if (rates.size <= 4) "$hz Hz" else "$hz",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Starlight,
+                    maxLines = 1,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmLite = false
-                        haptics.select()
-                        LiteMode.apply(context, true)
-                    },
-                ) {
-                    Text("Switch", color = TabAccent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmLite = false }) {
-                    Text("Cancel", color = Starlight.copy(alpha = 0.7f))
-                }
-            },
-        )
+            }
+        }
     }
 }
 
 private fun tierDescription(tier: DeviceTier): String = when (tier) {
-    DeviceTier.HIGH -> "Liquid glass, rich Send animation, 120 Hz on capable screens."
+    DeviceTier.HIGH -> "Liquid glass, rich Send animation, high refresh rate on capable screens."
     DeviceTier.BALANCED -> "Liquid glass, lighter Send animation, slower effects."
     DeviceTier.LOW -> "No liquid glass, fewer effects, best for smoothness."
 }
@@ -417,7 +377,7 @@ fun PerformanceWarningDialog(
         },
         text = {
             Text(
-                "Liquid glass, Send animation and 120 Hz can make NearDrop lag on this phone. Continue only if you want to tune performance.",
+                "Liquid glass, Send animation and refresh rate can make NearDrop lag on this phone. Continue only if you want to tune performance.",
                 color = Starlight.copy(alpha = 0.7f),
             )
         },
