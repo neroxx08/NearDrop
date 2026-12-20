@@ -1,0 +1,66 @@
+name: Publish NearDrop Linux 1.2.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download release payload
+        run: |
+          set -euo pipefail
+          PAGE="https://tmpfiles.org/wFA5sy2pYKwb/payload.tar.gz"
+          URL=$(curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64)" "$PAGE" | grep -o 'https://tmpfiles.org/dl/[^"]*payload.tar.gz' | head -n1)
+          echo "payload url: $URL"
+          curl -fsSL --retry 3 -o /tmp/payload.tar.gz "$URL"
+          echo "2ec13d17a91a0d323fa1e7c56aa5e2177096efee0eb1ef453e3551a33a6ef231  /tmp/payload.tar.gz" | sha256sum -c -
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          cp -a /tmp/payload/README.md ./README.md
+          cp -a /tmp/payload/pc/. ./pc/
+          mkdir -p release-assets
+          cp /tmp/payload/release-assets/preview-linux-island.png release-assets/
+          ls -la pc pc/dms-plugin/NearDrop release-assets
+
+      - name: Commit release files to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md pc
+          if ! git diff --cached --quiet; then
+            git commit -m "Release Linux 1.2.1: Hyper Island pill, Send/Receive/Settings tabs, one-click update, stars"
+            git push origin HEAD:main
+          fi
+
+      - name: Build Linux archive
+        run: |
+          set -euo pipefail
+          mkdir -p build dist
+          rm -rf build/NearDrop-linux-1.2.1
+          cp -a pc build/NearDrop-linux-1.2.1
+          chmod +x build/NearDrop-linux-1.2.1/install.sh build/NearDrop-linux-1.2.1/uninstall.sh build/NearDrop-linux-1.2.1/neardropd build/NearDrop-linux-1.2.1/neardropctl
+          tar -C build -czf dist/NearDrop-linux-1.2.1.tar.gz NearDrop-linux-1.2.1
+          sha256sum dist/NearDrop-linux-1.2.1.tar.gz | tee dist/sha256.txt
+          cp .release/notes.md dist/notes.md
+          SHA=$(cut -d' ' -f1 dist/sha256.txt)
+          sed -i "s/__SHA256__/$SHA/g" dist/notes.md
+          tar -tzf dist/NearDrop-linux-1.2.1.tar.gz
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view linux-v1.2.1 >/dev/null 2>&1; then
+            echo "release linux-v1.2.1 already exists"; exit 1
+          fi
+          gh release create linux-v1.2.1 --title "NearDrop Linux 1.2.1" --notes-file dist/notes.md --latest dist/NearDrop-linux-1.2.1.tar.gz release-assets/preview-linux-island.png
