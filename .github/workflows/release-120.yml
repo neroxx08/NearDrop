@@ -1,0 +1,92 @@
+name: Release NearDrop 1.2.0 (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/release-120.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          curl -fsSL -A "$UA" "https://tmpfiles.org/wzA3sLvE0Oo1/bundle120.tar.gz" -o /tmp/page.html
+          URL=$(grep -oE 'https://tmpfiles.org/dl/[^"]+/wzA3sLvE0Oo1/bundle120\.tar\.gz' /tmp/page.html | head -1)
+          [ -n "$URL" ] || { echo "download url not found"; exit 1; }
+          curl -fsSL -A "$UA" "$URL" -o /tmp/bundle120.tar.gz
+          echo "929c2fcd3da51ea0d95cb2a1fba7109c132e2a992d89238309fa962361c0fff9  /tmp/bundle120.tar.gz" | sha256sum -c -
+          rm -rf /tmp/rel && mkdir -p /tmp/rel/src /tmp/rel/assets
+          tar -xzf /tmp/bundle120.tar.gz -C /tmp/rel
+          tar -xzf /tmp/rel/src.tar.gz -C /tmp/rel/src
+          echo "05fc57513200de96668e313cb514706e7625b53c0910c98b98eb1058fd7e7997  /tmp/rel/assets/NearDrop-android-1.2.0.apk" | sha256sum -c -
+          echo "7adc59506ca5615962b2275ad3c25c276f5a0fb6edfd18e99fba2c2838d71b23  /tmp/rel/assets/NearDrop-linux-1.2.0.tar.gz" | sha256sum -c -
+          test -f /tmp/rel/notes-linux.md
+          test -f /tmp/rel/notes-android.md
+          ls -la /tmp/rel /tmp/rel/assets
+      - name: Sync source and commit
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' --exclude='.github' --exclude='.kotlin' --exclude='.gradle' --exclude='local.properties' --exclude='__pycache__' --exclude='android/app/build' --exclude='android/build' /tmp/rel/src/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no source changes"; else
+            git commit -m "feat: release NearDrop 1.2.0 (Linux DMS plugin + Android trusted devices)" -m "Linux 1.2.0 ships the DMS/Dux 2.x plugin with bounded animated pill, stacked-card popout, trusted/blocked whitelist/blacklist and quick folder sending. Android 1.2.0 aligns the trusted/blocked model, 3-button requests and safe folder extraction, with schema reset of old paired devices." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+            git push origin HEAD:main
+          fi
+      - name: Publish Linux 1.2.0 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create linux-v1.2.0 \
+            /tmp/rel/assets/NearDrop-linux-1.2.0.tar.gz \
+            /tmp/rel/assets/preview-linux-pill.png \
+            /tmp/rel/assets/preview-linux-popout.png \
+            --title "NearDrop Linux 1.2.0" \
+            --notes-file /tmp/rel/notes-linux.md \
+            --latest=true
+      - name: Publish Android 1.2.0 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create android-v1.2.0 \
+            /tmp/rel/assets/NearDrop-android-1.2.0.apk \
+            /tmp/rel/assets/preview-android-whatsnew.png \
+            /tmp/rel/assets/preview-android-request.png \
+            /tmp/rel/assets/preview-android-devices.png \
+            /tmp/rel/assets/preview-android-add.png \
+            --title "NearDrop Android 1.2.0" \
+            --notes-file /tmp/rel/notes-android.md \
+            --latest=false
+      - name: Delete old releases and tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release delete linux-v1.0.3 --yes --cleanup-tag || true
+          gh release delete android-v1.0.4 --yes --cleanup-tag || true
+          git push origin :refs/tags/linux-v1.0.3 || true
+          git push origin :refs/tags/android-v1.0.4 || true
+          gh release list
+          git ls-remote --tags origin
+      - name: Remove this temporary workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/release-120.yml
+          git commit -m "chore: remove temporary release workflow" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
