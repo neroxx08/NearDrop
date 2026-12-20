@@ -21,6 +21,8 @@ Item {
     readonly property bool updateInstalling: popout ? popout.updateInstalling : false
     readonly property bool pluginMismatch: popout ? popout.pluginMismatch : false
     readonly property bool canSaveName: popout ? popout.canSaveName : false
+    readonly property bool experimentalOn: popout ? popout.experiments.enabled === true : false
+    readonly property var experimentItems: popout ? (popout.experiments.items || []) : []
 
     DFlickable {
         id: scroller
@@ -329,12 +331,184 @@ Item {
                         }
                     }
 
+                    // Beta channel: off = stable releases only. Beta releases are pre-releases
+                    // (or tags with a -beta / -rc suffix) and are ignored while this is off.
+                    DButton {
+                        width: parent.width
+                        text: tab.updateInfo.beta === true
+                            ? "Receive beta versions: on"
+                            : "Receive beta versions: off"
+                        iconName: "science"
+                        variant: "tonal"
+                        buttonHeight: 36
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: tab.popout.setUpdateBeta(!(tab.updateInfo.beta === true))
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Beta versions may be unstable or crash (pre-release or -beta / -rc tags). Off: only stable releases."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // Beta feedback: opens a prefilled GitHub issue. Nothing is sent without the user.
+                    DButton {
+                        width: parent.width
+                        visible: tab.popout.isBetaVersion() || tab.updateInfo.beta === true
+                        text: "Send beta feedback"
+                        iconName: "bug_report"
+                        variant: "tonal"
+                        buttonHeight: 36
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: tab.popout.sendBetaFeedback()
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        visible: tab.popout.feedbackNote.length > 0
+                        text: tab.popout.feedbackNote
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.primary
+                        wrapMode: Text.WordWrap
+                    }
+
                     StyledText {
                         width: parent.width
                         text: "Star animations can be turned on or off in DMS Settings → Plugins → NearDrop."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.surfaceVariantText
                         wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // ----------------------------------------------------------
+            // 2b. Experimental features (Labs): off by default
+            // ----------------------------------------------------------
+            DCard {
+                width: parent.width
+                pad: Theme.spacingL
+                height: experimentsBody.implicitHeight + pad * 2
+
+                Column {
+                    id: experimentsBody
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        DIcon {
+                            name: "science"
+                            size: 20
+                            color: Theme.primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Experimental Features"
+                            font.pixelSize: Theme.fontSizeLarge
+                            font.weight: Font.Medium
+                            color: Theme.surfaceText
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "These features may be unstable and cause crashes. Off by default."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    DButton {
+                        width: parent.width
+                        text: tab.experimentalOn ? "Experimental features: on" : "Experimental features: off"
+                        iconName: tab.experimentalOn ? "toggle_on" : "toggle_off"
+                        variant: tab.experimentalOn ? "tonal" : "filled"
+                        buttonHeight: 38
+                        enabled: tab.online
+                        onClicked: tab.popout.setExperimental(!tab.experimentalOn)
+                    }
+
+                    Repeater {
+                        model: tab.experimentalOn ? tab.experimentItems : []
+
+                        delegate: Column {
+                            id: expItem
+                            property var exp: modelData
+
+                            width: parent.width
+                            spacing: Theme.spacingS
+
+                            StyledRect {
+                                width: parent.width
+                                height: 1
+                                color: Theme.chipSurface
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: expItem.exp.name + (expItem.exp.remote_disabled === true ? " (turned off remotely)" : "")
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Font.Medium
+                                color: Theme.surfaceText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: expItem.exp.remote_disabled === true
+                                    ? "Turned off remotely for now."
+                                    : (expItem.exp.description || "")
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            DButton {
+                                width: parent.width
+                                text: (expItem.exp.enabled === true ? "Enable " + expItem.exp.name + ": on" : "Enable " + expItem.exp.name + ": off")
+                                iconName: expItem.exp.enabled === true ? "toggle_on" : "toggle_off"
+                                variant: "tonal"
+                                buttonHeight: 34
+                                enabled: tab.online && expItem.exp.remote_disabled !== true
+                                onClicked: tab.popout.setExperiment(expItem.exp.id, expItem.exp.enabled !== true)
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                visible: (expItem.exp.known_bugs || []).length > 0
+                                text: "Known bugs"
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Font.DemiBold
+                                color: Theme.surfaceVariantText
+                            }
+
+                            Repeater {
+                                model: expItem.exp.known_bugs || []
+
+                                delegate: StyledText {
+                                    width: parent.width
+                                    text: "• " + modelData
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.surfaceVariantText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            DButton {
+                                width: parent.width
+                                text: "Report a bug"
+                                iconName: "bug_report"
+                                variant: "outlined"
+                                buttonHeight: 34
+                                enabled: tab.online
+                                onClicked: tab.popout.reportExperiment(expItem.exp.id)
+                            }
+                        }
                     }
                 }
             }

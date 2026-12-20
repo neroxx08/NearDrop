@@ -430,11 +430,14 @@ fun LiteApp(
 
         // Automatic update download, same rule as NearDrop.
         LaunchedEffect(Unit) {
+            // First screen composed in Lite mode: clear the experimental crash guard.
+            dev.neroxx08.neardrop.data.Experiments.markHealthy(context)
             val path = AppSettings.pendingUpdatePath
             val version = AppSettings.pendingUpdateVersion
             val file = path?.let { File(it) }
             if (file != null && file.exists() && !version.isNullOrBlank() &&
-                AppUpdater.isNewer(version, BuildConfig.VERSION_NAME) && AppSettings.updateAuto
+                AppUpdater.isNewer(version, BuildConfig.VERSION_NAME) && AppSettings.updateAuto &&
+                (AppSettings.updateBeta || !AppUpdater.isPrereleaseVersion(version))
             ) {
                 delay(1200)
                 if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {

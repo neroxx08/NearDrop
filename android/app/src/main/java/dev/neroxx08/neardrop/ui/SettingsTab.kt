@@ -102,12 +102,12 @@ fun SettingsTab(
     val showMiscellaneous = matches(
         q,
         "Miscellaneous",
-        "miscellaneous misc island hyper island hyperisland super island hyperos xiaomi redmi poco samsung now bar live alerts preview accent color colour style tonal solid border glow timeout duration file size extras other phones",
+        "miscellaneous misc island hyper island hyperisland super island hyperos xiaomi redmi poco samsung now bar live alerts preview accent color colour style tonal solid border glow timeout duration file size extras other phones experimental features labs test tests beta preview bug bugs",
     )
     val showAbout = matches(
         q,
         "About",
-        "about version update updates available what's new changelog release credits info beta automatic lite low-end mode switch",
+        "about version update updates available what's new changelog release credits info beta automatic lite low-end mode switch feedback review bug report",
     )
     val anything = showPersonalization || showPerformance || showMotion || showPermissions || showDevices || showMiscellaneous || showAbout
 

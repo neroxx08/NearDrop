@@ -251,6 +251,12 @@ object AppUpdater {
     fun isNewer(latest: String, current: String): Boolean =
         compareVersions(latest, current) > 0
 
+    /** True for pre-release versions such as 1.2.5-beta.1 or 1.2.5-rc.1. */
+    fun isPrereleaseVersion(version: String): Boolean =
+        parseVersion(version)?.prerelease != null ||
+            version.contains("-beta", ignoreCase = true) ||
+            version.contains("-rc", ignoreCase = true)
+
     /**
      * Downloads the update APK to the cache folder. [onProgress] receives
      * 0..1, or -1 when the server does not give the file size. It is called

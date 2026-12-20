@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.BackgroundMode
 import dev.neroxx08.neardrop.ui.AppScreen
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.load(applicationContext)
+        // Experimental features: load flags and run the startup crash guard before any UI.
+        Experiments.load(applicationContext)
+        Experiments.onStartup(applicationContext)
         // First start: detect the hardware once and apply a profile.
         // Pass the activity so the display refresh rate can be read.
         DeviceProfiler.ensureAutoProfile(this)

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.AppSettings
+import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.ui.m3.NdButton
 import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.ui.m3.NdProgress
@@ -56,6 +57,7 @@ fun AboutSettingsSheet(
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var confirmLite by remember { mutableStateOf(false) }
+    var showFeedback by remember { mutableStateOf(false) }
 
     // Loaded after composition so toggling a switch never rebuilds the whole sheet.
     var receiveBeta by remember { mutableStateOf(false) }
@@ -351,6 +353,38 @@ fun AboutSettingsSheet(
             )
             Spacer(Modifier.height(10.dp))
         }
+        if (Experiments.isBetaVersion() || receiveBeta) {
+            Spacer(Modifier.height(12.dp))
+            SheetCard {
+                SheetCardTitle("Beta feedback", "You are testing beta releases. Tell us what works and what breaks.")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 14.dp),
+                ) {
+                    NdButton(
+                        onClick = {
+                            haptics.click()
+                            showFeedback = true
+                        },
+                        style = NdButtonStyle.Tonal,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Send beta feedback",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Your message opens as a GitHub issue with app version, channel and device info filled in. Nothing is sent without your confirmation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         SheetCard {
             SheetCardTitle("NearDrop Lite", "A lighter mode for low-end phones.")
@@ -434,6 +468,10 @@ fun AboutSettingsSheet(
                 }
             },
         )
+    }
+
+    if (showFeedback) {
+        FeedbackDialog(experiment = null, onDismiss = { showFeedback = false })
     }
 }
 

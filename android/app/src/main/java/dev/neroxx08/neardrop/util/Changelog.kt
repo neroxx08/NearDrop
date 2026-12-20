@@ -13,6 +13,19 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.2.6",
+            summary = "NearDrop 1.2.6 adds a beta update channel on Android and Linux, Experimental Features (Labs) hidden behind a switch with a crash guard and a remote kill switch, feedback that opens a prefilled GitHub issue, and a first experiment: a Device tab preview.",
+            changes = listOf(
+                "Beta channel: Settings → About → Receive Beta Version. Beta builds are GitHub pre-releases (tags like android-v1.2.7-beta.1) and are ignored while the option is off; with it on they update like normal releases, and a final stable release always wins.",
+                "Experimental Features (Labs): Settings → Miscellaneous → Experimental Features, off by default, with the warning that these features may be unstable and cause crashes.",
+                "Kill switch: after 2 startup crashes in a row all experiments turn off automatically with a notice, and a remote experiments.json list can disable an experiment for everyone.",
+                "First experiment, Device tab: adds an early Device tab with your trusted and blocked devices and quick actions (Untrust, Block, Unblock).",
+                "Feedback: Report a bug on each experiment and Send beta feedback in Settings → About open a prefilled GitHub issue (version, channel, device info) or copy the report to the clipboard. Nothing is sent without your confirmation.",
+                "Linux 1.2.6: same beta channel, Experimental Features, Device tab preview and feedback in the service, CLI and widget.",
+                "Version 1.2.6 (versionCode 59).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.2.4",
             summary = "NearDrop 1.2.4 makes the Hyper Island request smaller with the official white NearDrop mark and the short \"NearDrop request\" text, spreads the sender and size across both sides, and adds Deny on Android and Linux. Block now appears only when a device sends more than 3 requests in 5 minutes.",
             changes = listOf(

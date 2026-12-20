@@ -125,6 +125,7 @@ import dev.neroxx08.neardrop.ShareActivity
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.IncomingRequest
@@ -169,7 +170,8 @@ import kotlin.math.roundToInt
 
 private const val TAB_SEND = 0
 private const val TAB_RECEIVE = 1
-private const val TAB_SETTINGS = 2
+private const val TAB_DEVICE = 2
+private const val TAB_SETTINGS = 3
 private data class AppTab(val index: Int, val label: String, val icon: ImageVector)
 
 private val APP_TABS = listOf(
@@ -177,6 +179,9 @@ private val APP_TABS = listOf(
     AppTab(TAB_RECEIVE, "Receive", Icons.Rounded.Download),
     AppTab(TAB_SETTINGS, "Settings", Icons.Rounded.Settings),
 )
+
+// Experimental tab: only added to the bar when the "device_tab" experiment is on.
+private val DEVICE_TAB = AppTab(TAB_DEVICE, "Device", Icons.Rounded.Devices)
 
 /** How the Send tab hands files over: NFC tap between phones, or local Wi-Fi / PC. */
 enum class SendMode(val id: String, val label: String) {
@@ -251,6 +256,22 @@ fun AppScreen(
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    // Experimental features (Labs): first screen composed -> clear the crash guard,
+    // then refresh the remote kill switch (experiments.json) in the background.
+    LaunchedEffect(Unit) {
+        Experiments.markHealthy(context)
+        Experiments.refreshRemote(context)
+    }
+    val deviceTabOn = Experiments.isOn(Experiments.DEVICE_TAB)
+    val appTabs = if (deviceTabOn) {
+        listOf(APP_TABS[0], APP_TABS[1], DEVICE_TAB, APP_TABS[2])
+    } else {
+        APP_TABS
+    }
+    LaunchedEffect(deviceTabOn) {
+        if (!deviceTabOn && tab == TAB_DEVICE) tab = TAB_SETTINGS
+    }
 
     // Arrival feedback lives here, not in the Receive tab: switching tabs must
     // never replay the vibration or the animation for an old file.
@@ -367,6 +388,8 @@ fun AppScreen(
             return@LaunchedEffect
         }
         if (!AppSettings.updateAuto) return@LaunchedEffect
+        // A downloaded beta is not installed after the beta channel is turned off.
+        if (!AppSettings.updateBeta && AppUpdater.isPrereleaseVersion(version)) return@LaunchedEffect
         while (showWhatsNew) delay(300)
         delay(700)
         if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
@@ -537,6 +560,14 @@ fun AppScreen(
                         freshId = freshReceivedId,
                         onRequestsChanged = { refreshDeviceLists() },
                     )
+                    TAB_DEVICE -> DevicePreviewTab(
+                        trustedDevices = trustedDevices,
+                        blockedDevices = blockedDevices,
+                        haptics = haptics,
+                        onUntrust = { device -> untrustDevice(device) },
+                        onBlock = { device -> blockDevice(device) },
+                        onUnblock = { device -> unblockDevice(device) },
+                    )
                     else -> SettingsTab(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
@@ -578,8 +609,8 @@ fun AppScreen(
                     // Draggable Material 3 Expressive tab selector: drag the pill
                     // or tap a tab. Replaces the old navigation bar.
                     NdSwipeTabs(
-                        options = APP_TABS,
-                        selected = APP_TABS.firstOrNull { it.index == tab } ?: APP_TABS[0],
+                        options = appTabs,
+                        selected = appTabs.firstOrNull { it.index == tab } ?: appTabs[0],
                         onSelected = { target -> tab = target.index },
                         modifier = Modifier.fillMaxWidth(),
                         height = 72.dp,

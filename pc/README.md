@@ -1,16 +1,25 @@
-# NearDrop for Linux (PC) — 1.2.4
+# NearDrop for Linux (PC) — 1.2.6
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
 ## Files
 
 - `neardropd` — Python 3 background service: UDP discovery, trusted/blocked devices, requests, HTTP receive/send, folder zipping/extraction, updates, DMS IPC and a loopback admin API.
-- `neardropctl` — CLI fallback (`status`, `send`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `update`, `reload-plugin`).
-- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropPopout.qml` (3-tab shell) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`.
+- `neardropctl` — CLI fallback (`status`, `send`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `beta`, `experimental`, `experiment`, `update`, `reload-plugin`).
+- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropPopout.qml` (3-tab shell) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropDeviceTab.qml` (experimental), `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`.
 - `install.sh` / `uninstall.sh` — installer/manager and uninstaller. `install.sh` also adds **Send with NearDrop** to Dolphin, Nautilus (Scripts menu) and Nemo.
 - `systemd/neardropd.service` — user service unit.
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+
+## What is new in 1.2.6
+
+- **Beta channel.** **Receive beta versions** in the widget **Settings → Updates** (or `neardropctl beta [on|off]`, `POST /v1/admin/update/beta {enabled}`). Off by default: pre-releases and `-beta` / `-rc` tags are ignored. On: the newest build wins (`1.2.7-beta.2` > `1.2.7-beta.1` > `1.2.6`), and a final stable release beats its betas. A downloaded beta is not auto-installed after the option is turned off.
+- **Experimental Features (Labs).** **Settings → Updates → Experimental Features**, off by default, with the warning **These features may be unstable and cause crashes**. Each experiment has its own switch, a description, known bugs and **Report a bug**. CLI: `neardropctl experimental [on|off]` and `neardropctl experiment <id> [on|off]`; admin API: `POST /v1/admin/experimental {enabled}` and `POST /v1/admin/experiment {id, enabled}` (returns `409 disabled_remotely` while listed remotely). `status.experiments` has `enabled`, `active` and `items`. State is saved in `config.json` (`experimental_enabled`, `experiments`).
+- **Kill switch.** The service reads [`experiments.json`](../experiments.json) from the repository (`{"disabled": ["device_tab"]}`) every 6 hours; listed experiments turn off, show **Turned off remotely for now.** and cannot be re-enabled while listed.
+- **First experiment: Device tab.** `device_tab` adds a **Device** tab to the widget: early preview of trusted and blocked devices with **Untrust**, **Block** and **Unblock**.
+- **Feedback.** **Report a bug** on each experiment and **Send beta feedback** in Updates (shown on beta builds or with the beta channel on) open a prefilled GitHub issue in your browser; nothing is sent without your confirmation.
+- **Version 1.2.6** for the service, CLI and widget.
 
 ## What is new in 1.2.4
 
@@ -65,13 +74,30 @@ After installing the plugin: DMS Settings → Plugins → Scan for Plugins, then
 
 To update later: widget → **Settings → Update now** (one click: check, download, install service + plugin files, reload the widget), or download a new `linux-v` archive and run `./install.sh update`. If the widget files are stale, run `./install.sh plugin` and press **Reload widget**.
 
+## Beta channel
+
+- **Toggle.** Android: Settings → About → **Receive Beta Version**. Linux: widget **Settings → Updates → Receive beta versions**, saved as `update_beta` in `config.json` (also `neardropctl beta [on|off]` or `POST /v1/admin/update/beta {enabled: true|false}`, which switches the channel and checks again right away). `status.update.beta` shows the current channel.
+- **Tags.** Stable releases use `android-vX.Y.Z` / `linux-vX.Y.Z`. Beta builds use `android-vX.Y.Z-beta.N` / `linux-vX.Y.Z-beta.N` and are marked **pre-release** on GitHub (never mark a beta as latest).
+- **Stable users** (option off) ignore every pre-release and every tag with a `-beta` / `-rc` suffix, even if the pre-release box was forgotten.
+- **Beta users** (option on) get the newest build, where `1.2.7-beta.2` > `1.2.7-beta.1` > `1.2.6`, and the final `1.2.7` stable beats its betas. A downloaded beta is not auto-installed after the option is turned off.
+- **Feedback.** On beta builds (or with the beta channel on), **Send beta feedback** in Settings → Updates opens a prefilled GitHub issue with version, channel, system and PC name.
+
+## Experimental features (Labs)
+
+Off by default. Turn on **Experimental Features** in the widget **Settings → Updates** (or `neardropctl experimental on`), then enable each experiment separately (`neardropctl experiment device_tab on`).
+
+- Each experiment shows a description, known bugs and **Report a bug** (prefilled GitHub issue, `labels=beta-review,experimental`).
+- Remote kill switch: the repository [`experiments.json`](../experiments.json) lists disabled experiment ids. The service refreshes it every 6 hours (`NEARDROP_EXPERIMENTS_URL` overrides the URL), turns listed experiments off and refuses to re-enable them while listed.
+- First experiment, `device_tab`: adds a **Device** tab preview to the widget with trusted and blocked devices.
+
 ## Using the widget
 
-Click the bar pill to open the popout. It has three tabs and a global notice:
+Click the bar pill to open the popout. It has three tabs (four with the experimental **Device** tab) and a global notice:
 
 - **Send** — hero with send state, staged files/folders (**Add files**, **Add folder**, **Clear list**), nearby phones with **Send**, **Trust** / **Untrust**, **Block** / **Unblock**.
 - **Receive** — hero with request state, pending requests with **Allow once / Deny / Always trust** (plus **Block this device** after more than 3 requests from the same device in 5 minutes), live receive progress and received files (open a file or the save folder). The badge on the tab shows the number of requests.
-- **Settings** — This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Trusted devices (**Untrust** / **Block**), Blocked devices (**Unblock**), Updates (**Check for updates**, **Update now**, installer log/result) and **Reload widget**.
+- **Settings** — This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Trusted devices (**Untrust** / **Block**), Blocked devices (**Unblock**), Updates (**Check for updates**, **Update now**, **Receive beta versions** toggle, **Experimental Features** switch and experiments, **Send beta feedback** on beta builds, installer log/result) and **Reload widget**.
+- **Device** (experimental) — early Device tab preview: trusted and blocked devices with **Untrust**, **Block**, **Unblock**.
 
 The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nearby while open).
 
@@ -113,7 +139,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - **Admin** — `POST /v1/admin/request {id, decision:"once"|"trust"|"block"|"deny"}`; `POST /v1/admin/trust {device_id, name, kind, decision:"trust"|"block"|"untrust"|"unblock"}`; legacy `{id, allow:true|false}` and `/v1/admin/unpair` still work.
 - **Transfers** — `POST /v1/transfer` with headers `X-NearDrop-Device`, `X-NearDrop-Token` (trust token), or `X-NearDrop-Request` for an approved request; `X-NearDrop-Kind`, `X-NearDrop-Name` (base64), `X-NearDrop-Mime`, `X-NearDrop-From`, optional batch headers and `X-NearDrop-Archive: folder` for zipped folders. Blocked devices get HTTP 403 `blocked`.
 - **Pairing** — `POST /v1/pair` and `/v1/admin/code` return HTTP 410 `pairing_removed`.
-- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin` and `update.last`), `/appearance`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/install`, `/hold`, `/file`.
+- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `update.beta` and `update.last`), `/appearance`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`.
 - **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` in a wrapper that logs to `~/.config/neardrop/update.log` and writes `__NEARDROP_UPDATE_RC__=<code>`, then the widget reloads itself (`POST /v1/admin/plugin/reload`).
 
 ## Files and troubleshooting

@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.2.4"
+    readonly property string pluginVersion: "1.2.6"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -608,6 +608,56 @@ PluginComponent {
         }, 20000);
     }
 
+    // Beta channel: off = stable releases only (pre-releases are ignored).
+    function setUpdateBeta(enabled) {
+        if (updateInProgress)
+            return;
+        requestJson("POST", "/update/beta", { enabled: enabled === true }, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                var next = JSON.parse(JSON.stringify(root.status || {}));
+                next.update = data.update || {};
+                root.status = next;
+                setNotice(enabled === true
+                    ? "Beta channel on: beta releases are now offered."
+                    : "Stable channel: beta releases are ignored.");
+                refreshStatus();
+            } else {
+                setNotice(friendlyError(data, code));
+            }
+        }, 20000);
+    }
+
+    // Experimental features (Labs): off by default behind a master switch.
+    function setExperimental(enabled) {
+        requestJson("POST", "/experimental", { enabled: enabled === true }, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                var next = JSON.parse(JSON.stringify(root.status || {}));
+                next.experiments = data.experiments || {};
+                root.status = next;
+                setNotice(enabled === true
+                    ? "Experimental features on. Turn on the ones you want to test."
+                    : "Experimental features off.");
+                refreshStatus();
+            } else {
+                setNotice(friendlyError(data, code));
+            }
+        }, 20000);
+    }
+
+    function setExperiment(id, enabled) {
+        requestJson("POST", "/experiment", { id: id, enabled: enabled === true }, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                var next = JSON.parse(JSON.stringify(root.status || {}));
+                next.experiments = data.experiments || {};
+                root.status = next;
+                setNotice(enabled === true ? "Experiment on: " + id : "Experiment off: " + id);
+                refreshStatus();
+            } else {
+                setNotice(friendlyError(data, code));
+            }
+        }, 20000);
+    }
+
     // One click: check if needed, download, install service + plugin files, reload widget.
     function updateNow() {
         if (updateInProgress)
@@ -756,6 +806,9 @@ PluginComponent {
             onPickReceiveFolder: root.pickReceiveFolder()
             onCheckUpdate: root.checkUpdate()
             onUpdateNow: root.updateNow()
+            onSetUpdateBeta: enabled => root.setUpdateBeta(enabled)
+            onSetExperimental: enabled => root.setExperimental(enabled)
+            onSetExperiment: (id, enabled) => root.setExperiment(id, enabled)
             onReloadPlugin: root.requestPluginReload("manual")
             onDismissNotice: root.setNotice("")
         }

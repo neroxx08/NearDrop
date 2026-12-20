@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.2.4"
+VERSION = "1.2.6"
 
 
 def config_port():
@@ -313,6 +313,62 @@ def main():
             sys.exit(1)
         else:
             print(f"NearDrop {VERSION} is up to date")
+    elif cmd in ("experimental", "labs"):
+        arg = " ".join(args[1:]).strip().lower()
+        if not arg:
+            status = request("/status")
+            info = status.get("experiments") or {}
+            print("experimental features: " + ("on" if info.get("enabled") else "off"))
+            for item in info.get("items") or []:
+                state = "on" if item.get("active") else ("disabled remotely" if item.get("remote_disabled") else "off")
+                print(f"  - {item.get('id')}: {item.get('name')} ({state})")
+            return
+        if arg in ("on", "true", "1", "enable"):
+            enabled = True
+        elif arg in ("off", "false", "0", "disable"):
+            enabled = False
+        else:
+            print("usage: neardropctl experimental [on|off]", file=sys.stderr)
+            sys.exit(2)
+        result = request("/experimental", {"enabled": enabled})
+        info = result.get("experiments") or {}
+        print("experimental features: " + ("on" if info.get("enabled") else "off"))
+    elif cmd in ("experiment",):
+        parts = args[1:]
+        if not parts:
+            print("usage: neardropctl experiment <id> [on|off]", file=sys.stderr)
+            sys.exit(2)
+        exp_id = parts[0]
+        arg = parts[1].lower() if len(parts) > 1 else ""
+        if arg in ("on", "true", "1", "enable"):
+            enabled = True
+        elif arg in ("off", "false", "0", "disable"):
+            enabled = False
+        else:
+            print("usage: neardropctl experiment <id> [on|off]", file=sys.stderr)
+            sys.exit(2)
+        result = request("/experiment", {"id": exp_id, "enabled": enabled})
+        info = result.get("experiments") or {}
+        print(f"experiment {exp_id}: " + ("on" if exp_id in (info.get("active") or []) else "off"))
+    elif cmd in ("beta", "update-beta"):
+        arg = " ".join(args[1:]).strip().lower()
+        if not arg:
+            status = request("/status")
+            info = status.get("update") or {}
+            print("beta channel: " + ("on" if info.get("beta") else "off"))
+            return
+        if arg in ("on", "true", "1", "enable"):
+            enabled = True
+        elif arg in ("off", "false", "0", "disable"):
+            enabled = False
+        else:
+            print("usage: neardropctl beta [on|off]", file=sys.stderr)
+            sys.exit(2)
+        result = request("/update/beta", {"enabled": enabled})
+        info = result.get("update") or {}
+        print("beta channel: " + ("on" if info.get("beta") else "off"))
+        if info.get("available"):
+            print(f"Update available: NearDrop {info.get('latest')}")
     elif cmd in ("update", "install-update"):
         result = request("/update/install", {})
         if result.get("ok"):
@@ -338,7 +394,8 @@ def main():
             "usage: neardropctl [status|version|send <paths>...|clear|requests|"
             "allow <req>|deny <req>|always <req>|trust <device>|untrust <device>|"
             "block <device>|unblock <device>|trusted|blocked|folder [path]|"
-            "name <new name>|check-update|update|reload-plugin]"
+            "name <new name>|check-update|beta [on|off]|experimental [on|off]|"
+            "experiment <id> [on|off]|update|reload-plugin]"
         )
         sys.exit(2)
 

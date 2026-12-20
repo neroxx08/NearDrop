@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open three tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Always trust / Block, incoming progress and received files) and Settings (this PC, trusted and blocked devices, one-click update)."
+        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open three tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Deny / Always trust, incoming progress and received files) and Settings (this PC, beta channel, trusted and blocked devices, one-click update)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

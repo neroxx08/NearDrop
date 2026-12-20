@@ -22,7 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="neardropd"
 PORT_TCP=8787
 PORT_UDP=8787
-PLUGIN_FILES="plugin.json NearDropSparkles.qml NearDropPill.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropSettingsTab.qml NearDropSettings.qml"
+PLUGIN_FILES="plugin.json NearDropSparkles.qml NearDropPill.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropDeviceTab.qml NearDropSettingsTab.qml NearDropSettings.qml"
 
 BIN_DIR="${NEARDROP_BIN_DIR:-$HOME/.local/bin}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"

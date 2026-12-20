@@ -22,6 +22,7 @@ PopoutComponent {
 
     property string activeTab: "send"
     property string starsBurstKey: ""
+    property string feedbackNote: ""
 
     property string nameDraft: ""
     property bool nameDirty: false
@@ -40,6 +41,9 @@ PopoutComponent {
     signal pickReceiveFolder()
     signal checkUpdate()
     signal updateNow()
+    signal setUpdateBeta(bool enabled)
+    signal setExperimental(bool enabled)
+    signal setExperiment(string id, bool enabled)
     signal reloadPlugin()
     signal dismissNotice()
 
@@ -60,6 +64,7 @@ PopoutComponent {
     readonly property var updateInfo: safeStatus.update || ({})
     readonly property var updateLast: updateInfo.last || ({})
     readonly property var prepareInfo: safeStatus.prepare || ({})
+    readonly property var experiments: safeStatus.experiments || ({})
     readonly property var pluginInfo: safeStatus.plugin || ({})
     readonly property string deviceName: safeStatus.name || "NearDrop PC"
     readonly property var addresses: safeStatus.addresses || []
@@ -124,6 +129,79 @@ PopoutComponent {
     onActiveTabChanged: {
         if (activeTab === "receive")
             starsBurstKey = "tab-" + Date.now();
+    }
+
+    onExperimentsChanged: {
+        // The Device tab only exists while the "device_tab" experiment is on.
+        if (activeTab === "device" && !experimentOn("device_tab"))
+            activeTab = "settings";
+    }
+
+    // ------------------------------------------------------------------
+    // Experimental features (Labs) and test feedback
+    // ------------------------------------------------------------------
+
+    function experimentOn(id) {
+        return experiments.enabled === true && (experiments.active || []).indexOf(id) >= 0;
+    }
+
+    function isBetaVersion() {
+        var v = String(version || "").toLowerCase();
+        return v.indexOf("-beta") >= 0 || v.indexOf("-rc") >= 0;
+    }
+
+    function openFeedbackUrl(title, body, labels) {
+        var url = "https://github.com/neroxx08/NearDrop/issues/new"
+            + "?title=" + encodeURIComponent(title)
+            + "&body=" + encodeURIComponent(body)
+            + "&labels=" + encodeURIComponent(labels);
+        var opened = Qt.openUrlExternally(url);
+        feedbackNote = opened
+            ? "Opening GitHub in your browser. Review the issue before submitting."
+            : "Could not open a browser.";
+        return opened;
+    }
+
+    function reportExperiment(expId) {
+        var item = null;
+        var items = experiments.items || [];
+        for (var i = 0; i < items.length; i++)
+            if (items[i].id === expId)
+                item = items[i];
+        if (!item)
+            return;
+        var title = (isBetaVersion() ? "[Beta] " : "[Experimental] ") + item.name + ": bug report";
+        var lines = [
+            "### What happened",
+            "Describe what worked, what broke, or what should change.",
+            "",
+            "### Test details",
+            "- Type: Experimental feature feedback",
+            "- Experiment: " + item.name + " (" + item.id + ")",
+            "- Version: " + (version || "?"),
+            "- Channel: " + (isBetaVersion() ? "beta" : "stable"),
+            "- Beta channel option: " + (updateInfo.beta === true ? "on" : "off"),
+            "- Experimental features option: " + (experiments.enabled === true ? "on" : "off"),
+            "- System: Linux (DMS widget)",
+            "- PC: " + (deviceName || "NearDrop PC")
+        ];
+        openFeedbackUrl(title, lines.join("\n"), "beta-review,experimental");
+    }
+
+    function sendBetaFeedback() {
+        var title = "[Beta] Feedback on NearDrop " + (version || "");
+        var lines = [
+            "### What worked, what broke, or what should change",
+            "",
+            "### Test details",
+            "- Type: Beta feedback",
+            "- Version: " + (version || "?"),
+            "- Channel: " + (isBetaVersion() ? "beta" : "stable"),
+            "- Beta channel option: " + (updateInfo.beta === true ? "on" : "off"),
+            "- System: Linux (DMS widget)",
+            "- PC: " + (deviceName || "NearDrop PC")
+        ];
+        openFeedbackUrl(title, lines.join("\n"), "beta-review");
     }
 
     function changeTab(id) {
@@ -344,7 +422,7 @@ PopoutComponent {
         if (updateInfo.error)
             return "Update check failed: " + updateInfo.error;
         if (Number(updateInfo.checked_at) > 0)
-            return "NearDrop " + (version || "") + " is up to date.";
+            return "NearDrop " + (version || "") + " is up to date" + (updateInfo.beta === true ? " (beta channel)." : ".");
         return "NearDrop updates itself in one click: service, plugin files and widget reload.";
     }
 
@@ -373,11 +451,17 @@ PopoutComponent {
             radius: 24
             color: Theme.surfaceContainerHigh
 
-            readonly property var tabs: [
-                { id: "send", label: "Send", icon: "send" },
-                { id: "receive", label: "Receive", icon: "download" },
-                { id: "settings", label: "Settings", icon: "settings" }
-            ]
+            readonly property var tabs: {
+                var list = [
+                    { id: "send", label: "Send", icon: "send" },
+                    { id: "receive", label: "Receive", icon: "download" }
+                ];
+                // Experimental Device tab: only shown while the "device_tab" experiment is on.
+                if (pop.experimentOn("device_tab"))
+                    list.push({ id: "device", label: "Device", icon: "devices" });
+                list.push({ id: "settings", label: "Settings", icon: "settings" });
+                return list;
+            }
             readonly property int currentIndex: {
                 for (var i = 0; i < tabs.length; i++) {
                     if (tabs[i].id === pop.activeTab)
@@ -385,7 +469,7 @@ PopoutComponent {
                 }
                 return 0;
             }
-            readonly property real tabWidth: width / 3
+            readonly property real tabWidth: tabs.length > 0 ? width / tabs.length : width
 
             StyledRect {
                 id: indicator
@@ -549,6 +633,22 @@ PopoutComponent {
                 opacity: pop.activeTab === "receive" ? 1 : 0
                 visible: opacity > 0.01
                 enabled: pop.activeTab === "receive"
+
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: 170
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+
+            NearDropDeviceTab {
+                anchors.fill: parent
+                popout: pop
+                opacity: pop.activeTab === "device" && pop.experimentOn("device_tab") ? 1 : 0
+                visible: opacity > 0.01
+                enabled: pop.activeTab === "device" && pop.experimentOn("device_tab")
 
                 Behavior on opacity {
                     enabled: !Theme.reduceMotion
