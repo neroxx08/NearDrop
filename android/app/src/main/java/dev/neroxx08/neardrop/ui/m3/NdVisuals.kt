@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import dev.neroxx08.neardrop.data.AppSettings
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -44,9 +45,14 @@ fun Modifier.rememberEnter(
     startScale: Float = 0.96f,
     fromX: Dp = 0.dp,
 ): Modifier {
+    val calm = AppSettings.reduceMotion
+    val effectiveDelay = if (calm) 0 else delayMillis
+    val effectiveSlide = if (calm) 0.dp else slide
+    val effectiveScale = if (calm) 1f else startScale
+    val effectiveFromX = if (calm) 0.dp else fromX
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (delayMillis > 0) delay(delayMillis.toLong())
+    LaunchedEffect(effectiveDelay) {
+        if (effectiveDelay > 0) delay(effectiveDelay.toLong())
         shown = true
     }
     val progress by animateFloatAsState(
@@ -61,9 +67,9 @@ fun Modifier.rememberEnter(
     return graphicsLayer {
         val p = progress.coerceIn(0f, 1.15f)
         alpha = p.coerceIn(0f, 1f)
-        translationY = (1f - p) * slide.toPx()
-        translationX = (1f - p) * fromX.toPx()
-        val s = startScale + (1f - startScale) * p
+        translationY = (1f - p) * effectiveSlide.toPx()
+        translationX = (1f - p) * effectiveFromX.toPx()
+        val s = effectiveScale + (1f - effectiveScale) * p
         scaleX = s
         scaleY = s
     }
@@ -96,7 +102,7 @@ fun PulsingDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp, act
     Canvas(modifier.size(size + 10.dp)) {
         val s = this.size.minDimension
         val c = center
-        val t = time.value
+        val t = if (AppSettings.reduceMotion) 0f else time.value
         if (active) {
             for (ring in 0..1) {
                 val wave = (t + ring * 0.5f) % 1f

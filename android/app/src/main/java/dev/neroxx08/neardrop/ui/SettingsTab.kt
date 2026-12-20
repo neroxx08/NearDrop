@@ -90,7 +90,7 @@ fun SettingsTab(
     )
     val showPersonalization = matches(
         q,
-        "Personalization animations appearance accent color spectrum rainbow hue theme mode dark background colour color slider send animation speed stars suction force preview expressive material you",
+        "Personalization animations appearance accent color spectrum rainbow hue theme mode dark background colour color slider send animation speed stars suction force preview expressive material you presets corner roundness shape square round glow background glow effects reduce motion tab transitions",
     )
     val showMotion = matches(
         q,
@@ -122,11 +122,7 @@ fun SettingsTab(
         action()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

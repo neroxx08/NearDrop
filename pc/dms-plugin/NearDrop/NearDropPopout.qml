@@ -18,6 +18,12 @@ PopoutComponent {
     property bool starsEnabled: true
     property real starDensity: 1.0
     property real starSpeed: 1.0
+    property bool appearGlow: true
+    property bool appearMotion: true
+    property bool appearTrail: true
+    property bool appearTabAnimation: true
+    property real cornerAmount: 0.5
+    property color accentColor: Theme.primary
     property real viewportHeight: 500
 
     property string activeTab: "send"
@@ -44,10 +50,23 @@ PopoutComponent {
     signal setUpdateBeta(bool enabled)
     signal setExperimental(bool enabled)
     signal setExperiment(string experimentId, bool enabled)
+    signal setAppearance(var patch)
     signal reloadPlugin()
     signal dismissNotice()
 
     readonly property var safeStatus: status || ({})
+    readonly property var appearanceInfo: safeStatus.appearance || ({})
+    readonly property bool animationsOn: appearMotion && !Theme.reduceMotion
+    readonly property bool glowOn: appearGlow && appearMotion && !Theme.reduceMotion
+    readonly property real cornerScale: 0.35 + Math.max(0.0, Math.min(1.0, cornerAmount)) * 1.3
+    readonly property real cornerRadiusL: Math.round(Theme.cornerRadiusL * cornerScale)
+    readonly property real cornerRadiusM: Math.round(Theme.cornerRadiusM * cornerScale)
+    readonly property real cornerRadiusSmall: Math.round(Theme.cornerRadiusSmall * cornerScale)
+
+    function updateAppearance(patch) {
+        if (patch && typeof patch === "object")
+            setAppearance(patch);
+    }
     readonly property var transfer: safeStatus.transfer || ({})
     readonly property var sendJob: safeStatus.send || ({})
     readonly property var lastDone: safeStatus.last_done || ({})
@@ -443,6 +462,29 @@ PopoutComponent {
         width: parent.width
         height: pop.viewportHeight
 
+        // Soft animated accent sheen behind the tabs (off with reduced motion).
+        StyledRect {
+            id: sheen
+            visible: pop.animationsOn && pop.glowOn
+            z: -1
+            y: 0
+            width: rootArea.width * 0.45
+            height: rootArea.height
+            radius: pop.cornerRadiusL
+            color: pop.accentColor
+            opacity: 0.08
+            x: -width
+
+            NumberAnimation on x {
+                running: sheen.visible && pop.visible
+                loops: Animation.Infinite
+                from: -sheen.width
+                to: rootArea.width
+                duration: 5200
+                easing.type: Easing.InOutSine
+            }
+        }
+
         // Material 3 Expressive tab bar with sliding pill indicator
         StyledRect {
             id: tabBar
@@ -473,6 +515,36 @@ PopoutComponent {
             }
             readonly property real tabWidth: tabs.length > 0 ? width / tabs.length : width
 
+            // Pulsing glow behind the selected tab pill.
+            StyledRect {
+                id: tabGlow
+                visible: pop.animationsOn && pop.glowOn
+                x: indicator.x - 2
+                y: indicator.y - 1
+                width: indicator.width + 4
+                height: indicator.height + 2
+                radius: height / 2
+                color: pop.accentColor
+                opacity: 0.22
+
+                SequentialAnimation on opacity {
+                    running: tabGlow.visible
+                    loops: Animation.Infinite
+                    NumberAnimation {
+                        from: 0.14
+                        to: 0.38
+                        duration: 1700
+                        easing.type: Easing.InOutSine
+                    }
+                    NumberAnimation {
+                        from: 0.38
+                        to: 0.14
+                        duration: 1700
+                        easing.type: Easing.InOutSine
+                    }
+                }
+            }
+
             StyledRect {
                 id: indicator
                 x: tabBar.currentIndex * tabBar.tabWidth + 3
@@ -483,7 +555,7 @@ PopoutComponent {
                 color: Theme.primaryContainer
 
                 Behavior on x {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: Theme.expressiveDurations.expressiveFastSpatial
                         easing.type: Easing.OutBack
@@ -491,7 +563,7 @@ PopoutComponent {
                     }
                 }
                 Behavior on width {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: Theme.expressiveDurations.expressiveFastSpatial
                         easing.type: Easing.OutCubic
@@ -573,7 +645,7 @@ PopoutComponent {
             y: tabBar.height + Theme.spacingS
             width: parent.width
             height: noticeRow.implicitHeight + Theme.spacingS * 2
-            radius: Theme.cornerRadiusM
+            radius: pop.cornerRadiusM
             color: Theme.secondaryContainer
 
             RowLayout {
@@ -619,9 +691,18 @@ PopoutComponent {
                 opacity: pop.activeTab === "send" ? 1 : 0
                 visible: opacity > 0.01
                 enabled: pop.activeTab === "send"
+                scale: pop.activeTab === "send" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
+                transformOrigin: Item.Center
 
+                Behavior on scale {
+                    enabled: pop.animationsOn && pop.appearTabAnimation
+                    NumberAnimation {
+                        duration: 190
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 Behavior on opacity {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: 170
                         easing.type: Easing.OutCubic
@@ -635,9 +716,18 @@ PopoutComponent {
                 opacity: pop.activeTab === "receive" ? 1 : 0
                 visible: opacity > 0.01
                 enabled: pop.activeTab === "receive"
+                scale: pop.activeTab === "receive" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
+                transformOrigin: Item.Center
 
+                Behavior on scale {
+                    enabled: pop.animationsOn && pop.appearTabAnimation
+                    NumberAnimation {
+                        duration: 190
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 Behavior on opacity {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: 170
                         easing.type: Easing.OutCubic
@@ -651,9 +741,18 @@ PopoutComponent {
                 opacity: pop.activeTab === "device" && pop.experimentOn("device_tab") ? 1 : 0
                 visible: opacity > 0.01
                 enabled: pop.activeTab === "device" && pop.experimentOn("device_tab")
+                scale: (pop.activeTab === "device" && pop.experimentOn("device_tab")) ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
+                transformOrigin: Item.Center
 
+                Behavior on scale {
+                    enabled: pop.animationsOn && pop.appearTabAnimation
+                    NumberAnimation {
+                        duration: 190
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 Behavior on opacity {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: 170
                         easing.type: Easing.OutCubic
@@ -667,9 +766,18 @@ PopoutComponent {
                 opacity: pop.activeTab === "settings" ? 1 : 0
                 visible: opacity > 0.01
                 enabled: pop.activeTab === "settings"
+                scale: pop.activeTab === "settings" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
+                transformOrigin: Item.Center
 
+                Behavior on scale {
+                    enabled: pop.animationsOn && pop.appearTabAnimation
+                    NumberAnimation {
+                        duration: 190
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 Behavior on opacity {
-                    enabled: !Theme.reduceMotion
+                    enabled: pop.animationsOn && pop.appearTabAnimation
                     NumberAnimation {
                         duration: 170
                         easing.type: Easing.OutCubic

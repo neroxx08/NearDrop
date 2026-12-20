@@ -332,13 +332,13 @@ fun ShareScreen(
                 flightMaster.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = (AppSettings.sendFlightMillis * steps).roundToInt(),
+                        durationMillis = (AppSettings.effectiveFlightMillis * steps).roundToInt(),
                         easing = Easing { t -> t.pow(exponent) },
                     ),
                 )
                 phase = SendPhase.Sent
                 haptics.success()
-                delay(650)
+                delay(if (AppSettings.reduceMotion) 140 else 650)
                 onFinished()
             }
             return
@@ -385,7 +385,7 @@ fun ShareScreen(
                 phase = SendPhase.Sent
                 haptics.success()
                 onSent()
-                delay(650)
+                delay(if (AppSettings.reduceMotion) 140 else 650)
                 onFinished()
             } catch (cancellation: CancellationException) {
                 throw cancellation

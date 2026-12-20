@@ -1,7 +1,12 @@
 package dev.neroxx08.neardrop.ui.m3
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +48,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +60,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -74,12 +82,25 @@ fun NdButton(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val m = modifier.height(height)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !dev.neroxx08.neardrop.data.AppSettings.reduceMotion) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        label = "button-press",
+    )
+    val m = modifier
+        .height(height)
+        .graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        }
     when (style) {
         NdButtonStyle.Primary -> Button(
             onClick = onClick,
             modifier = m,
             enabled = enabled,
+            interactionSource = interaction,
             shape = CircleShape,
             contentPadding = contentPadding,
             content = content,
@@ -88,6 +109,7 @@ fun NdButton(
             onClick = onClick,
             modifier = m,
             enabled = enabled,
+            interactionSource = interaction,
             shape = CircleShape,
             contentPadding = contentPadding,
             content = content,
@@ -96,6 +118,7 @@ fun NdButton(
             onClick = onClick,
             modifier = m,
             enabled = enabled,
+            interactionSource = interaction,
             shape = CircleShape,
             contentPadding = contentPadding,
             content = content,
@@ -104,6 +127,7 @@ fun NdButton(
             onClick = onClick,
             modifier = m,
             enabled = enabled,
+            interactionSource = interaction,
             shape = CircleShape,
             contentPadding = contentPadding,
             content = content,
@@ -112,6 +136,7 @@ fun NdButton(
             onClick = onClick,
             modifier = m,
             enabled = enabled,
+            interactionSource = interaction,
             shape = CircleShape,
             contentPadding = contentPadding,
             colors = ButtonDefaults.buttonColors(

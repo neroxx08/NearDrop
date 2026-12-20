@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.3.1",
+            summary = "NearDrop 1.3.1 merges About and version into one card and makes the app much more personalizable on Android and Linux, with more animations everywhere.",
+            changes = listOf(
+                "About + Version merged: one clean card with the animated NearDrop logo, app name, version and build, channel badge plus the Open updates and What's new buttons. Nothing is duplicated anymore.",
+                "Android Personalization — Animations: one-tap presets (Expressive, Calm, Instant), Speed, Stars, Suction force, Glow and light, Tab transitions and Reduce motion.",
+                "Android Personalization — Appearance: 10 accent presets, the full-spectrum accent picker, Background level (AMOLED to Soft), Corner roundness for cards, buttons and sheets, and Background glow.",
+                "More animation: a slow drifting accent aurora behind the app, springy press scale on buttons, a breathing NearDrop logo on About and Updates, and calm fade transitions when Reduce motion is on.",
+                "Linux Personalization: new accent_hue, corners, glow, motion, trail and tab_animation appearance settings with a searchable Personalization section in the widget (accent presets and hue, Stars, Speed, Corner roundness, Glow, Animations, Star trails, Tab animation).",
+                "Linux animations: animated accent sheen behind the tabs, pulsing glow behind the tab bar, scale and fade tab transitions, corner-following cards, and stars that follow trail / motion / glow.",
+                "Linux About & updates: the Updates screen now includes About (description, service and widget versions, credits), so About and version live together.",
+                "Version 1.3.1 (Android versionCode 61, Linux service, CLI and widget 1.3.1).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.3.0",
             summary = "NearDrop 1.3.0 makes setup and sharing simpler, adds a dedicated Updates screen on Android and Linux, and fixes the bugs reported since 1.2.6. Wi-Fi Direct comes later in Experimental features.",
             changes = listOf(

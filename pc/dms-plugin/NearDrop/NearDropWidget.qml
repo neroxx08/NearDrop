@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.3.0"
+    readonly property string pluginVersion: "1.3.1"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -20,6 +20,17 @@ PluginComponent {
     readonly property var appearanceInfo: status.appearance || ({})
     readonly property real starDensity: Math.max(0.2, Math.min(1.8, Number(appearanceInfo.stars) || 1.0))
     readonly property real starSpeed: Math.max(0.4, Math.min(2.0, Number(appearanceInfo.speed) || 1.0))
+    readonly property real appearCorners: Math.max(0.0, Math.min(1.0, Number(appearanceInfo.corners !== undefined && appearanceInfo.corners !== null ? appearanceInfo.corners : 0.5)))
+    readonly property bool appearGlow: appearanceInfo.glow !== false
+    readonly property bool appearMotion: appearanceInfo.motion !== false
+    readonly property bool appearTrail: appearanceInfo.trail !== false
+    readonly property bool appearTabAnimation: appearanceInfo.tab_animation !== false
+    readonly property color appearAccent: {
+        var h = appearanceInfo.accent_hue;
+        if (h !== null && h !== undefined && !isNaN(Number(h)))
+            return Qt.hsla(Number(h) / 360, 0.62, 0.62, 1);
+        return Theme.primary;
+    }
 
     // One-click self update state
     property string updatePhase: "idle"
@@ -677,6 +688,27 @@ PluginComponent {
         }, 20000);
     }
 
+    // Appearance: accent hue, corner roundness, glow, motion, star trails, tab animation.
+    function setAppearance(patch) {
+        if (!patch || typeof patch !== "object")
+            return;
+        var next = JSON.parse(JSON.stringify(root.status || {}));
+        var cur = next.appearance || ({});
+        for (var key in patch)
+            cur[key] = patch[key];
+        next.appearance = cur;
+        root.status = next;
+        requestJson("POST", "/appearance", patch, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                var latest = JSON.parse(JSON.stringify(root.status || {}));
+                latest.appearance = data.appearance || latest.appearance || {};
+                root.status = latest;
+            } else {
+                setNotice(friendlyError(data, code));
+            }
+        }, 10000);
+    }
+
     // One click: check if needed, download, install service + plugin files, reload widget.
     function updateNow() {
         if (updateInProgress)
@@ -806,6 +838,12 @@ PluginComponent {
             starsEnabled: root.starsEnabled
             starDensity: root.starDensity
             starSpeed: root.starSpeed
+            appearGlow: root.appearGlow
+            appearMotion: root.appearMotion
+            appearTrail: root.appearTrail
+            appearTabAnimation: root.appearTabAnimation
+            cornerAmount: root.appearCorners
+            accentColor: root.appearAccent
             viewportHeight: 500
 
             onResolveRequest: (id, decision) => root.resolveRequest(id, decision)
@@ -828,6 +866,7 @@ PluginComponent {
             onSetUpdateBeta: enabled => root.setUpdateBeta(enabled)
             onSetExperimental: enabled => root.setExperimental(enabled)
             onSetExperiment: (experimentId, enabled) => root.setExperiment(experimentId, enabled)
+            onSetAppearance: patch => root.setAppearance(patch)
             onReloadPlugin: root.requestPluginReload("manual")
             onDismissNotice: root.setNotice("")
         }

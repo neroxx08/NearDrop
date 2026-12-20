@@ -336,8 +336,9 @@ fun LiteApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        dev.neroxx08.neardrop.ui.AuroraBackground(modifier = Modifier.fillMaxSize())
         androidx.compose.material3.Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 Box(

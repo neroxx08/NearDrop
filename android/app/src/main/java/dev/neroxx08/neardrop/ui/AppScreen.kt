@@ -519,21 +519,26 @@ fun AppScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            AuroraBackground(modifier = Modifier.fillMaxSize())
             BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
 
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
-                    (
-                        fadeIn(tween(240)) +
-                            slideInHorizontally(tween(320)) { it / 10 * dir } +
-                            scaleIn(initialScale = 0.985f, animationSpec = tween(320))
-                        ) togetherWith (
-                        fadeOut(tween(180)) +
-                            slideOutHorizontally(tween(220)) { -it / 14 * dir } +
-                            scaleOut(targetScale = 0.985f, animationSpec = tween(220))
-                        )
+                    if (!AppSettings.tabAnimations || AppSettings.reduceMotion) {
+                        fadeIn(tween(130)) togetherWith fadeOut(tween(100))
+                    } else {
+                        (
+                            fadeIn(tween(240)) +
+                                slideInHorizontally(tween(320)) { it / 10 * dir } +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(320))
+                            ) togetherWith (
+                            fadeOut(tween(180)) +
+                                slideOutHorizontally(tween(220)) { -it / 14 * dir } +
+                                scaleOut(targetScale = 0.985f, animationSpec = tween(220))
+                            )
+                    }
                 },
                 label = "tab-content",
                 modifier = Modifier.fillMaxSize(),

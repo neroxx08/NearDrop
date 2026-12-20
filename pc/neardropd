@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -63,7 +63,18 @@ ACCENTS = {
     "sunset": (255, 138, 101),
 }
 THEMES = ("dark", "light", "system")
-DEFAULT_APPEARANCE = {"theme": "dark", "accent": "ocean", "speed": 1.0, "stars": 1.0}
+DEFAULT_APPEARANCE = {
+    "theme": "dark",
+    "accent": "ocean",
+    "speed": 1.0,
+    "stars": 1.0,
+    "accent_hue": None,
+    "corners": 0.5,
+    "glow": True,
+    "motion": True,
+    "trail": True,
+    "tab_animation": True,
+}
 
 # Update check (Linux releases, linux-v tags).
 UPDATE_RELEASES_URL = "https://api.github.com/repos/neroxx08/NearDrop/releases?per_page=20"
@@ -274,11 +285,22 @@ def load_state():
         clean["theme"] = appearance["theme"]
     if appearance.get("accent") in ACCENTS:
         clean["accent"] = appearance["accent"]
-    for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5)):
+    for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5), ("corners", 0.0, 1.0)):
         try:
             clean[key] = max(low, min(high, float(appearance.get(key, clean[key]))))
         except (TypeError, ValueError):
             pass
+    hue = appearance.get("accent_hue")
+    if hue is None:
+        clean["accent_hue"] = None
+    else:
+        try:
+            clean["accent_hue"] = max(0.0, min(360.0, float(hue)))
+        except (TypeError, ValueError):
+            clean["accent_hue"] = None
+    for key in ("glow", "motion", "trail", "tab_animation"):
+        if isinstance(appearance.get(key), bool):
+            clean[key] = appearance[key]
     state["appearance"] = clean
     state["update_beta"] = bool(state.get("update_beta", False))
     state["experimental_enabled"] = bool(state.get("experimental_enabled", False))
@@ -2991,12 +3013,23 @@ class Handler(BaseHTTPRequestHandler):
                 current["theme"] = data["theme"]
             if data.get("accent") in ACCENTS:
                 current["accent"] = data["accent"]
-            for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5)):
+            for key, low, high in (("speed", 0.5, 1.6), ("stars", 0.3, 1.5), ("corners", 0.0, 1.0)):
                 if key in data:
                     try:
                         current[key] = max(low, min(high, float(data[key])))
                     except (TypeError, ValueError):
                         pass
+            if "accent_hue" in data:
+                if data.get("accent_hue") is None:
+                    current["accent_hue"] = None
+                else:
+                    try:
+                        current["accent_hue"] = max(0.0, min(360.0, float(data["accent_hue"])))
+                    except (TypeError, ValueError):
+                        pass
+            for key in ("glow", "motion", "trail", "tab_animation"):
+                if key in data and isinstance(data.get(key), bool):
+                    current[key] = data[key]
             with LOCK:
                 STATE["appearance"] = current
                 save_state()

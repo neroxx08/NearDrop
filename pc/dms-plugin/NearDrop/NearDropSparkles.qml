@@ -19,8 +19,11 @@ Item {
     property real burstOriginY: 0.4
     property real burstSize: 1.0
     property string burstKey: ""
+    property bool trailEnabled: true
+    property bool motionEnabled: true
+    property bool glow: true
 
-    readonly property bool motionOn: running && !(typeof Theme !== "undefined" && Theme && Theme.reduceMotion)
+    readonly property bool motionOn: running && motionEnabled && !(typeof Theme !== "undefined" && Theme && Theme.reduceMotion)
 
     property real elapsed: 0
     property real burstStart: -100
@@ -121,6 +124,9 @@ Item {
             ctx.clearRect(0, 0, width, height);
             if (width < 2 || height < 2 || !root.running)
                 return;
+            // Reduced motion: no drifting stars and no burst.
+            if (!root.motionOn)
+                return;
 
             var w = width;
             var h = height;
@@ -150,12 +156,12 @@ Item {
                 var col = s.pick < 0.55 ? root.starColor : (s.pick < 0.8 ? root.accentColor : root.coolColor);
 
                 // Soft dark halo keeps the stars readable on light wallpapers.
-                ctx.fillStyle = "rgba(0,0,0," + (alpha * 0.10).toFixed(3) + ")";
+                ctx.fillStyle = "rgba(0,0,0," + (alpha * (root.glow ? 0.10 : 0.04)).toFixed(3) + ")";
                 ctx.beginPath();
                 ctx.arc(x, y, radius * 3.4, 0, Math.PI * 2);
                 ctx.fill();
 
-                if (s.trail && !staticMode) {
+                if (s.trail && root.trailEnabled && !staticMode) {
                     var trailLen = 5 + 20 * absorb;
                     ctx.strokeStyle = root.css(col, alpha * 0.32);
                     ctx.lineWidth = Math.max(0.8, radius * 0.9);
@@ -166,10 +172,12 @@ Item {
                     ctx.stroke();
                 }
 
-                ctx.fillStyle = root.css(col, alpha * 0.2);
-                ctx.beginPath();
-                ctx.arc(x, y, radius * 3.2, 0, Math.PI * 2);
-                ctx.fill();
+                if (root.glow) {
+                    ctx.fillStyle = root.css(col, alpha * 0.2);
+                    ctx.beginPath();
+                    ctx.arc(x, y, radius * 3.2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
 
                 ctx.fillStyle = root.css(col, alpha);
                 ctx.beginPath();
@@ -191,7 +199,7 @@ Item {
             }
 
             // Sparkle burst on request arrival / tab change / action.
-            if (root.burstStart > 0 && root.motionOn) {
+            if (root.burstStart > 0 && root.motionOn && root.glow) {
                 var bp = (t - root.burstStart) / 1.05;
                 if (bp >= 0 && bp <= 1) {
                     var cx = w * root.burstOriginX;

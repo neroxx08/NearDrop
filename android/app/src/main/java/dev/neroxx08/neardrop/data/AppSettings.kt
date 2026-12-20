@@ -37,6 +37,11 @@ object AppSettings {
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
     private const val KEY_LITE_MODE = "lite_mode"
     private const val KEY_ONBOARDED = "onboarded"
+    private const val KEY_CORNER = "corner_roundness"
+    private const val KEY_TAB_ANIM = "tab_animations"
+    private const val KEY_GLOW = "glow_effects"
+    private const val KEY_REDUCE_MOTION = "reduce_motion"
+    private const val KEY_BG_FX = "background_fx"
     private const val KEY_PROFILE_TIER = "profile_tier"
     private const val KEY_ISLAND_ENABLED = "island_enabled"
     private const val KEY_ISLAND_ACCENT = "island_accent"
@@ -100,6 +105,26 @@ object AppSettings {
     var animSuction by mutableStateOf(0.5f)
         private set
 
+    /** Interface roundness: 0 = square-ish, 0.5 = default, 1 = extra round. */
+    var cornerRoundness by mutableStateOf(0.5f)
+        private set
+
+    /** Animated tab transitions. */
+    var tabAnimations by mutableStateOf(true)
+        private set
+
+    /** Glow, light and star effects on the send/receive screens. */
+    var glowEffects by mutableStateOf(true)
+        private set
+
+    /** Reduced motion: short, calm transitions and no drifting stars. */
+    var reduceMotion by mutableStateOf(false)
+        private set
+
+    /** Soft animated color glow behind the app content. */
+    var backgroundFx by mutableStateOf(true)
+        private set
+
     /** Number of stars in the top light, from the star slider (12..140). */
     val sendStarCount: Int
         get() = (12f + animStars.coerceIn(0f, 1f) * 128f).roundToInt()
@@ -111,6 +136,14 @@ object AppSettings {
     /** Suction curve: 1.5 (gentle) to 3.1 (strong); higher pulls harder at the end. */
     val sendSuctionExponent: Float
         get() = 1.5f + animSuction.coerceIn(0f, 1f) * 1.6f
+
+    /** Short flight time when reduced motion is on. */
+    val effectiveFlightMillis: Int
+        get() = if (reduceMotion) 140 else sendFlightMillis
+
+    /** Corner radius multiplier derived from the roundness slider (0.4x .. 1.6x). */
+    val cornerFactor: Float
+        get() = 0.4f + cornerRoundness.coerceIn(0f, 1f) * 1.2f
 
     /** True when update checks also accept GitHub pre-releases. */
     var updateBeta by mutableStateOf(false)
@@ -187,6 +220,11 @@ object AppSettings {
         animSpeed = prefs.getFloat(KEY_ANIM_SPEED, 0.5f).coerceIn(0f, 1f)
         animStars = prefs.getFloat(KEY_ANIM_STARS, 0.35f).coerceIn(0f, 1f)
         animSuction = prefs.getFloat(KEY_ANIM_SUCTION, 0.5f).coerceIn(0f, 1f)
+        cornerRoundness = prefs.getFloat(KEY_CORNER, 0.5f).coerceIn(0f, 1f)
+        tabAnimations = prefs.getBoolean(KEY_TAB_ANIM, true)
+        glowEffects = prefs.getBoolean(KEY_GLOW, true)
+        reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false)
+        backgroundFx = prefs.getBoolean(KEY_BG_FX, true)
         updateBeta = prefs.getBoolean(KEY_UPDATE_BETA, false)
         updateAuto = prefs.getBoolean(KEY_UPDATE_AUTO, false)
         pendingUpdatePath = prefs.getString(KEY_PENDING_PATH, null)
@@ -263,6 +301,37 @@ object AppSettings {
         if (next == animSuction) return
         animSuction = next
         prefs(context).edit().putFloat(KEY_ANIM_SUCTION, next).apply()
+    }
+
+    fun setCornerRoundness(context: Context, value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == cornerRoundness) return
+        cornerRoundness = next
+        prefs(context).edit().putFloat(KEY_CORNER, next).apply()
+    }
+
+    fun setTabAnimations(context: Context, enabled: Boolean) {
+        if (tabAnimations == enabled) return
+        tabAnimations = enabled
+        prefs(context).edit().putBoolean(KEY_TAB_ANIM, enabled).apply()
+    }
+
+    fun setGlowEffects(context: Context, enabled: Boolean) {
+        if (glowEffects == enabled) return
+        glowEffects = enabled
+        prefs(context).edit().putBoolean(KEY_GLOW, enabled).apply()
+    }
+
+    fun setReduceMotion(context: Context, enabled: Boolean) {
+        if (reduceMotion == enabled) return
+        reduceMotion = enabled
+        prefs(context).edit().putBoolean(KEY_REDUCE_MOTION, enabled).apply()
+    }
+
+    fun setBackgroundFx(context: Context, enabled: Boolean) {
+        if (backgroundFx == enabled) return
+        backgroundFx = enabled
+        prefs(context).edit().putBoolean(KEY_BG_FX, enabled).apply()
     }
 
     fun setRefreshRate(context: Context, hz: Int) {

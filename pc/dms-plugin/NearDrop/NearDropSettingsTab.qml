@@ -35,6 +35,40 @@ Item {
     readonly property string updateSummary: popout ? popout.updateText() : ""
     readonly property bool updateHasError: !!(updateInfo.error || (updateLast && updateLast.ok === false && updateLast.error) || updatePhase === "error")
 
+    // Personalization (daemon appearance via popout.appearanceInfo)
+    readonly property var appearanceInfo: popout ? (popout.appearanceInfo || ({})) : ({})
+    readonly property string accentId: String(appearanceInfo.accent || "ocean")
+    readonly property var customHue: appearanceInfo.accent_hue
+    readonly property bool hasCustomHue: customHue !== null && customHue !== undefined && !isNaN(Number(customHue))
+    readonly property real hueValue: hasCustomHue ? Math.max(0, Math.min(360, Number(customHue))) : 197
+    readonly property real starsValue: Math.max(0.3, Math.min(1.5, Number(appearanceInfo.stars !== undefined && appearanceInfo.stars !== null ? appearanceInfo.stars : 1.0)))
+    readonly property real speedValue: Math.max(0.5, Math.min(1.6, Number(appearanceInfo.speed !== undefined && appearanceInfo.speed !== null ? appearanceInfo.speed : 1.0)))
+    readonly property real cornersValue: Math.max(0.0, Math.min(1.0, Number(appearanceInfo.corners !== undefined && appearanceInfo.corners !== null ? appearanceInfo.corners : 0.5)))
+    readonly property bool glowOn: appearanceInfo.glow !== false
+    readonly property bool motionOn: appearanceInfo.motion !== false
+    readonly property bool trailOn: appearanceInfo.trail !== false
+    readonly property bool tabAnimOn: appearanceInfo.tab_animation !== false
+    readonly property var accentPresets: [
+        { id: "ocean", label: "Ocean", color: "#4CC5F2" },
+        { id: "violet", label: "Violet", color: "#9678FF" },
+        { id: "emerald", label: "Emerald", color: "#3DDC84" },
+        { id: "sunset", label: "Sunset", color: "#FF8A65" }
+    ]
+    readonly property var hueSwatches: [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]
+
+    function applyAppearance(patch) {
+        if (tab.popout && patch && typeof patch === "object")
+            tab.popout.updateAppearance(patch);
+    }
+
+    function stepAppearance(key, delta, low, high) {
+        var cur = key === "stars" ? tab.starsValue : (key === "speed" ? tab.speedValue : tab.cornersValue);
+        var next = Math.round(Math.max(low, Math.min(high, cur + delta)) * 100) / 100;
+        var patch = {};
+        patch[key] = next;
+        tab.applyAppearance(patch);
+    }
+
     onActiveChanged: {
         if (!active) {
             updatesView = false;
@@ -58,11 +92,12 @@ Item {
     }
 
     readonly property bool showThisPc: matches("this pc name address port service widget save folder receive folder change open folder computer device")
-    readonly property bool showUpdates: matches("updates update version beta channel check install upgrade release feedback bug report")
+    readonly property bool showUpdates: matches("about updates update version beta channel check install upgrade release feedback bug report near drop info")
+    readonly property bool showPersonalization: matches("personalization appearance accent color colour hue spectrum stars speed animation animations corners roundness glow motion reduce motion trails trail tab animation custom theme")
     readonly property bool showTrusted: matches("trusted trust devices whitelist allow untrust block")
     readonly property bool showBlocked: matches("blocked blacklist unblock devices")
     readonly property bool showExperiments: matches("experimental features labs tests device tab science")
-    readonly property bool anyVisible: showThisPc || showUpdates || showTrusted || showBlocked || showExperiments
+    readonly property bool anyVisible: showThisPc || showUpdates || showPersonalization || showTrusted || showBlocked || showExperiments
 
     // ------------------------------------------------------------------
     // Main settings list (searchable categories)
@@ -261,7 +296,7 @@ Item {
                         visible: tab.pluginMismatch
                         width: parent.width
                         height: pluginWarnRow.implicitHeight + Theme.spacingM * 2
-                        radius: Theme.cornerRadiusL
+                        radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                         color: Theme.errorContainer
 
                         RowLayout {
@@ -354,12 +389,290 @@ Item {
             }
 
             // ----------------------------------------------------------
-            // Updates: doorway to the dedicated Updates screen
+            // Personalization: accent, hue, stars, speed, corners, effects
+            // ----------------------------------------------------------
+            StyledText {
+                visible: tab.showPersonalization
+                width: parent.width
+                text: "Personalization"
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.DemiBold
+                color: Theme.surfaceVariantText
+            }
+
+            DCard {
+                visible: tab.showPersonalization
+                width: parent.width
+                pad: Theme.spacingL
+                height: personalizationBody.implicitHeight + pad * 2
+
+                Column {
+                    id: personalizationBody
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    StyledText {
+                        width: parent.width
+                        text: "Accent presets"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.surfaceVariantText
+                    }
+
+                    GridLayout {
+                        width: parent.width
+                        columns: 2
+                        columnSpacing: Theme.spacingS
+                        rowSpacing: Theme.spacingS
+
+                        Repeater {
+                            model: tab.accentPresets
+
+                            delegate: DButton {
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                iconName: "palette"
+                                variant: !tab.hasCustomHue && tab.accentId === modelData.id ? "filled" : "tonal"
+                                buttonHeight: 34
+                                enabled: tab.online
+                                onClicked: tab.applyAppearance({ "accent": modelData.id, "accent_hue": null })
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Custom accent color"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.surfaceVariantText
+                    }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: 4
+
+                        Repeater {
+                            model: tab.hueSwatches
+
+                            delegate: Rectangle {
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                radius: 10
+                                color: Qt.hsla(Number(modelData) / 360, 0.62, 0.62, 1)
+                                border.width: tab.hasCustomHue && Math.abs(tab.hueValue - Number(modelData)) < 4 ? 2 : 0
+                                border.color: Theme.surfaceText
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: tab.applyAppearance({ "accent_hue": Number(modelData) })
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        Rectangle {
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            radius: 11
+                            color: Qt.hsla(tab.hueValue / 360, 0.62, 0.62, 1)
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Hue · " + Math.round(tab.hueValue) + "°" + (tab.hasCustomHue ? " (custom)" : " (preset)")
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceText
+                        }
+                        DButton {
+                            text: "−"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.applyAppearance({ "accent_hue": (Math.round(tab.hueValue) - 15 + 360) % 360 })
+                        }
+                        DButton {
+                            text: "+"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.applyAppearance({ "accent_hue": (Math.round(tab.hueValue) + 15) % 360 })
+                        }
+                    }
+
+                    DButton {
+                        width: parent.width
+                        visible: tab.hasCustomHue
+                        text: "Use preset accent color"
+                        iconName: "restart_alt"
+                        variant: "outlined"
+                        buttonHeight: 32
+                        enabled: tab.online
+                        onClicked: tab.applyAppearance({ "accent_hue": null })
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Stars"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.surfaceVariantText
+                    }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Density · " + tab.starsValue.toFixed(1)
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceText
+                        }
+                        DButton {
+                            text: "−"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("stars", -0.1, 0.3, 1.5)
+                        }
+                        DButton {
+                            text: "+"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("stars", 0.1, 0.3, 1.5)
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Animation speed"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.surfaceVariantText
+                    }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Speed · " + tab.speedValue.toFixed(1) + "×"
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceText
+                        }
+                        DButton {
+                            text: "−"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("speed", -0.1, 0.5, 1.6)
+                        }
+                        DButton {
+                            text: "+"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("speed", 0.1, 0.5, 1.6)
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Corner roundness"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.surfaceVariantText
+                    }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Roundness · " + Math.round(tab.cornersValue * 100) + "%"
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceText
+                        }
+                        DButton {
+                            text: "−"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("corners", -0.1, 0.0, 1.0)
+                        }
+                        DButton {
+                            text: "+"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            minimumWidth: 34
+                            enabled: tab.online
+                            onClicked: tab.stepAppearance("corners", 0.1, 0.0, 1.0)
+                        }
+                    }
+
+                    DButton {
+                        width: parent.width
+                        text: "Glow effects: " + (tab.glowOn ? "on" : "off")
+                        iconName: tab.glowOn ? "toggle_on" : "toggle_off"
+                        variant: "tonal"
+                        buttonHeight: 34
+                        enabled: tab.online
+                        onClicked: tab.applyAppearance({ "glow": !tab.glowOn })
+                    }
+                    DButton {
+                        width: parent.width
+                        text: "Animations: " + (tab.motionOn ? "on" : "off")
+                        iconName: tab.motionOn ? "toggle_on" : "toggle_off"
+                        variant: "tonal"
+                        buttonHeight: 34
+                        enabled: tab.online
+                        onClicked: tab.applyAppearance({ "motion": !tab.motionOn })
+                    }
+                    DButton {
+                        width: parent.width
+                        text: "Star trails: " + (tab.trailOn ? "on" : "off")
+                        iconName: tab.trailOn ? "toggle_on" : "toggle_off"
+                        variant: "tonal"
+                        buttonHeight: 34
+                        enabled: tab.online
+                        onClicked: tab.applyAppearance({ "trail": !tab.trailOn })
+                    }
+                    DButton {
+                        width: parent.width
+                        text: "Tab animation: " + (tab.tabAnimOn ? "on" : "off")
+                        iconName: tab.tabAnimOn ? "toggle_on" : "toggle_off"
+                        variant: "tonal"
+                        buttonHeight: 34
+                        enabled: tab.online
+                        onClicked: tab.applyAppearance({ "tab_animation": !tab.tabAnimOn })
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Animations off shows static cards and no drifting stars. Settings sync with neardropd, so the Android app and widget keep one shared appearance."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // ----------------------------------------------------------
+            // About & updates: doorway to the dedicated screen
             // ----------------------------------------------------------
             StyledText {
                 visible: tab.showUpdates
                 width: parent.width
-                text: "Updates"
+                text: "About & updates"
                 font.pixelSize: Theme.fontSizeSmall
                 font.weight: Font.DemiBold
                 color: Theme.surfaceVariantText
@@ -387,7 +700,7 @@ Item {
                         }
                         StyledText {
                             Layout.fillWidth: true
-                            text: "Updates"
+                            text: "About & updates"
                             font.pixelSize: Theme.fontSizeLarge
                             font.weight: Font.Medium
                             color: Theme.surfaceText
@@ -410,7 +723,7 @@ Item {
 
                     DButton {
                         width: parent.width
-                        text: "Open updates"
+                        text: "Open about & updates"
                         iconName: "system_update"
                         variant: "filled"
                         buttonHeight: 40
@@ -507,7 +820,7 @@ Item {
 
                                 width: parent.width
                                 height: trustedLayout.implicitHeight + Theme.spacingM * 2
-                                radius: Theme.cornerRadiusL
+                                radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                                 color: Theme.chipSurface
 
                                 RowLayout {
@@ -520,7 +833,7 @@ Item {
                                     StyledRect {
                                         Layout.preferredWidth: 34
                                         Layout.preferredHeight: 34
-                                        radius: Theme.cornerRadiusM
+                                        radius: tab.popout ? tab.popout.cornerRadiusM : Theme.cornerRadiusM
                                         color: Theme.secondaryContainer
 
                                         DIcon {
@@ -646,7 +959,7 @@ Item {
 
                                 width: parent.width
                                 height: blockedLayout.implicitHeight + Theme.spacingM * 2
-                                radius: Theme.cornerRadiusL
+                                radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                                 color: Theme.chipSurface
 
                                 RowLayout {
@@ -659,7 +972,7 @@ Item {
                                     StyledRect {
                                         Layout.preferredWidth: 34
                                         Layout.preferredHeight: 34
-                                        radius: Theme.cornerRadiusM
+                                        radius: tab.popout ? tab.popout.cornerRadiusM : Theme.cornerRadiusM
                                         color: Theme.errorContainer
 
                                         DIcon {
@@ -894,7 +1207,7 @@ Item {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: "Updates"
+                    text: "About & updates"
                     font.pixelSize: Theme.fontSizeXL
                     font.weight: Font.DemiBold
                     color: Theme.surfaceText
@@ -1065,6 +1378,48 @@ Item {
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.primary
                         wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            DCard {
+                width: parent.width
+                pad: Theme.spacingL
+                height: aboutBody.implicitHeight + pad * 2
+
+                Column {
+                    id: aboutBody
+                    width: parent.width
+                    spacing: Theme.spacingS
+
+                    StyledText {
+                        width: parent.width
+                        text: "About NearDrop"
+                        font.pixelSize: Theme.fontSizeLarge
+                        font.weight: Font.Medium
+                        color: Theme.surfaceText
+                    }
+                    StyledText {
+                        width: parent.width
+                        text: "Share files, photos and text in a tap, on Wi-Fi or with NFC. No account, no cloud, no cable."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+                    StyledText {
+                        width: parent.width
+                        text: "Service version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
+                            + " · Widget version " + (tab.pluginInfo.version ? String(tab.pluginInfo.version) : "unknown")
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+                    StyledText {
+                        width: parent.width
+                        text: "Made by neroxx08 · github.com/neroxx08/NearDrop"
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WrapAnywhere
                     }
                 }
             }

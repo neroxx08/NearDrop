@@ -53,7 +53,7 @@ Item {
                 visible: !tab.online
                 width: parent.width
                 height: offlineRow.implicitHeight + Theme.spacingM * 2
-                radius: Theme.cornerRadiusL
+                radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                 color: Theme.errorContainer
 
                 RowLayout {
@@ -147,7 +147,7 @@ Item {
 
                             width: parent.width
                             height: trustedLayout.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
+                            radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                             color: Theme.chipSurface
 
                             RowLayout {
@@ -160,7 +160,7 @@ Item {
                                 StyledRect {
                                     Layout.preferredWidth: 34
                                     Layout.preferredHeight: 34
-                                    radius: Theme.cornerRadiusM
+                                    radius: tab.popout ? tab.popout.cornerRadiusM : Theme.cornerRadiusM
                                     color: Theme.secondaryContainer
 
                                     DIcon {
@@ -280,7 +280,7 @@ Item {
 
                             width: parent.width
                             height: blockedLayout.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
+                            radius: tab.popout ? tab.popout.cornerRadiusL : Theme.cornerRadiusL
                             color: Theme.chipSurface
 
                             RowLayout {
@@ -293,7 +293,7 @@ Item {
                                 StyledRect {
                                     Layout.preferredWidth: 34
                                     Layout.preferredHeight: 34
-                                    radius: Theme.cornerRadiusM
+                                    radius: tab.popout ? tab.popout.cornerRadiusM : Theme.cornerRadiusM
                                     color: Theme.errorContainer
 
                                     DIcon {

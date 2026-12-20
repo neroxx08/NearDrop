@@ -2,6 +2,11 @@ package dev.neroxx08.neardrop.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -166,7 +172,27 @@ fun UpdateSettingsSheet(
                     .padding(top = 24.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BrandMark(size = 84.dp)
+                if (AppSettings.reduceMotion) {
+                    BrandMark(size = 84.dp)
+                } else {
+                    val logoPulse = rememberInfiniteTransition(label = "update-logo")
+                    val logoScale by logoPulse.animateFloat(
+                        initialValue = 1f,
+                        targetValue = if (busy) 1.08f else 1.045f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = if (busy) 700 else 1800, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "update-logo-scale",
+                    )
+                    BrandMark(
+                        size = 84.dp,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = logoScale
+                            scaleY = logoScale
+                        },
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = "NearDrop",

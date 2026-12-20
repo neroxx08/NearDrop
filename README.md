@@ -2,14 +2,24 @@
 
 Share files, photos and folders between Android and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Android](https://img.shields.io/badge/Android-1.3.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.3.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-1.3.1-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.3.1-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.3.0** release (`android-v1.3.0`) and a **Linux (PC) 1.3.0** release (`linux-v1.3.0`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.3.1** release (`android-v1.3.1`) and a **Linux (PC) 1.3.1** release (`linux-v1.3.1`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in 1.3.0 — easier setup and sharing, dedicated Updates screen, bug fixes (Android + Linux):**
+**New in 1.3.1 — About + Version merged, much more personalization, more animations (Android + Linux):**
+
+- **About + Version merged.** One card shows the animated NearDrop logo, app name, version and build, channel badge plus **Open updates** and **What's new**. Nothing is duplicated. On Linux the Updates screen is now **About & updates** (logo, version, channel, checks, beta/auto, What's new, feedback and an About block with service and widget versions).
+- **Android Personalization, Animations tab.** One-tap presets (**Expressive**, **Calm**, **Instant**), Speed, Stars, Suction force, **Glow and light**, **Tab transitions** and **Reduce motion**.
+- **Android Personalization, Appearance tab.** 10 accent presets, the full-spectrum accent picker, **Background** level (AMOLED to Soft), **Corner roundness** for cards, buttons and sheets, and **Background glow**.
+- **New animations on Android.** A slow drifting accent aurora behind the app, springy press scale on buttons, a breathing NearDrop logo on About and Updates, calm fades when Reduce motion is on, and a shorter send in Instant mode.
+- **Linux Personalization.** New appearance settings: `accent_hue` (custom hue on top of the preset accents), `corners` (0–1 roundness), `glow`, `motion`, `trail` and `tab_animation`. The widget Settings has a searchable **Personalization** section: accent presets and hue, Stars, Speed, Corner roundness, Glow effects, Animations, Star trails and Tab animation.
+- **New animations on Linux.** Animated accent sheen behind the tabs, pulsing glow behind the tab bar, scale + fade tab transitions, cards that follow the corner roundness, and stars that follow trail / motion / glow.
+- **Version 1.3.1** (Android versionCode 61; Linux service, CLI and widget 1.3.1).
+
+**In 1.3.0 — easier setup and sharing, dedicated Updates screen, bug fixes (Android + Linux):**
 
 - **Get started.** On a fresh install Android shows a short setup guide: name the phone, turn on background receiving, allow battery and check Wi-Fi. Open it again from **Settings → Sharing → Setup guide**.
 - **Dedicated Updates screen.** Big NearDrop logo, version, one big **Check updates** button, **Receive beta versions** toggle, **Update automatically** toggle and **What's new**. Android: **Settings → App → Updates**. Linux: widget **Settings → Updates** (with Back, round logo, version, channel and big **Check updates**).
@@ -66,8 +76,8 @@ NearDrop is available as an **Android 1.3.0** release (`android-v1.3.0`) and a *
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
-| **Android** | **1.3.0** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.0) | [`NearDrop-android-1.3.0.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.3.0/NearDrop-android-1.3.0.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.3.0** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.3.0) | [`NearDrop-linux-1.3.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.3.0/NearDrop-linux-1.3.0.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
+| **Android** | **1.3.1** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.1) | [`NearDrop-android-1.3.1.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.3.1/NearDrop-android-1.3.1.apk) | Android 9 (API 28) or newer |
+| **Linux (PC)** | **1.3.1** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.3.1) | [`NearDrop-linux-1.3.1.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.3.1/NearDrop-linux-1.3.1.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
 
 Both versions speak the same protocol and work together. All releases are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -88,7 +98,7 @@ Both versions speak the same protocol and work together. All releases are on the
 - **Send text to a PC** — share text from any app, pick a trusted PC and NearDrop copies it to the PC clipboard (`POST /v1/clip`).
 - **Trusted / Blocked** — **Settings → Devices** shows This phone, Known devices, **Trusted devices · Whitelist** (Untrust / Block) and **Blocked devices · Blacklist** (Unblock). **Add device** scans nearby PCs/phones (Add / Trust / Block) or accepts a PC address (IP or IP:port), with no pairing code.
 - **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Deny** actions (**Block** only after more than 3 requests in 5 minutes). On Xiaomi, Redmi and POCO phones with HyperOS 3, these notifications also appear in the Hyper Island / Super Island (white NearDrop mark and **NearDrop request** text when collapsed, sender and size on both sides and Allow once / Always trust / Deny buttons on requests, live progress bar and progress ring while receiving, short confirmation on arrival); standard notifications remain the fallback everywhere else.
-- **Material 3 Expressive** — official Compose Material 3 Expressive components, expressive motion, draggable pill tab bar, accent color picker, light/dark theme, Lite mode, built-in updater and What's new page.
+- **Material 3 Expressive** — official Compose Material 3 Expressive components, expressive motion, draggable pill tab bar, accent presets and full-spectrum color picker, background level, corner roundness, glow and motion switches, aurora background, Lite mode, built-in updater and What's new page.
 - **Reset on upgrade** — the old 1.0 paired device list is cleared once (storage schema 2); the trusted list starts empty.
 
 ### Linux (PC)
@@ -105,7 +115,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download `NearDrop-android-1.3.0.apk` from the [Android 1.3.0 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.0).
+1. Download `NearDrop-android-1.3.1.apk` from the [Android 1.3.1 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.1).
 2. Install it (allow installs from this source when Android asks). Install over the old app; your name/settings are kept.
 3. Follow the short **Get started** guide (phone name, background receiving, battery) or open it later in **Settings → Sharing → Setup guide**.
 4. Update later from **Settings → App → Updates → Check updates** (beta channel and automatic updates are there too) or install the new APK over the old one. On Xiaomi phones with HyperOS 3, allow **Show in status bar** for NearDrop to see requests, progress and arrivals in the Hyper Island.
@@ -115,8 +125,8 @@ Both versions speak the same protocol and work together. All releases are on the
 **Requirements:** Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when active; open them yourself with other firewalls (e.g. `sudo ufw allow 8787`).
 
 ```bash
-tar -xzf NearDrop-linux-1.3.0.tar.gz
-cd NearDrop-linux-1.3.0
+tar -xzf NearDrop-linux-1.3.1.tar.gz
+cd NearDrop-linux-1.3.1
 ./install.sh
 ```
 
@@ -160,7 +170,7 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 
 ## Versioning
 
-Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.3.0** and **Linux 1.3.0** are the current releases.
+Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.3.1** and **Linux 1.3.1** are the current releases.
 
 ## Roadmap
 
@@ -173,6 +183,7 @@ Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases ar
 - [x] 1.2.4 (Android + Linux): smaller Hyper Island request with the official white NearDrop mark and "NearDrop request" text, sender and size on both sides, Deny on Android and Linux, Block only after more than 3 requests in 5 minutes
 - [x] 1.2.6 (Android + Linux): beta update channel, Experimental Features (Labs) off by default with crash guard and remote kill switch, feedback via prefilled GitHub issue or clipboard, first experiment: Device tab preview
 - [x] 1.3.0 (Android + Linux): Get started setup guide, dedicated Updates screen, grouped searchable Settings, text from Android to PC clipboard (`/v1/clip`), easier sharing and received file Open, `neardropctl nearby` / `send --to` / `clip`, ufw and installer fixes, bug fixes
+- [x] 1.3.1 (Android + Linux): About + Version merged, richer Personalization (presets, accent presets and custom hue, background level, corner roundness, glow, tab transitions, reduce motion, Linux appearance fields), new aurora / sheen / press / logo animations
 - [ ] Wi-Fi Direct / Bluetooth sharing as an Experimental (Labs) feature
 - [ ] Windows companion (not started)
 - [ ] Linux packages for all distros

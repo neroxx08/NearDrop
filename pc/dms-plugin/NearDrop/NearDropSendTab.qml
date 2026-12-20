@@ -21,6 +21,12 @@ Item {
     readonly property bool starsOn: popout ? popout.starsEnabled !== false : true
     readonly property real starDensity: popout ? popout.starDensity : 1.0
     readonly property real starSpeed: popout ? popout.starSpeed : 1.0
+    readonly property bool appearGlow: popout ? popout.appearGlow !== false : true
+    readonly property bool appearMotion: popout ? popout.appearMotion !== false : true
+    readonly property bool appearTrail: popout ? popout.appearTrail !== false : true
+    readonly property color accentColor: popout ? popout.accentColor : Theme.primary
+    readonly property real cardRadiusL: popout ? popout.cornerRadiusL : Theme.cornerRadiusL
+    readonly property real cardRadiusM: popout ? popout.cornerRadiusM : Theme.cornerRadiusM
     // Clearing a list needs a second tap so one stray click never drops staged files.
     property bool confirmClear: false
 
@@ -121,6 +127,10 @@ Item {
                         coolColor: Theme.secondary
                         burstOriginX: 0.2
                         burstOriginY: 0.5
+                        trailEnabled: tab.appearTrail
+                        motionEnabled: tab.appearMotion
+                        glow: tab.appearGlow
+                        accentColor: tab.accentColor
                     }
                 }
 
@@ -136,7 +146,7 @@ Item {
                         StyledRect {
                             Layout.preferredWidth: 44
                             Layout.preferredHeight: 44
-                            radius: Theme.cornerRadiusL
+                            radius: tab.cardRadiusL
                             color: tab.heroIconBg()
 
                             DIcon {
@@ -176,7 +186,7 @@ Item {
                         visible: tab.sending
                         width: parent.width
                         height: heroSend.implicitHeight + Theme.spacingM * 2
-                        radius: Theme.cornerRadiusL
+                        radius: tab.cardRadiusL
                         color: Theme.primaryContainer
 
                         Column {
@@ -298,7 +308,7 @@ Item {
 
                                 width: parent.width
                                 height: 46
-                                radius: Theme.cornerRadiusM
+                                radius: tab.cardRadiusM
                                 color: Theme.chipSurface
 
                                 RowLayout {
@@ -451,7 +461,7 @@ Item {
 
                                 width: parent.width
                                 height: devCol.implicitHeight + Theme.spacingM * 2
-                                radius: Theme.cornerRadiusL
+                                radius: tab.cardRadiusL
                                 color: Theme.chipSurface
 
                                 Column {

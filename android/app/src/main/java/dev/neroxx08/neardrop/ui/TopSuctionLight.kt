@@ -64,7 +64,7 @@ fun TopSuctionLight(
         ),
         label = "top-suction-time",
     )
-    val starCount = AppSettings.sendStarCount
+    val starCount = if (AppSettings.reduceMotion) 0 else AppSettings.sendStarCount
     val stars = remember(starCount) {
         List(starCount) { i ->
             val random = Random(i * 7549 + 31)
@@ -95,6 +95,23 @@ fun TopSuctionLight(
         val cool = if (dark) HaloBlue else HaloGold
         val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
         val lightScale = if (dark) 1f else 0.55f
+        if (!AppSettings.glowEffects) {
+            // Glow effects off: keep a quiet, flat light band at the top.
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to lightColor.copy(alpha = 0.14f),
+                        0.40f to accent.copy(alpha = if (AppSettings.reduceMotion) 0.02f else 0.05f),
+                        1.00f to Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = h * 0.20f,
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, h * 0.20f),
+            )
+            return@Canvas
+        }
 
         // Linear light from the top edge, fading over the top quarter of the screen.
         val glowH = h * 0.25f
@@ -171,7 +188,7 @@ fun TopSuctionLight(
                 else -> cool
             }
             // Short trail behind fast stars shows the direction of the pull.
-            if (star.trail) {
+            if (star.trail && !AppSettings.reduceMotion) {
                 val trailLen = (2f + 16f * absorb * (0.5f + 0.5f * force)).dp.toPx()
                 drawLine(
                     color = color.copy(alpha = (alpha * 0.35f).coerceIn(0f, 1f)),

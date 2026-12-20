@@ -28,6 +28,12 @@ Item {
     readonly property real starDensity: popout ? popout.starDensity : 1.0
     readonly property real starSpeed: popout ? popout.starSpeed : 1.0
     readonly property string burstKey: popout ? popout.starsBurstKey : ""
+    readonly property bool appearGlow: popout ? popout.appearGlow !== false : true
+    readonly property bool appearMotion: popout ? popout.appearMotion !== false : true
+    readonly property bool appearTrail: popout ? popout.appearTrail !== false : true
+    readonly property color accentColor: popout ? popout.accentColor : Theme.primary
+    readonly property real cardRadiusL: popout ? popout.cornerRadiusL : Theme.cornerRadiusL
+    readonly property real cardRadiusM: popout ? popout.cornerRadiusM : Theme.cornerRadiusM
 
     function heroState() {
         if (!online)
@@ -147,6 +153,10 @@ Item {
                         burstOriginX: 0.5
                         burstOriginY: 0.36
                         burstSize: 1.0
+                        trailEnabled: tab.appearTrail
+                        motionEnabled: tab.appearMotion
+                        glow: tab.appearGlow
+                        accentColor: tab.accentColor
                     }
                 }
 
@@ -162,7 +172,7 @@ Item {
                         StyledRect {
                             Layout.preferredWidth: 44
                             Layout.preferredHeight: 44
-                            radius: Theme.cornerRadiusL
+                            radius: tab.cardRadiusL
                             color: tab.heroIconBg()
 
                             DIcon {
@@ -211,7 +221,7 @@ Item {
                         visible: tab.receiving
                         width: parent.width
                         height: heroProgress.implicitHeight + Theme.spacingM * 2
-                        radius: Theme.cornerRadiusL
+                        radius: tab.cardRadiusL
                         color: Theme.primaryContainer
 
                         Column {
@@ -284,7 +294,7 @@ Item {
                             StyledRect {
                                 Layout.preferredWidth: 40
                                 Layout.preferredHeight: 40
-                                radius: Theme.cornerRadiusM
+                                radius: tab.cardRadiusM
                                 color: Theme.primaryContainer
 
                                 DIcon {
@@ -427,7 +437,7 @@ Item {
                     StyledRect {
                         width: parent.width
                         height: clipEdit.contentHeight + Theme.spacingM * 2
-                        radius: Theme.cornerRadiusM
+                        radius: tab.cardRadiusM
                         color: Theme.chipSurface
 
                         TextEdit {
@@ -510,7 +520,7 @@ Item {
 
                                 width: parent.width
                                 height: 50
-                                radius: Theme.cornerRadiusM
+                                radius: tab.cardRadiusM
                                 color: Theme.chipSurface
 
                                 RowLayout {
@@ -522,7 +532,7 @@ Item {
                                     StyledRect {
                                         Layout.preferredWidth: 32
                                         Layout.preferredHeight: 32
-                                        radius: Theme.cornerRadiusSmall
+                                        radius: Math.round(Theme.cornerRadiusSmall * (popout ? popout.cornerScale : 1))
                                         color: Theme.chipSurfaceNested
 
                                         DIcon {

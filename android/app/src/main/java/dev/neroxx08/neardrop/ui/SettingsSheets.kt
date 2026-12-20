@@ -1,5 +1,6 @@
 package dev.neroxx08.neardrop.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +28,7 @@ import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.ui.m3.NdButton
 import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
+import dev.neroxx08.neardrop.ui.m3.NdTag
 import dev.neroxx08.neardrop.util.LiteMode
 import dev.neroxx08.neardrop.util.rememberHaptics
 
@@ -48,29 +51,49 @@ fun AboutSettingsSheet(
 
     SettingsPanelSheet(
         title = "About",
-        subtitle = "NearDrop V${BuildConfig.VERSION_NAME} for Android.",
+        subtitle = "About & version · NearDrop V${BuildConfig.VERSION_NAME} for Android.",
         onDismiss = onDismiss,
     ) {
         val dismissSheet = LocalSheetDismiss.current
+        // About and version merged in one card: logo, name, version, channel and update buttons.
         SheetCard {
-            SheetCardTitle("Version", "Installed on this phone.")
-            Spacer(Modifier.height(4.dp))
-            SheetInfoRow("Version", "V${BuildConfig.VERSION_NAME}")
-            SheetInfoRow("Build", "${BuildConfig.VERSION_CODE}")
-            Spacer(Modifier.height(10.dp))
-        }
-        Spacer(Modifier.height(12.dp))
-        SheetCard {
-            SheetCardTitle("Updates", "Check for updates, choose the beta channel and install new versions.")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
-                    .padding(top = 8.dp, bottom = 14.dp),
+                    .padding(top = 20.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                AnimatedBrandMark(size = 64.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "NearDrop",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NdTag(
+                        text = when {
+                            Experiments.isBetaVersion() -> "Beta build"
+                            receiveBeta -> "Beta channel"
+                            else -> "Stable channel"
+                        },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    NdTag(text = "Android")
+                }
+                Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     NdButton(
                         onClick = {
@@ -126,7 +149,7 @@ fun AboutSettingsSheet(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         SheetCard {
             SheetCardTitle("NearDrop Lite", "A lighter mode for low-end phones.")
             Column(

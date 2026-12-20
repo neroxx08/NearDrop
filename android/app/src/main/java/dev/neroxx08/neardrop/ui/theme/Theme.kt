@@ -107,16 +107,23 @@ val TabAccent: Color
     get() = if (AppSettings.isDark) AppSettings.theme.tabAccent else AppSettings.theme.tabAccentLight
 
 /** Material 3 Expressive shape scale: larger roundings and decorative shapes. */
-val NearDropShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    largeIncreased = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-    extraLargeIncreased = RoundedCornerShape(32.dp),
-    extraExtraLarge = RoundedCornerShape(48.dp),
-)
+private fun scaledShape(base: Float, factor: Float): RoundedCornerShape =
+    RoundedCornerShape((base * factor).coerceIn(2f, 72f).dp)
+
+val NearDropShapes: Shapes
+    get() {
+        val f = AppSettings.cornerFactor
+        return Shapes(
+            extraSmall = scaledShape(8f, f),
+            small = scaledShape(12f, f),
+            medium = scaledShape(16f, f),
+            large = scaledShape(20f, f),
+            largeIncreased = scaledShape(24f, f),
+            extraLarge = scaledShape(28f, f),
+            extraLargeIncreased = scaledShape(32f, f),
+            extraExtraLarge = scaledShape(48f, f),
+        )
+    }
 
 /** Material 3 tonal dark scheme built from the chosen accent hue. */
 private fun expressiveDarkScheme(hue: Float, background: Float): ColorScheme {
