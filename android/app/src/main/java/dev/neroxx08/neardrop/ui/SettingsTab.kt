@@ -104,16 +104,12 @@ fun SettingsTab(
         q,
         "Miscellaneous misc island hyper island hyperisland super island hyperos xiaomi redmi poco samsung now bar live alerts preview accent color colour style tonal solid border glow timeout duration file size extras experimental features labs test tests beta preview bug bugs",
     )
-    val showUpdates = matches(
-        q,
-        "Updates update check updates upgrade version beta channel receive beta versions automatic update install what's new changelog",
-    )
     val showAbout = matches(
         q,
-        "About version build lite low-end mode switch feedback review bug report credits info",
+        "About version build updates update check updates upgrade beta channel receive beta versions automatic update install what's new changelog lite low-end mode switch feedback review bug report credits info device capabilities compatibility check wifi direct nfc haptics protocols",
     )
     val anything = showSetup || showDevices || showPermissions || showPersonalization || showMotion ||
-        showPerformance || showMiscellaneous || showUpdates || showAbout
+        showPerformance || showMiscellaneous || showAbout
 
     fun closeAnd(action: () -> Unit) {
         keyboard?.hide()
@@ -278,35 +274,22 @@ fun SettingsTab(
                 }
             }
 
-            // APP: updates and about.
-            if (showUpdates || showAbout) {
+            // APP: About (version, Check updates, update settings, Lite and feedback).
+            if (showAbout) {
                 SettingsSection("APP")
-                if (showUpdates) {
-                    SettingsCategoryRow(
-                        haptics = haptics,
-                        title = "Updates",
-                        subtitle = if (availableUpdateVersion != null) {
-                            "Update available · $availableUpdateVersion · V${BuildConfig.VERSION_NAME}"
-                        } else {
-                            "Check updates, beta channel · V${BuildConfig.VERSION_NAME}"
-                        },
-                        icon = Icons.Rounded.Info,
-                        delay = 155,
-                        dot = availableUpdateVersion != null,
-                    ) {
-                        closeAnd { onOpenPanel(SettingsPanel.Updates) }
-                    }
-                }
-                if (showAbout) {
-                    SettingsCategoryRow(
-                        haptics = haptics,
-                        title = "About",
-                        subtitle = "Version ${BuildConfig.VERSION_NAME}, What's new, Lite mode and feedback",
-                        icon = Icons.Rounded.Info,
-                        delay = 170,
-                    ) {
-                        closeAnd { onOpenPanel(SettingsPanel.About) }
-                    }
+                SettingsCategoryRow(
+                    haptics = haptics,
+                    title = "About",
+                    subtitle = if (availableUpdateVersion != null) {
+                        "Version ${BuildConfig.VERSION_NAME} · update available · $availableUpdateVersion"
+                    } else {
+                        "Version ${BuildConfig.VERSION_NAME}, Check updates, Lite mode and feedback"
+                    },
+                    icon = Icons.Rounded.Info,
+                    delay = 155,
+                    dot = availableUpdateVersion != null,
+                ) {
+                    closeAnd { onOpenPanel(SettingsPanel.About) }
                 }
             }
         }

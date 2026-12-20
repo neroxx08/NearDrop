@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.DropdownMenuItem
@@ -153,6 +154,7 @@ import dev.neroxx08.neardrop.ui.m3.formatRelativeTime
 import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.util.AppUpdater
 import dev.neroxx08.neardrop.util.Changelog
+import dev.neroxx08.neardrop.util.DeviceCapabilitiesDetector
 import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.ImageLoader
 import dev.neroxx08.neardrop.util.UpdateInfo
@@ -252,7 +254,9 @@ fun AppScreen(
     val burstProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
-    var showGetStarted by remember { mutableStateOf(!AppSettings.onboarded) }
+    var showGetStarted by remember { mutableStateOf(false) }
+    var showDeviceCheck by remember { mutableStateOf(!AppSettings.deviceCheckDone) }
+    var showWifiDirect by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
@@ -510,7 +514,8 @@ fun AppScreen(
         refreshDeviceLists()
     }
 
-    val overlayOpen = showWhatsNew || showGetStarted || showDevices || sendFiles != null ||
+    val wifiDirectHardware = remember { DeviceCapabilitiesDetector.hasWifiDirect(context) }
+    val overlayOpen = showWhatsNew || showGetStarted || showDeviceCheck || showWifiDirect || showDevices || sendFiles != null ||
         showLocalDevices || settingsPanel != null || showAddDevice ||
         renameTarget != null || deleteTarget != null
 
@@ -553,6 +558,8 @@ fun AppScreen(
                         onPickFiles = { filePicker.launch(arrayOf("*/*")) },
                         onClearFiles = { pickedFiles = emptyList() },
                         onOpenDevices = { showLocalDevices = true },
+                        wifiDirectOn = Experiments.isOn(Experiments.WIFI_DIRECT) && wifiDirectHardware,
+                        onOpenWifiDirect = { showWifiDirect = true },
                         onSend = {
                             val dest = destination
                             if (pickedFiles.isNotEmpty() && !shareBurst) {
@@ -641,6 +648,8 @@ fun AppScreen(
                         modifier = Modifier.fillMaxWidth(),
                         height = 72.dp,
                         inset = 6.dp,
+                        showIndicator = false,
+                        activeContentColor = MaterialTheme.colorScheme.primary,
                         onTick = { haptics.tick() },
                         onConfirm = { haptics.select() },
                     ) { item, _ ->
@@ -731,20 +740,29 @@ fun AppScreen(
                             settingsPanel = null
                             showWhatsNew = true
                         },
-                        onOpenUpdates = { settingsPanel = SettingsPanel.Updates },
-                    )
-                    SettingsPanel.Updates -> UpdateSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                        onOpenWhatsNew = {
+                        onOpenDeviceCheck = {
                             settingsPanel = null
-                            showWhatsNew = true
+                            showDeviceCheck = true
                         },
                     )
                 }
             }
 
+            if (showDeviceCheck) {
+                DeviceCheckSheet(
+                    onDone = {
+                        showDeviceCheck = false
+                        if (!AppSettings.onboarded) showGetStarted = true
+                    },
+                )
+            }
+
             if (showGetStarted) {
                 GetStartedSheet(onDismiss = { showGetStarted = false })
+            }
+
+            if (showWifiDirect) {
+                WifiDirectSheet(onDismiss = { showWifiDirect = false })
             }
 
             if (showAddDevice) {
@@ -1419,6 +1437,8 @@ private fun SendTab(
     onPickFiles: () -> Unit,
     onClearFiles: () -> Unit,
     onOpenDevices: () -> Unit,
+    wifiDirectOn: Boolean = false,
+    onOpenWifiDirect: () -> Unit = {},
     onSend: () -> Unit,
     onShare: () -> Unit,
 ) {
@@ -1645,6 +1665,33 @@ private fun SendTab(
                         Spacer(Modifier.width(8.dp))
                         Text("Send", maxLines = 1)
                     }
+                }
+            }
+            if (wifiDirectOn) {
+                Spacer(Modifier.height(8.dp))
+                NdButton(
+                    onClick = {
+                        haptics.tick()
+                        onOpenWifiDirect()
+                    },
+                    style = NdButtonStyle.Outlined,
+                    height = 40.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier
+                        .widthIn(max = 340.dp)
+                        .fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WifiTethering,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Wi-Fi Direct (Experimental)",
+                        style = MaterialTheme.typography.labelMediumEmphasized,
+                        maxLines = 1,
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))

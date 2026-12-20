@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.3.1"
+VERSION = "1.3.2-beta.1"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -311,6 +311,11 @@ def load_state():
             raw_experiments.get(exp_id) if isinstance(raw_experiments, dict) else False
         )
     state["experiments"] = clean_experiments
+    state["capabilities_done"] = bool(state.get("capabilities_done", False))
+    cached_caps = state.get("capabilities_result")
+    if not isinstance(cached_caps, dict):
+        cached_caps = {}
+    state["capabilities_result"] = cached_caps
     return state
 
 
@@ -2113,6 +2118,194 @@ dialog.destroy()
     return parts[:1] if kind == "folder" else parts
 
 
+def _cap_run(args, timeout=2.0):
+    """Run a read-only detection command; return stdout or an empty string."""
+    try:
+        proc = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return (proc.stdout or "") + (proc.stderr or "")
+    except Exception:
+        return ""
+
+
+def _cap_wireless_interfaces():
+    found = []
+    base = "/sys/class/net"
+    try:
+        names = sorted(os.listdir(base))
+    except Exception:
+        names = []
+    for name in names:
+        dev = os.path.join(base, name)
+        if os.path.isdir(os.path.join(dev, "wireless")) or os.path.isdir(os.path.join(dev, "phy80211")):
+            found.append(name)
+    return found
+
+
+def detect_capabilities():
+    """Best-effort check of what this PC can do. Never raises."""
+    items = []
+
+    def add(item_id, label, ok, optional, detail):
+        items.append({
+            "id": item_id,
+            "label": label,
+            "ok": bool(ok),
+            "optional": bool(optional),
+            "detail": str(detail),
+        })
+
+    # Python
+    try:
+        py_ok = sys.version_info >= (3, 8)
+        py_detail = "Python " + ".".join(str(part) for part in sys.version_info[:3])
+        if not py_ok:
+            py_detail += " (3.8 or newer needed)"
+    except Exception:
+        py_ok = False
+        py_detail = "Python version unknown"
+    add("python", "Python runtime", py_ok, False, py_detail)
+
+    # Wi-Fi interface
+    wifi_ifaces = _cap_wireless_interfaces()
+    nmcli = shutil.which("nmcli")
+    nmcli_devices = _cap_run([nmcli, "-t", "-f", "DEVICE,TYPE", "device"]) if nmcli else ""
+    if not wifi_ifaces and nmcli_devices:
+        for line in nmcli_devices.splitlines():
+            parts = line.strip().split(":")
+            if len(parts) >= 2 and parts[1] in ("wifi", "wifi-p2p"):
+                name = parts[0]
+                if name not in wifi_ifaces:
+                    wifi_ifaces.append(name)
+    wifi_main = [n for n in wifi_ifaces if not n.startswith("p2p")]
+    add(
+        "wifi",
+        "Wi-Fi network",
+        bool(wifi_main),
+        False,
+        ("Interface " + ", ".join(wifi_main)) if wifi_main else "No Wi-Fi interface detected",
+    )
+
+    # Wi-Fi Direct (best effort; depends on the card, driver and NetworkManager/iw)
+    wd_ok = False
+    wd_detail = "Not detected on this PC (optional)"
+    iw = shutil.which("iw")
+    if iw:
+        iw_list = _cap_run([iw, "list"])
+        if "P2P" in iw_list or "p2p" in iw_list.lower():
+            wd_ok = True
+            wd_detail = "Detected (iw lists P2P interface modes)"
+    p2p_ifaces = []
+    try:
+        p2p_ifaces = [n for n in os.listdir("/sys/class/net") if n.startswith("p2p")]
+    except Exception:
+        p2p_ifaces = []
+    if not wd_ok and p2p_ifaces:
+        wd_ok = True
+        wd_detail = "Detected (p2p interface " + ", ".join(p2p_ifaces) + ")"
+    if not wd_ok and "wifi-p2p" in nmcli_devices:
+        wd_ok = True
+        wd_detail = "Detected (NetworkManager wifi-p2p)"
+    if not wd_ok and not wifi_main:
+        wd_detail = "No Wi-Fi interface detected (optional)"
+    add("wifi_direct", "Wi-Fi Direct", wd_ok, True, wd_detail)
+
+    # Clipboard tools
+    clip_tools = [tool for tool in ("wl-copy", "xclip", "xsel") if shutil.which(tool)]
+    add(
+        "clipboard",
+        "PC clipboard tools",
+        bool(clip_tools),
+        True,
+        (", ".join(clip_tools)) if clip_tools else "None found (install wl-clipboard, xclip or xsel)",
+    )
+
+    # Online updates
+    curl = shutil.which("curl")
+    add(
+        "updates",
+        "Online updates",
+        bool(curl),
+        True,
+        "curl found" if curl else "curl not found (needed for one-click updates)",
+    )
+
+    # systemd user service
+    systemctl = shutil.which("systemctl")
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    unit_candidates = (
+        os.path.join(config_home, "systemd", "user", "neardropd.service"),
+        "/etc/systemd/user/neardropd.service",
+    )
+    unit_found = next((p for p in unit_candidates if os.path.isfile(p)), "")
+    sys_ok = bool(systemctl and unit_found)
+    if sys_ok:
+        detail = "User service unit installed"
+    elif not systemctl:
+        detail = "systemctl not found"
+    else:
+        detail = "Service unit not installed yet"
+    add("systemd", "Background service (systemd)", sys_ok, False, detail)
+
+    # Save folder
+    folder = receive_dir()
+    folder_ok = False
+    try:
+        os.makedirs(folder, exist_ok=True)
+        folder_ok = os.path.isdir(folder) and os.access(folder, os.W_OK)
+    except Exception:
+        folder_ok = False
+    add(
+        "receive_dir",
+        "Save folder",
+        folder_ok,
+        False,
+        (folder if folder_ok else (folder + " (not writable)")),
+    )
+
+    # DMS / Dux widget files
+    try:
+        plug = plugin_public_state()
+        dms_ok = bool(plug.get("complete"))
+        dms_detail = (
+            "Widget " + str(plug.get("version") or "?") + " installed"
+            if dms_ok
+            else "Widget files not installed yet (run ./install.sh plugin)"
+        )
+    except Exception:
+        dms_ok = False
+        dms_detail = "Widget state unknown"
+    add("widget", "DMS / Dux widget", dms_ok, True, dms_detail)
+
+    # Android-only capabilities, shown for a complete summary
+    add("nfc", "NFC tap", False, True, "Not available on PC (Android only)")
+    add("haptics", "Haptic feedback", False, True, "Not available on PC (Android only)")
+
+    protocols = ["Wi-Fi (same network)"]
+    if wd_ok:
+        protocols.append("Wi-Fi Direct (experimental)")
+    if clip_tools:
+        protocols.append("PC clipboard")
+    return {
+        "items": items,
+        "protocols": protocols,
+        "checked_at": time.time(),
+        "checked": False,
+    }
+
+
+def capabilities_public():
+    with LOCK:
+        done = bool(STATE.get("capabilities_done"))
+        cached = dict(STATE.get("capabilities_result") or {})
+    return {"checked": done, "result": cached}
+
+
 def admin_status():
     with LOCK:
         trusted = [_public_trusted(entry) for entry in STATE.get("trusted") or []]
@@ -2146,6 +2339,7 @@ def admin_status():
         "send": send_public(),
         "appearance": appearance(),
         "plugin": plugin_public_state(),
+        "capabilities": capabilities_public(),
     }
 
 
@@ -2337,6 +2531,17 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             return self._send_json(200, {"ok": True, "appearance": appearance()})
+        if path == "/v1/admin/capabilities":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            result = detect_capabilities()
+            with LOCK:
+                result["checked"] = bool(STATE.get("capabilities_done"))
+                STATE["capabilities_result"] = result
+                save_state()
+            payload = {"ok": True}
+            payload.update(result)
+            return self._send_json(200, payload)
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
@@ -3007,6 +3212,16 @@ class Handler(BaseHTTPRequestHandler):
             if not opened:
                 return self._send_json(500, {"ok": False, "error": "no_desktop_opener"})
             return self._send_json(200, {"ok": True})
+        if path == "/v1/admin/capabilities":
+            if data.get("done"):
+                with LOCK:
+                    STATE["capabilities_done"] = True
+                    save_state()
+            elif data.get("done") is False:
+                with LOCK:
+                    STATE["capabilities_done"] = False
+                    save_state()
+            return self._send_json(200, {"ok": True, "checked": bool(STATE.get("capabilities_done"))})
         if path == "/v1/admin/appearance":
             current = appearance()
             if data.get("theme") in THEMES:

@@ -30,6 +30,7 @@ data class Experiment(
  */
 object Experiments {
     const val DEVICE_TAB = "device_tab"
+    const val WIFI_DIRECT = "wifi_direct"
 
     private const val PREFS = "neardrop_experiments"
     private const val KEY_MASTER = "experimental_enabled"
@@ -55,6 +56,16 @@ object Experiments {
                 "Layouts and labels may change in later updates.",
             ),
             addsTab = "Device",
+        ),
+        Experiment(
+            id = WIFI_DIRECT,
+            name = "Wi-Fi Direct",
+            description = "Connect two Android phones directly over Wi-Fi Direct, without a shared Wi-Fi network, then send with NearDrop.",
+            knownBugs = listOf(
+                "Android only: works between two Android phones with NearDrop open and this experiment on.",
+                "Wi-Fi chips differ: on some phones connecting briefly interrupts the current Wi-Fi, or the other phone does not appear.",
+                "After connecting, NearDrop lists the other phone over the direct link; the PC keeps using normal Wi-Fi.",
+            ),
         ),
     )
 

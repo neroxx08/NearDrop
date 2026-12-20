@@ -5,8 +5,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -62,6 +64,7 @@ fun <T> NdSwipeTabs(
     modifier: Modifier = Modifier,
     height: Dp = 56.dp,
     inset: Dp = 5.dp,
+    showIndicator: Boolean = true,
     shape: Shape = MaterialTheme.shapes.extraLargeIncreased,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     indicatorColor: Color = MaterialTheme.colorScheme.secondaryContainer,
@@ -157,7 +160,7 @@ fun <T> NdSwipeTabs(
             },
     ) {
         // Moving pill indicator, drawn under the tabs.
-        if (segmentPx > 0f) {
+        if (segmentPx > 0f && showIndicator) {
             Box(
                 modifier = Modifier
                     .padding(inset)
@@ -179,6 +182,7 @@ fun <T> NdSwipeTabs(
                 .selectableGroup(),
         ) {
             options.forEachIndexed { index, option ->
+                val interaction = remember { MutableInteractionSource() }
                 val active = index == hoverIndex
                 val itemColor by animateColorAsState(
                     targetValue = if (active) activeContentColor else contentColor,
@@ -198,6 +202,8 @@ fun <T> NdSwipeTabs(
                         .selectable(
                             selected = index == selectedIndex,
                             role = Role.Tab,
+                            interactionSource = interaction,
+                            indication = if (showIndicator) LocalIndication.current else null,
                             onClick = {
                                 currentOnConfirm()
                                 if (index != selectedIndex) currentOnSelected(option)

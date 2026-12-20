@@ -357,6 +357,8 @@ fun LiteApp(
                         modifier = Modifier.fillMaxWidth(),
                         height = 72.dp,
                         inset = 6.dp,
+                        showIndicator = false,
+                        activeContentColor = MaterialTheme.colorScheme.primary,
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         onTick = { haptics.tick() },
                         onConfirm = { haptics.select() },

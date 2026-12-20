@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.3.2-beta.1",
+            summary = "Beta 1.3.2 removes the separate Updates screen, puts Check updates in About / Version, adds the first-run Device check and the first Experimental Wi-Fi Direct feature on Android.",
+            changes = listOf(
+                "Separate Updates screen and Updates settings row removed on Android and Linux.",
+                "About and Version are one card again: animated NearDrop logo, app name, version and build, channel badge and the big Check updates button with live state, progress and Install actions.",
+                "New collapsible dropdown Update and version settings under the version card: Receive beta versions, Update automatically, What's new and the release notes (collapsed by default).",
+                "Settings search still finds it with about, version, updates, beta, channel, install or What's new.",
+                "Bottom navigation: the moving highlight pill and the round press ripple behind the selected tab are removed; the active tab now stands out only by its accent color and size.",
+                "New first-run Device check on Android: an M3 Expressive loading screen tests Wi-Fi, Wi-Fi Direct, NFC, haptics, background receiving, battery, storage and display, then shows a full summary and the protocols NearDrop will use, with Done at the bottom. Run it again from Settings → About → Device capabilities.",
+                "New Labs experiment on Android: Wi-Fi Direct. Turn it on in Settings → Miscellaneous → Experimental Features, then open Wi-Fi Direct (Experimental) at the bottom of the Send tab to find nearby phones, form a direct link and send over it without a shared Wi-Fi.",
+                "Beta build 1.3.2-beta.1 (Android versionCode 63, Linux service, CLI and widget 1.3.2-beta.1)."
+            ),
+        ),
+        ReleaseNote(
             version = "1.3.1",
             summary = "NearDrop 1.3.1 merges About and version into one card and makes the app much more personalizable on Android and Linux, with more animations everywhere.",
             changes = listOf(

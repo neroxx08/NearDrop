@@ -3,13 +3,14 @@ import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 
-// Settings tab: searchable categories (This PC, Updates, Sharing & trust,
-// Experimental Features) plus a dedicated Updates screen with the NearDrop mark,
-// the current version, a big Check updates button and the beta channel toggle.
+// Settings tab: searchable categories (This PC, Personalization, About & version,
+// Sharing & trust, Experimental Features). The About & version card holds the
+// NearDrop mark, the current version and a big Check updates button, followed by
+// a collapsible "Update and version settings" dropdown for beta, reload and feedback.
 Item {
     id: tab
     property var popout: null
-    property bool updatesView: false
+    property bool versionSettingsOpen: false
     property string query: ""
     // Device id waiting for the second tap on "Confirm block".
     property string confirmBlockId: ""
@@ -71,9 +72,17 @@ Item {
 
     onActiveChanged: {
         if (!active) {
-            updatesView = false;
+            versionSettingsOpen = false;
             confirmBlockId = "";
         }
+    }
+
+    readonly property string updateLogTail: {
+        var logText = tab.updateLast && tab.updateLast.log ? String(tab.updateLast.log) : "";
+        if (logText.length === 0)
+            return "";
+        var rows = logText.replace(/\r/g, "").split("\n");
+        return rows.slice(Math.max(0, rows.length - 4)).join("\n");
     }
 
     onTrustListChanged: confirmBlockId = ""
@@ -92,7 +101,7 @@ Item {
     }
 
     readonly property bool showThisPc: matches("this pc name address port service widget save folder receive folder change open folder computer device")
-    readonly property bool showUpdates: matches("about updates update version beta channel check install upgrade release feedback bug report near drop info")
+    readonly property bool showUpdates: matches("about updates update version beta channel check install upgrade release feedback bug report near drop info what's new whats new automatic reload widget device capabilities compatibility check wifi direct nfc haptics protocols")
     readonly property bool showPersonalization: matches("personalization appearance accent color colour hue spectrum stars speed animation animations corners roundness glow motion reduce motion trails trail tab animation custom theme")
     readonly property bool showTrusted: matches("trusted trust devices whitelist allow untrust block")
     readonly property bool showBlocked: matches("blocked blacklist unblock devices")
@@ -105,7 +114,6 @@ Item {
 
     DFlickable {
         id: scroller
-        visible: !tab.updatesView
         anchors.fill: parent
         clip: true
         contentWidth: width
@@ -667,12 +675,13 @@ Item {
             }
 
             // ----------------------------------------------------------
-            // About & updates: doorway to the dedicated screen
+            // About & version: logo, version, big Check updates button,
+            // then a collapsible "Update and version settings" dropdown
             // ----------------------------------------------------------
             StyledText {
                 visible: tab.showUpdates
                 width: parent.width
-                text: "About & updates"
+                text: "About & version"
                 font.pixelSize: Theme.fontSizeSmall
                 font.weight: Font.DemiBold
                 color: Theme.surfaceVariantText
@@ -682,35 +691,60 @@ Item {
                 visible: tab.showUpdates
                 width: parent.width
                 pad: Theme.spacingL
-                height: updatesCardBody.implicitHeight + pad * 2
+                height: versionCardBody.implicitHeight + pad * 2
 
                 Column {
-                    id: updatesCardBody
+                    id: versionCardBody
                     width: parent.width
                     spacing: Theme.spacingM
 
-                    RowLayout {
+                    // NearDrop mark: round badge with the send arrow
+                    Item {
                         width: parent.width
-                        spacing: Theme.spacingS
+                        height: 68
 
-                        DIcon {
-                            name: "system_update"
-                            size: 20
-                            color: Theme.primary
+                        StyledRect {
+                            anchors.centerIn: parent
+                            width: 60
+                            height: 60
+                            radius: 30
+                            color: Theme.primaryContainer
+
+                            DIcon {
+                                anchors.centerIn: parent
+                                name: "send"
+                                size: 30
+                                color: Theme.onPrimaryContainer
+                                filled: true
+                            }
                         }
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: "About & updates"
-                            font.pixelSize: Theme.fontSizeLarge
-                            font.weight: Font.Medium
-                            color: Theme.surfaceText
-                        }
-                        StyledText {
-                            visible: tab.versionText.length > 0
-                            text: tab.versionText.length > 0 ? "v" + tab.versionText : ""
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "NearDrop"
+                        font.pixelSize: Theme.fontSizeXL
+                        font.weight: Font.DemiBold
+                        color: Theme.surfaceText
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "Version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
+                        font.pixelSize: Theme.fontSizeMedium
+                        color: Theme.surfaceVariantText
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: (tab.updateInfo.beta === true ? "Beta channel" : "Stable channel")
+                            + (tab.pluginInfo.version ? " · Widget " + String(tab.pluginInfo.version) : "")
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.primary
                     }
 
                     StyledText {
@@ -721,21 +755,214 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    // Big primary button: check for a new release right now.
                     DButton {
                         width: parent.width
-                        text: "Open about & updates"
-                        iconName: "system_update"
+                        text: tab.updateBusy ? (tab.updatePhase === "checking" ? "Checking…" : "Updating…") : "Check updates"
+                        iconName: "refresh"
                         variant: "filled"
+                        buttonHeight: 46
+                        busy: tab.updateBusy
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.checkUpdate();
+                        }
+                    }
+
+                    // Reopen the device capability check (loading + summary with Done).
+                    DButton {
+                        width: parent.width
+                        text: "Device capabilities"
+                        iconName: "devices"
+                        variant: "outlined"
                         buttonHeight: 40
-                        onClicked: tab.updatesView = true
+                        enabled: tab.online
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.openDeviceCheck();
+                        }
+                    }
+
+                    // One-click update: download, install service + plugin files, reload widget.
+                    DButton {
+                        visible: tab.updateInfo.available === true
+                        width: parent.width
+                        text: tab.updateBusy
+                            ? (tab.updatePhase === "reloading" ? "Reloading widget…" : "Updating…")
+                            : "Update to v" + (tab.updateInfo.latest || "")
+                        iconName: "system_update_alt"
+                        variant: "filled"
+                        buttonHeight: 44
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.updateNow();
+                        }
+                    }
+
+                    // Collapsible dropdown: "Update and version settings" (collapsed by default).
+                    StyledRect {
+                        width: parent.width
+                        height: 40
+                        radius: tab.popout ? tab.popout.cornerRadiusSmall : Theme.cornerRadiusSmall
+                        color: Theme.chipSurface
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spacingM
+                            anchors.rightMargin: Theme.spacingS
+                            spacing: Theme.spacingS
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: "Update and version settings"
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Font.Medium
+                                color: Theme.surfaceText
+                                elide: Text.ElideRight
+                            }
+                            Item {
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                rotation: tab.versionSettingsOpen ? 180 : 0
+                                Behavior on rotation {
+                                    NumberAnimation { duration: tab.motionOn ? 180 : 0; easing.type: Easing.OutCubic }
+                                }
+
+                                DIcon {
+                                    anchors.centerIn: parent
+                                    name: "expand_more"
+                                    size: 20
+                                    color: Theme.surfaceVariantText
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: tab.versionSettingsOpen = !tab.versionSettingsOpen
+                        }
+                    }
+
+                    Item {
+                        width: parent.width
+                        clip: true
+                        visible: height > 0
+                        height: tab.versionSettingsOpen ? versionSettingsBody.implicitHeight : 0
+                        Behavior on height {
+                            NumberAnimation { duration: tab.motionOn ? 200 : 0; easing.type: Easing.OutCubic }
+                        }
+
+                        Column {
+                            id: versionSettingsBody
+                            width: parent.width
+                            spacing: Theme.spacingM
+
+                            // Beta channel: off = stable releases only.
+                            DButton {
+                                width: parent.width
+                                text: tab.updateInfo.beta === true
+                                    ? "Receive beta versions: on"
+                                    : "Receive beta versions: off"
+                                iconName: "science"
+                                variant: tab.updateInfo.beta === true ? "tonal" : "outlined"
+                                buttonHeight: 40
+                                enabled: tab.online && !tab.updateBusy
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.setUpdateBeta(!(tab.updateInfo.beta === true));
+                                }
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: "Beta versions may be unstable or crash (pre-release or -beta / -rc tags). Off: only stable releases."
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: "Updates come from GitHub releases. Nothing is downloaded until you tap Update to vX."
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            DButton {
+                                width: parent.width
+                                text: "Reload widget"
+                                iconName: "restart_alt"
+                                variant: "outlined"
+                                buttonHeight: 36
+                                enabled: tab.online && !tab.updateBusy
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.reloadPlugin();
+                                }
+                            }
+
+                            // Beta feedback: opens a prefilled GitHub issue. Nothing is sent without the user.
+                            DButton {
+                                width: parent.width
+                                visible: tab.betaVersion || tab.updateInfo.beta === true
+                                text: "Send beta feedback"
+                                iconName: "bug_report"
+                                variant: "tonal"
+                                buttonHeight: 36
+                                enabled: tab.popout !== null
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.sendBetaFeedback();
+                                }
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                visible: tab.feedbackNote.length > 0
+                                text: tab.feedbackNote
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.primary
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                visible: tab.updateLogTail.length > 0
+                                text: "Installer log:\n" + tab.updateLogTail
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: tab.updateLast && tab.updateLast.ok === false ? Theme.error : Theme.surfaceVariantText
+                                wrapMode: Text.WrapAnywhere
+                            }
+                        }
                     }
 
                     StyledText {
                         width: parent.width
-                        text: "Version, big Check updates button, beta channel toggle and one-click install live on their own screen."
+                        text: "Share files, photos and text in a tap, on Wi-Fi or with NFC. No account, no cloud, no cable."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.surfaceVariantText
                         wrapMode: Text.WordWrap
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Service version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
+                            + " · Widget version " + (tab.pluginInfo.version ? String(tab.pluginInfo.version) : "unknown")
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Made by neroxx08 · github.com/neroxx08/NearDrop"
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WrapAnywhere
                     }
                 }
             }
@@ -1165,261 +1392,6 @@ Item {
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            Item {
-                width: 1
-                height: Theme.spacingXS
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Dedicated Updates screen: mark, version, big Check updates, beta toggle
-    // ------------------------------------------------------------------
-
-    DFlickable {
-        id: updatesScroller
-        visible: tab.updatesView
-        anchors.fill: parent
-        clip: true
-        contentWidth: width
-        contentHeight: updatesCol.implicitHeight + Theme.spacingS
-        showScrollBar: true
-
-        Column {
-            id: updatesCol
-            width: updatesScroller.width - Theme.spacingS
-            spacing: Theme.spacingM
-
-            RowLayout {
-                width: parent.width
-                spacing: Theme.spacingS
-
-                DButton {
-                    text: "Back"
-                    iconName: "arrow_back"
-                    variant: "text"
-                    buttonHeight: 34
-                    onClicked: tab.updatesView = false
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    text: "About & updates"
-                    font.pixelSize: Theme.fontSizeXL
-                    font.weight: Font.DemiBold
-                    color: Theme.surfaceText
-                }
-            }
-
-            DCard {
-                width: parent.width
-                pad: Theme.spacingL
-                height: updateHero.implicitHeight + pad * 2
-
-                Column {
-                    id: updateHero
-                    width: parent.width
-                    spacing: Theme.spacingM
-
-                    // NearDrop mark: round badge with the paper-plane ring arrow
-                    Item {
-                        width: parent.width
-                        height: 84
-
-                        StyledRect {
-                            anchors.centerIn: parent
-                            width: 76
-                            height: 76
-                            radius: 38
-                            color: Theme.primaryContainer
-
-                            DIcon {
-                                anchors.centerIn: parent
-                                name: "send"
-                                size: 38
-                                color: Theme.onPrimaryContainer
-                                filled: true
-                            }
-                        }
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "NearDrop"
-                        font.pixelSize: Theme.fontSizeXL
-                        font.weight: Font.DemiBold
-                        color: Theme.surfaceText
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "Version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
-                        font.pixelSize: Theme.fontSizeMedium
-                        color: Theme.surfaceVariantText
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: tab.updateInfo.beta === true ? "Beta channel" : "Stable channel"
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Font.Medium
-                        color: Theme.primary
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        text: tab.updateSummary
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: tab.updateHasError ? Theme.error : Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // Big primary button: check for a new release right now.
-                    DButton {
-                        width: parent.width
-                        text: tab.updateBusy ? (tab.updatePhase === "checking" ? "Checking…" : "Updating…") : "Check updates"
-                        iconName: "refresh"
-                        variant: "filled"
-                        buttonHeight: 46
-                        busy: tab.updateBusy
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: {
-                            if (tab.popout)
-                                tab.popout.checkUpdate();
-                        }
-                    }
-
-                    // One-click update: download, install service + plugin files, reload widget.
-                    DButton {
-                        visible: tab.updateInfo.available === true
-                        width: parent.width
-                        text: tab.updateBusy
-                            ? (tab.updatePhase === "reloading" ? "Reloading widget…" : "Updating…")
-                            : "Update to v" + (tab.updateInfo.latest || "")
-                        iconName: "system_update_alt"
-                        variant: "filled"
-                        buttonHeight: 44
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: {
-                            if (tab.popout)
-                                tab.popout.updateNow();
-                        }
-                    }
-
-                    StyledRect {
-                        width: parent.width
-                        height: 1
-                        color: Theme.chipSurface
-                    }
-
-                    // Beta channel: off = stable releases only. Beta releases are pre-releases
-                    // (or tags with a -beta / -rc suffix) and are ignored while this is off.
-                    DButton {
-                        width: parent.width
-                        text: tab.updateInfo.beta === true
-                            ? "Receive beta versions: on"
-                            : "Receive beta versions: off"
-                        iconName: "science"
-                        variant: tab.updateInfo.beta === true ? "tonal" : "outlined"
-                        buttonHeight: 40
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: {
-                            if (tab.popout)
-                                tab.popout.setUpdateBeta(!(tab.updateInfo.beta === true));
-                        }
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        text: "Beta versions may be unstable or crash (pre-release or -beta / -rc tags). Off: only stable releases."
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    DButton {
-                        width: parent.width
-                        text: "Reload widget"
-                        iconName: "restart_alt"
-                        variant: "outlined"
-                        buttonHeight: 36
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: {
-                            if (tab.popout)
-                                tab.popout.reloadPlugin();
-                        }
-                    }
-
-                    // Beta feedback: opens a prefilled GitHub issue. Nothing is sent without the user.
-                    DButton {
-                        width: parent.width
-                        visible: tab.betaVersion || tab.updateInfo.beta === true
-                        text: "Send beta feedback"
-                        iconName: "bug_report"
-                        variant: "tonal"
-                        buttonHeight: 36
-                        enabled: tab.popout !== null
-                        onClicked: {
-                            if (tab.popout)
-                                tab.popout.sendBetaFeedback();
-                        }
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        visible: tab.feedbackNote.length > 0
-                        text: tab.feedbackNote
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.primary
-                        wrapMode: Text.WordWrap
-                    }
-                }
-            }
-
-            DCard {
-                width: parent.width
-                pad: Theme.spacingL
-                height: aboutBody.implicitHeight + pad * 2
-
-                Column {
-                    id: aboutBody
-                    width: parent.width
-                    spacing: Theme.spacingS
-
-                    StyledText {
-                        width: parent.width
-                        text: "About NearDrop"
-                        font.pixelSize: Theme.fontSizeLarge
-                        font.weight: Font.Medium
-                        color: Theme.surfaceText
-                    }
-                    StyledText {
-                        width: parent.width
-                        text: "Share files, photos and text in a tap, on Wi-Fi or with NFC. No account, no cloud, no cable."
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-                    StyledText {
-                        width: parent.width
-                        text: "Service version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
-                            + " · Widget version " + (tab.pluginInfo.version ? String(tab.pluginInfo.version) : "unknown")
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-                    StyledText {
-                        width: parent.width
-                        text: "Made by neroxx08 · github.com/neroxx08/NearDrop"
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WrapAnywhere
                     }
                 }
             }

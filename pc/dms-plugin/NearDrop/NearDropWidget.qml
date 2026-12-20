@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.3.1"
+    readonly property string pluginVersion: "1.3.2-beta.1"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -42,6 +42,11 @@ PluginComponent {
 
     // State from neardropd (/v1/admin/status and /v1/admin/nearby)
     property var status: ({})
+    // First-run device check: capabilities reported by the service.
+    property var capabilitiesData: ({})
+    property bool capabilitiesLoading: false
+    property string capabilitiesError: ""
+    readonly property bool capabilitiesChecked: !!(status.capabilities && status.capabilities.checked === true)
     property var nearby: []
     property bool nearbyBusy: false
     property bool pollBusy: false
@@ -361,6 +366,30 @@ PluginComponent {
                 hasStatus = true;
             }
         }, 3000);
+    }
+
+    // Device check (capabilities): GET runs a fresh check, POST marks it as done.
+    function loadCapabilities() {
+        capabilitiesLoading = true;
+        capabilitiesError = "";
+        requestJson("GET", "/capabilities", null, function(code, data) {
+            capabilitiesLoading = false;
+            if (code === 200 && data && data.ok) {
+                capabilitiesData = data;
+            } else {
+                capabilitiesData = ({});
+                capabilitiesError = code === 0
+                    ? "NearDrop service is offline. Start it, then tap Retry."
+                    : "Could not read the PC capabilities.";
+            }
+        }, 8000);
+    }
+
+    function finishCapabilities() {
+        requestJson("POST", "/capabilities", { "done": true }, function(code, data) {
+            if (code === 200 && data && data.ok)
+                refreshStatus();
+        }, 4000);
     }
 
     // Keeps the widget, the service and the plugin files in sync after updates.
@@ -869,6 +898,12 @@ PluginComponent {
             onSetAppearance: patch => root.setAppearance(patch)
             onReloadPlugin: root.requestPluginReload("manual")
             onDismissNotice: root.setNotice("")
+            capabilitiesData: root.capabilitiesData
+            capabilitiesLoading: root.capabilitiesLoading
+            capabilitiesError: root.capabilitiesError
+            capabilitiesChecked: root.capabilitiesChecked
+            onLoadCapabilities: root.loadCapabilities()
+            onFinishCapabilities: root.finishCapabilities()
         }
     }
 

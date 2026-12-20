@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.3.1
+# NearDrop for Linux (PC) — 1.3.2-beta.1
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,9 +12,18 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
+## What is new in 1.3.2-beta.1
+
+- **No separate Updates screen.** The dedicated Updates screen and its doorway row are removed. The Settings list now has one **About & version** card: round NearDrop mark, NearDrop, version (service + widget), channel badge, live update text, a big full-width **Check updates** button and the **Update to vX** button when a release is available.
+- **Update and version settings dropdown.** Directly under the Check updates button sits a collapsible **Update and version settings** dropdown (collapsed by default, animated chevron). It holds the **Receive beta versions** toggle, the beta note, the GitHub releases note, **Reload widget**, **Send beta feedback** (on beta builds or with the beta channel on) and the tail of the installer log. The About text, service and widget versions and credits stay in the same card, below the dropdown.
+- **First-run Device check.** On the first popout open after install the widget shows a loading screen with an M3 Expressive loading indicator (`DLoadingIndicator`) and a linear progress bar (`DLinearProgress`). It asks `/v1/admin/capabilities` and reveals each detected PC capability one by one: Python runtime, Wi-Fi interface, Wi-Fi Direct (best effort via `iw` / `p2p` interface / NetworkManager `wifi-p2p`), PC clipboard tools (`wl-copy`, `xclip`, `xsel`), online updates (`curl`), systemd service, save folder, DMS widget files, plus Android-only items (NFC, haptics) for a complete summary. It ends on a full recap with the compatible protocols (Wi-Fi, Wi-Fi Direct when detected, PC clipboard when a tool exists) and a big **Done** button at the bottom. Done posts `POST /v1/admin/capabilities {done: true}` so the screen is not shown again. Offline shows an error with **Retry** / **Close**.
+- **Device capabilities button.** Settings → About & version has a **Device capabilities** button that reopens the same loading + summary screen any time (search: `capabilities`, `compatibility`, `wifi direct`, `nfc`, `haptics`, `protocols`).
+- **Search.** Searching `about`, `version`, `updates`, `beta`, `channel`, `check`, `install`, `what's new`, `feedback`, `automatic`, `reload widget`, `device`, `capabilities` or `protocols` shows the About & version card.
+- **Version 1.3.2-beta.1** for the service, CLI and widget (beta pre-release on GitHub; turn on **Receive beta versions** in About & version to get it).
+
 ## What is new in 1.3.1
 
-- **About & updates merged.** The dedicated screen is now **About & updates** (Settings row and screen title): round mark, NearDrop, service and widget versions, channel badge, big **Check updates**, **Receive beta versions**, **Update automatically**, **What's new**, **Send beta feedback**, **Reload widget** and a compact About block (what NearDrop does, service/widget versions, credits).
+- **About & updates merged (1.3.1; replaced in 1.3.2 by the About & version card and its Update and version settings dropdown).** The dedicated screen was **About & updates**: round mark, NearDrop, service and widget versions, channel badge, big **Check updates**, **Receive beta versions**, **Send beta feedback**, **Reload widget** and a compact About block (what NearDrop does, service/widget versions, credits).
 - **Personalization (Settings → Personalization).** Searchable section with accent presets (Ocean, Violet, Emerald, Sunset), a custom accent hue palette and ±15° hue steps (sets `accent_hue`, reset with **Use preset accent color**), and steppers for **Stars** density (0.3–1.5), **Animation speed** (0.5–1.6) and **Corner roundness** (0–1, scales card radii), plus toggles for **Glow effects**, **Animations** (off = reduced motion), **Star trails** and **Tab animation**. Every change is sent to `POST /v1/admin/appearance` and the widget reflects the saved state.
 - **New animations.** Animated accent sheen drifting behind the popout tabs, pulsing glow behind the selected tab pill, tab pages that fade and scale in, accent-colored stars that follow the chosen hue, sparkle bursts gated by the glow switch, and corner radii that follow the roundness control across Send, Receive, Device and Settings. Everything degrades cleanly when **Animations** is off or DMS requests reduced motion.
 - **Daemon appearance fields.** `appearance` now has `accent_hue` (`null` or 0–360), `corners` (0–1, default 0.5), `glow` (default true), `motion` (default true), `trail` (default true) and `tab_animation` (default true) next to `theme`, `accent`, `speed` and `stars`; values are clamped and bad types are ignored on load and on `POST /v1/admin/appearance`.
@@ -95,15 +104,15 @@ To update later: widget → **Settings → Update now** (one click: check, downl
 
 ## Beta channel
 
-- **Toggle.** Android: Settings → App → Updates → **Receive beta versions**. Linux: widget **Settings → Updates → Receive beta versions**, saved as `update_beta` in `config.json` (also `neardropctl beta [on|off]` or `POST /v1/admin/update/beta {enabled: true|false}`, which switches the channel and checks again right away). `status.update.beta` shows the current channel.
+- **Toggle.** Android: Settings → App → Updates → **Receive beta versions**. Linux: widget **Settings → About & version → Update and version settings → Receive beta versions**, saved as `update_beta` in `config.json` (also `neardropctl beta [on|off]` or `POST /v1/admin/update/beta {enabled: true|false}`, which switches the channel and checks again right away). `status.update.beta` shows the current channel.
 - **Tags.** Stable releases use `android-vX.Y.Z` / `linux-vX.Y.Z`. Beta builds use `android-vX.Y.Z-beta.N` / `linux-vX.Y.Z-beta.N` and are marked **pre-release** on GitHub (never mark a beta as latest).
 - **Stable users** (option off) ignore every pre-release and every tag with a `-beta` / `-rc` suffix, even if the pre-release box was forgotten.
 - **Beta users** (option on) get the newest build, where `1.2.7-beta.2` > `1.2.7-beta.1` > `1.2.6`, and the final `1.2.7` stable beats its betas. A downloaded beta is not auto-installed after the option is turned off.
-- **Feedback.** On beta builds (or with the beta channel on), **Send beta feedback** in Settings → Updates opens a prefilled GitHub issue with version, channel, system and PC name.
+- **Feedback.** On beta builds (or with the beta channel on), **Send beta feedback** in Settings → About & version → Update and version settings opens a prefilled GitHub issue with version, channel, system and PC name.
 
 ## Experimental features (Labs)
 
-Off by default. Turn on **Experimental Features** in the widget **Settings → Updates** (or `neardropctl experimental on`), then enable each experiment separately (`neardropctl experiment device_tab on`).
+Off by default. Turn on **Experimental Features** in the widget **Settings → Experimental** (or `neardropctl experimental on`), then enable each experiment separately (`neardropctl experiment device_tab on`).
 
 - Each experiment shows a description, known bugs and **Report a bug** (prefilled GitHub issue with the `bug` label).
 - Remote kill switch: the repository [`experiments.json`](../experiments.json) lists disabled experiment ids. The service refreshes it every 6 hours (`NEARDROP_EXPERIMENTS_URL` overrides the URL), turns listed experiments off and refuses to re-enable them while listed.
@@ -115,7 +124,7 @@ Click the bar pill to open the popout. It has three tabs (four with the experime
 
 - **Send** — hero with send state, staged files/folders (**Add files**, **Add folder**, **Clear list**), nearby phones with **Send**, **Trust** / **Untrust**, **Block** / **Unblock**.
 - **Receive** — hero with request state, pending requests with **Allow once / Deny / Always trust** (plus **Block this device** after more than 3 requests from the same device in 5 minutes), **Text from <phone>** card for shared text (`/v1/clip`), live receive progress and received files (open a file or the save folder). The badge on the tab shows the number of requests.
-- **Settings** — grouped rows with a search field: This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Personalization (accent presets and custom hue, Stars, Animation speed, Corner roundness, Glow effects, Animations, Star trails, Tab animation), About & updates (opens the dedicated screen: logo, version, channel, **Check updates**, **Receive beta versions**, **Update automatically**, **What's new**, **Send beta feedback**, installer log/result and an About block), Sharing & trust (Trusted devices with two-step **Block**, Blocked devices with **Unblock**) and Experimental (master switch, experiments, **Report a bug**), plus **Reload widget**.
+- **Settings** — grouped rows with a search field: This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Personalization (accent presets and custom hue, Stars, Animation speed, Corner roundness, Glow effects, Animations, Star trails, Tab animation), About & version (round logo, version, channel, big **Check updates** button, a collapsible **Update and version settings** dropdown with **Receive beta versions**, **Reload widget**, **Send beta feedback** and the installer log, plus the About text and service/widget versions), Sharing & trust (Trusted devices with two-step **Block**, Blocked devices with **Unblock**) and Experimental (master switch, experiments, **Report a bug**), plus **Reload widget**.
 - **Device** (experimental) — early Device tab preview: trusted and blocked devices with **Untrust**, **Block**, **Unblock**.
 
 The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nearby while open).
@@ -130,7 +139,7 @@ The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nea
 | Request pending | `?` |
 | Sent / received batch | `Sent` / `Received` |
 | Staged files | `1 ready` |
-| Update badge in popout | Receive tab badge, Settings → Updates |
+| Update badge in popout | Receive tab badge, Settings → About & version |
 
 ## Trust and send
 
@@ -160,7 +169,8 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - **Transfers** — `POST /v1/transfer` with headers `X-NearDrop-Device`, `X-NearDrop-Token` (trust token), or `X-NearDrop-Request` for an approved request; `X-NearDrop-Kind`, `X-NearDrop-Name` (base64), `X-NearDrop-Mime`, `X-NearDrop-From`, optional batch headers and `X-NearDrop-Archive: folder` for zipped folders. Blocked devices get HTTP 403 `blocked`.
 - **Pairing** — `POST /v1/pair` and `/v1/admin/code` return HTTP 410 `pairing_removed`.
 - **Appearance** — `appearance` in `/v1/admin/status` and `POST /v1/admin/appearance` accept `theme`, `accent`, `speed` (0.5–1.6), `stars` (0.3–1.5), `accent_hue` (`null` or 0–360), `corners` (0–1), `glow`, `motion`, `trail` and `tab_animation` (booleans).
-- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `clip`, `update.beta` and `update.last`), `/appearance`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`. `POST` requires `Content-Type: application/json` (415 otherwise) and a local `Origin` (403 otherwise).
+- **Capabilities** — `GET /v1/admin/capabilities` runs a fresh detection and returns `{ok, items:[{id,label,ok,optional,detail}], protocols, checked_at, checked}` (also cached in `status.capabilities.result`); `POST /v1/admin/capabilities {done: true|false}` saves `capabilities_done` in `config.json` and returns `{ok, checked}`. `status.capabilities` is `{checked, result}`.
+- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `clip`, `capabilities`, `update.beta` and `update.last`), `/appearance`, `/capabilities`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`. `POST` requires `Content-Type: application/json` (415 otherwise) and a local `Origin` (403 otherwise).
 - **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` in a wrapper that logs to `~/.config/neardrop/update.log` and writes `__NEARDROP_UPDATE_RC__=<code>`, then the widget reloads itself (`POST /v1/admin/plugin/reload`).
 
 ## Files and troubleshooting
@@ -169,14 +179,15 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.3.1), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
-- Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → Updates**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.3.2-beta.1), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
+- Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → About & version → Update and version settings**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (`sudo ufw allow 8787`, or `./install.sh firewall`; `./install.sh doctor` checks it).
 
 ## Verification and limits
 
 - The daemon 1.2 was tested locally with a full protocol harness: schema reset, `/v1/pair` 410, pending → once/trust/block/unblock, blocked refusal, zip-slip safe folder extraction, folder send/receive, staged queue/send, peer token reuse and revocation with one retry (all checks passed).
 - The 1.2.2 changes were checked locally: Python syntax of `neardropd` / `neardropctl`, `bash -n install.sh`, a running `neardropd` answering `/v1/info` and `/v1/admin/status`, and `install.sh plugin` with a fake `dms` in `PATH` (old 1.2.1 files including the Hyper Island overlay removed, 9 files identical to the source). QML files were compiled and rendered in an offscreen Qt Quick runtime with API stubs: the three tabs and the widget root (stars kept, no island overlay).
+- The 1.3.2-beta.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check over all plugin files, and a live daemon smoke test (version 1.3.2-beta.1, `/v1/info`, `/v1/admin/status`, `GET /v1/admin/capabilities` item list and protocols, `POST /v1/admin/capabilities {done:true}` persisted after restart, 415 on non-JSON). The new Settings layout, dropdown and device-check screen were not rendered in a QML/DMS runtime here.
 - The 1.3.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check, and a live daemon smoke test (version 1.3.1, `/v1/admin/appearance` defaults, POST with `accent_hue`, `corners`, `glow`, `motion`, `trail`, `tab_animation`, `status.appearance` persistence, clamping and bad-type rejection, 415 on non-JSON). The new QML animations and personalization controls were not rendered in a QML/DMS runtime here.
 - The 1.3.0 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n` on `install.sh` / `uninstall.sh`, a live daemon smoke test (version 1.3.0, `/v1/admin/trust`, `/v1/clip` POST/GET/history/too long/bad token, `status.clip`, admin 415 / 403, UDP discovery reply on the discovery port with the advertised HTTP port), and a QML brace/paren balance check. The clipboard tools `wl-copy` / `xclip` / `xsel` were not installed here, so the copy to the desktop clipboard itself is best effort and not checked.
 - **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live one-click update (GitHub release → installer → service restart → widget reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.

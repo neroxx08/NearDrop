@@ -37,6 +37,7 @@ object AppSettings {
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
     private const val KEY_LITE_MODE = "lite_mode"
     private const val KEY_ONBOARDED = "onboarded"
+    private const val KEY_DEVICE_CHECK = "device_check_done"
     private const val KEY_CORNER = "corner_roundness"
     private const val KEY_TAB_ANIM = "tab_animations"
     private const val KEY_GLOW = "glow_effects"
@@ -84,6 +85,10 @@ object AppSettings {
 
     /** True once the "Get started" setup was finished or skipped. */
     var onboarded by mutableStateOf(false)
+        private set
+
+    /** True once the first-run device check (capabilities + summary) was finished. */
+    var deviceCheckDone by mutableStateOf(false)
         private set
 
     /** Haptics actually play only when the phone supports them and they are on. */
@@ -232,6 +237,7 @@ object AppSettings {
         autoProfileDone = prefs.getBoolean(KEY_AUTO_PROFILE, false)
         liteMode = prefs.getBoolean(KEY_LITE_MODE, false)
         onboarded = prefs.getBoolean(KEY_ONBOARDED, false)
+        deviceCheckDone = prefs.getBoolean(KEY_DEVICE_CHECK, false)
         islandEnabled = prefs.getBoolean(KEY_ISLAND_ENABLED, true)
         islandAccent = prefs.getString(KEY_ISLAND_ACCENT, "blue") ?: "blue"
         islandStyle = prefs.getString(KEY_ISLAND_STYLE, "tonal") ?: "tonal"
@@ -403,6 +409,11 @@ object AppSettings {
     fun setOnboarded(context: Context, done: Boolean) {
         onboarded = done
         prefs(context).edit().putBoolean(KEY_ONBOARDED, done).apply()
+    }
+
+    fun setDeviceCheckDone(context: Context, done: Boolean) {
+        deviceCheckDone = done
+        prefs(context).edit().putBoolean(KEY_DEVICE_CHECK, done).apply()
     }
 
     fun setIslandEnabled(context: Context, enabled: Boolean) {
