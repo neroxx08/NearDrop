@@ -13,6 +13,18 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.2.4",
+            summary = "NearDrop 1.2.4 makes the Hyper Island request smaller with the official white NearDrop mark and the short \"NearDrop request\" text, spreads the sender and size across both sides, and adds Deny on Android and Linux. Block now appears only when a device sends more than 3 requests in 5 minutes.",
+            changes = listOf(
+                "Collapsed Hyper Island: official white NearDrop ring and arrow (no blue badge) with the shorter text \"NearDrop request\".",
+                "Expanded Hyper Island: the sender and file count sit on the left and the file size on the right, with Allow once / Always trust / Deny pills; Block replaces Deny only when the same device sent more than 3 requests in 5 minutes.",
+                "Requests: new Deny button in the Receive tab, NearDrop Lite, the background notification and the Hyper Island on Android, and in the widget Receive tab on Linux. Deny rejects the request without blocking the device.",
+                "Block is only offered after more than 3 requests from the same device within 5 minutes, with a \"Sent N requests in 5 minutes\" note; other requests stay Allow once / Always trust / Deny.",
+                "Linux 1.2.4 (service, CLI and widget) gets the same Deny button and repeat-request Block rule.",
+                "Version 1.2.4 (versionCode 58).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.2.3",
             summary = "NearDrop 1.2.3 refines the Hyper Island request on Xiaomi HyperOS 3 and adds Settings → Miscellaneous → Island: a Hyper Island switch, a Preview button and personalization (accent color, pill style, border, duration and file size).",
             changes = listOf(

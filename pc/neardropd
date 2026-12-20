@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.2.2"
+VERSION = "1.2.4"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -101,10 +101,14 @@ PREPARE_LOCK = threading.Lock()
 PREPARE = {"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0}
 PREPARE_TIMEOUT = 6.0
 
-# Transfer requests from unknown devices (Allow once / Always trust / Block).
+# Transfer requests from unknown devices (Allow once / Always trust / Deny).
 REQUEST_TIMEOUT = 60.0
 REQUEST_ALLOW_TTL = 180.0
 REQUESTS = {}  # id -> request record
+# Request timestamps per device (5 minute window) used to offer Block on repeat senders.
+REQUEST_ATTEMPTS = {}  # device_id -> list of timestamps
+REQUEST_SPAM_WINDOW = 300.0
+REQUEST_SPAM_AFTER = 3
 
 # Files staged from the file manager ("Send with NearDrop") or the widget.
 STAGED = []  # list of absolute paths (files or folders)
@@ -962,10 +966,16 @@ def _clear_peer_token(device_id):
 
 
 # --------------------------------------------------------------------------
-# Transfer requests (Allow once / Always trust / Block)
+# Transfer requests (Allow once / Always trust / Deny)
 # --------------------------------------------------------------------------
 
 def _prune_requests_locked(now):
+    for device_id, entries in list(REQUEST_ATTEMPTS.items()):
+        fresh = [t for t in entries if now - float(t) <= REQUEST_SPAM_WINDOW]
+        if fresh:
+            REQUEST_ATTEMPTS[device_id] = fresh
+        else:
+            REQUEST_ATTEMPTS.pop(device_id, None)
     for rid, req in list(REQUESTS.items()):
         if req["status"] == "pending" and now > float(req.get("expires_at") or 0):
             req["status"] = "expired"
@@ -978,9 +988,20 @@ def _prune_requests_locked(now):
                 REQUESTS.pop(rid, None)
 
 
+def _record_request_attempt_locked(device_id, now):
+    entries = REQUEST_ATTEMPTS.get(device_id)
+    if entries is None:
+        entries = []
+        REQUEST_ATTEMPTS[device_id] = entries
+    entries[:] = [t for t in entries if now - float(t) <= REQUEST_SPAM_WINDOW]
+    entries.append(now)
+    return len(entries)
+
+
 def request_public(req):
     if not req:
         return None
+    recent = int(req.get("recent") or 1)
     return {
         "id": req.get("id"),
         "status": req.get("status", "pending"),
@@ -991,6 +1012,9 @@ def request_public(req):
         "bytes": int(req.get("bytes") or 0),
         "first_file": req.get("first_file", ""),
         "since": req.get("created_at", 0.0),
+        "recent": recent,
+        # Block is only offered after more than 3 requests from this device in 5 minutes.
+        "can_block": recent > REQUEST_SPAM_AFTER,
     }
 
 
@@ -2047,6 +2071,7 @@ class Handler(BaseHTTPRequestHandler):
                     save_state()
                     status = "allowed"
                 else:
+                    recent = _record_request_attempt_locked(device_id, now)
                     existing = next(
                         (
                             r
@@ -2064,6 +2089,7 @@ class Handler(BaseHTTPRequestHandler):
                                 "files": files,
                                 "bytes": total_bytes,
                                 "first_file": first_file,
+                                "recent": recent,
                                 "updated": now,
                                 "expires_at": now + REQUEST_TIMEOUT,
                             }
@@ -2083,6 +2109,7 @@ class Handler(BaseHTTPRequestHandler):
                             "updated": now,
                             "expires_at": now + REQUEST_TIMEOUT,
                             "allow_until": 0.0,
+                            "recent": recent,
                         }
                         created = True
                     status = "pending"

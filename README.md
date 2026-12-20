@@ -2,14 +2,21 @@
 
 Share files, photos and folders between Android and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Android](https://img.shields.io/badge/Android-1.2.3-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.2.2-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-1.2.4-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.2.4-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.2.3** release (`android-v1.2.3`) and a **Linux (PC) 1.2.2** release (`linux-v1.2.2`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.2.4** release (`android-v1.2.4`) and a **Linux (PC) 1.2.4** release (`linux-v1.2.4`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in Android 1.2.3 — Hyper Island request redesign:**
+**New in 1.2.4 — smaller Hyper Island, Deny and repeat-request Block (Android + Linux):**
+
+- **Smaller Hyper Island with the official white mark.** The collapsed capsule shows the official white NearDrop ring and arrow (no blue badge) with the short **NearDrop request** text. The expanded card puts the sender and file count on the left and the file size on the right.
+- **Deny instead of Block.** Requests show **Allow once / Always trust / Deny** on Android (Receive tab, NearDrop Lite, background notification, Hyper Island) and on the Linux widget Receive tab. **Deny** rejects the request without blocking the device.
+- **Block only for repeat senders.** **Block** appears only when the same device sends more than 3 requests within 5 minutes (the card shows **Sent 4 requests in 5 minutes.**). On the Hyper Island, Block then replaces Deny; in the app and the widget it becomes an extra button.
+- **Linux 1.2.4:** `linux-v1.2.4` ships the same request changes in the service, CLI and widget.
+
+**In Android 1.2.3 — Hyper Island request redesign:**
 
 - **Collapsed island.** The minimized capsule shows the blue NearDrop badge with a short message such as **Wants to send 1 file**.
 - **Expanded island (Material 3 Expressive).** The expanded card shows the **Wants to send 1 file** headline, the sender and the file size, and pill buttons with Material 3 color roles: filled primary **Allow once**, tonal **Always trust** and tonal error **Block**, each with separate light and dark colors.
@@ -37,8 +44,8 @@ NearDrop is available as an **Android 1.2.3** release (`android-v1.2.3`) and a *
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
-| **Android** | **1.2.3** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.3) | [`NearDrop-android-1.2.3.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.3/NearDrop-android-1.2.3.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.2.2** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.2) | [`NearDrop-linux-1.2.2.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.2/NearDrop-linux-1.2.2.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
+| **Android** | **1.2.4** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.4) | [`NearDrop-android-1.2.4.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.4/NearDrop-android-1.2.4.apk) | Android 9 (API 28) or newer |
+| **Linux (PC)** | **1.2.4** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.4) | [`NearDrop-linux-1.2.4.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.4/NearDrop-linux-1.2.4.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
 
 Both versions speak the same protocol and work together. All releases are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -52,17 +59,17 @@ Both versions speak the same protocol and work together. All releases are on the
 
 ### Android
 
-- **Send** — pick one or several files; destination via **Known devices**, nearby PCs and nearby Android phones. No pair code: the receiver asks **Allow once / Always trust / Block** on the first send. After **Always trust** the token is saved and later sends start right away.
+- **Send** — pick one or several files; destination via **Known devices**, nearby PCs and nearby Android phones. No pair code: the receiver asks **Allow once / Always trust / Deny** on the first send (**Block** appears only after more than 3 requests in 5 minutes). After **Always trust** the token is saved and later sends start right away.
 - **Share menu** — accepts every file type, several files at once, shared text and the text selection menu. Tap-to-share (NFC) remains for phone-to-phone: NFC exchanges the address and session handshake, files travel over Wi-Fi and still ask the receiver unless trusted.
-- **Receive** — receives files and folders from PCs and Android phones; a request card with **Allow once**, **Always trust** and **Block** appears for unknown senders. Folder archives are extracted safely into `Download/NearDrop/<folder>` (photos and other files also land in `Pictures/NearDrop` / `Movies/NearDrop` / `Download/NearDrop` depending on type).
+- **Receive** — receives files and folders from PCs and Android phones; a request card with **Allow once**, **Always trust** and **Deny** appears for unknown senders; **Block this device** appears only when the same device sent more than 3 requests in 5 minutes. Folder archives are extracted safely into `Download/NearDrop/<folder>` (photos and other files also land in `Pictures/NearDrop` / `Movies/NearDrop` / `Download/NearDrop` depending on type).
 - **Trusted / Blocked** — **Settings → Devices** shows This phone, Known devices, **Trusted devices · Whitelist** (Untrust / Block) and **Blocked devices · Blacklist** (Unblock). **Add device** scans nearby PCs/phones (Add / Trust / Block) or accepts a PC address (IP or IP:port), with no pairing code.
-- **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Block** actions. On Xiaomi, Redmi and POCO phones with HyperOS 3, these notifications also appear in the Hyper Island / Super Island (Allow once / Always trust / Block buttons on requests, live progress bar and progress ring while receiving, short confirmation on arrival); standard notifications remain the fallback everywhere else.
+- **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Deny** actions (**Block** only after more than 3 requests in 5 minutes). On Xiaomi, Redmi and POCO phones with HyperOS 3, these notifications also appear in the Hyper Island / Super Island (white NearDrop mark and **NearDrop request** text when collapsed, sender and size on both sides and Allow once / Always trust / Deny buttons on requests, live progress bar and progress ring while receiving, short confirmation on arrival); standard notifications remain the fallback everywhere else.
 - **Material 3 Expressive** — official Compose Material 3 Expressive components, expressive motion, draggable pill tab bar, accent color picker, light/dark theme, Lite mode, built-in updater and What's new page.
 - **Reset on upgrade** — the old 1.0 paired device list is cleared once (storage schema 2); the trusted list starts empty.
 
 ### Linux (PC)
 
-- **Service and CLI** — UDP discovery, trusted/blocked model, Allow once / Always trust / Block requests, HTTP uploads on port 8787, PC → phone and phone → PC sending, folder zip/extraction, and `neardropctl` fallback (`send`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, …).
+- **Service and CLI** — UDP discovery, trusted/blocked model, Allow once / Always trust / Deny requests (Block only after more than 3 requests in 5 minutes), HTTP uploads on port 8787, PC → phone and phone → PC sending, folder zip/extraction, and `neardropctl` fallback (`send`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, …).
 - **DMS / Dux 2.x widget** — Material 3 Expressive pill: icon + short state, hard-capped width (128 px horizontal / 58 px vertical), animated state pop, busy rotation, attention halo and drop highlight. Click to open the popout with three tabs (**Send**, **Receive**, **Settings**) and an animated tab indicator.
 - **Star animations** — small rising stars with trails and twinkle plus sparkle bursts on the request card and on the Send / Receive hero cards, adjustable from the service appearance (`stars`, `speed`) and the plugin settings. The top-screen Hyper Island overlay from Linux 1.2.1 is removed in 1.2.2 (Hyper Island is the Android HyperOS 3 feature).
 - **Quick actions** — **Send with NearDrop** in Dolphin, Nautilus and Nemo; drag & drop files/folders on the pill or Send tab; popout opens automatically when files are staged.
@@ -74,7 +81,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download `NearDrop-android-1.2.3.apk` from the [Android 1.2.3 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.3).
+1. Download `NearDrop-android-1.2.4.apk` from the [Android 1.2.4 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.4).
 2. Install it (allow installs from this source when Android asks). Install over the old app; your name/settings are kept.
 3. Update later with **Settings → About → Check for updates** or install the new APK over the old one.
 4. Optional: turn on **Background mode** in **Settings → Permissions**, allow notifications and set battery optimization to Unrestricted for best reliability. On Xiaomi phones with HyperOS 3, allow **Show in status bar** for NearDrop to see requests, progress and arrivals in the Hyper Island.
@@ -84,8 +91,8 @@ Both versions speak the same protocol and work together. All releases are on the
 **Requirements:** Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when active; open them yourself with other firewalls (e.g. `sudo ufw allow 8787`).
 
 ```bash
-tar -xzf NearDrop-linux-1.2.2.tar.gz
-cd NearDrop-linux-1.2.2
+tar -xzf NearDrop-linux-1.2.4.tar.gz
+cd NearDrop-linux-1.2.4
 ./install.sh
 ```
 
@@ -96,18 +103,19 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
-2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?` and the popout **Receive** tab shows **Allow once**, **Always trust**, **Block**.
+2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?` and the popout **Receive** tab shows **Allow once**, **Deny**, **Always trust**.
    - **Allow once**: this request only.
+   - **Deny**: rejects this request without blocking the device; it can ask again.
    - **Always trust**: whitelist the device and return a trust token; future sends go directly.
-   - **Block**: blacklist the device; its incoming transfers are refused.
-3. **PC → phone:** in the widget **Send**, add files/a folder, pick a nearby phone and tap **Send**. The phone shows the 3-button request if the PC is not trusted; after **Always trust** the PC saves the token and sends directly next time.
+   - **Block this device**: only shown after the same device sent more than 3 requests in 5 minutes; blacklists the device and refuses its incoming transfers.
+3. **PC → phone:** in the widget **Send**, add files/a folder, pick a nearby phone and tap **Send**. The phone shows **Allow once / Always trust / Deny** if the PC is not trusted (plus **Block this device** for repeat requests); after **Always trust** the PC saves the token and sends directly next time.
 4. **Quick send on PC:** right-click → **Send with NearDrop** or drag & drop onto the pill/Send card; files are staged, then one tap sends to the selected phone.
 5. **Folders:** zipped on send, extracted into their own folder on the receiver (zip-slip safe); the zip is kept if extraction fails.
 
 ## How it works
 
 - **Discovery** — UDP broadcast on port 8787 (`NEARDROP_DISCOVER_V1` / `NEARDROP_HELLO_V1`), `kind: "pc"` or `"android"`; Android replies carry a session token. `/v1/info` reports protocol `2`.
-- **Requests** — `POST /v1/request` returns blocked (`{ok:false,status:"blocked",error:"blocked"}`), allowed + trust token for trusted devices, or pending with an id. `GET /v1/request?id=…&device=…` returns the decision and token when allowed. Receivers show **Allow once**, **Always trust**, **Block**.
+- **Requests** — `POST /v1/request` returns blocked (`{ok:false,status:"blocked",error:"blocked"}`), allowed + trust token for trusted devices, or pending with an id. `GET /v1/request?id=…&device=…` returns the decision and token when allowed. Receivers show **Allow once**, **Always trust** and **Deny**; **Block** appears only after more than 3 requests from the same device within 5 minutes.
 - **Transfers** — `POST /v1/transfer` authenticates with the trust token issued by the receiver, or with `X-NearDrop-Request` for an approved request. Blocked devices get HTTP 403 `blocked`. `X-NearDrop-Archive: folder` marks a zipped folder.
 - **Pairing removed** — `POST /v1/pair` and the old admin code endpoint answer HTTP 410 `pairing_removed`.
 - **PC widget / admin API** — loopback endpoints under `/v1/admin/` (`status`, `nearby`, `queue`, `send`, `request`, `trust`, `pick_files`, `pick_send_folder`, `pick_folder`, `open`, `name`, `receive_dir`, `update/check`, `update/install`, `plugin/reload`, `appearance`, `pill`, `file`, `hold`). The widget polls status every 650 ms (faster while a request or update is active).
@@ -124,7 +132,7 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 
 ## Versioning
 
-Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.3** and **Linux 1.2.2** are the current releases.
+Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.4** and **Linux 1.2.4** are the current releases.
 
 ## Roadmap
 
@@ -134,6 +142,7 @@ Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases ar
 - [x] 1.2.1 (Linux): Send/Receive/Settings tabs, one-click update with automatic reload and atomic plugin install, star animations
 - [x] 1.2.2: Android Hyper Island (Super Island) support on Xiaomi HyperOS 3, Linux Hyper Island overlay removed
 - [x] 1.2.3 (Android): Hyper Island request redesign — NearDrop badge with a "Wants to send" collapsed text, Material 3 Expressive expanded card with tonal pills and accent border
+- [x] 1.2.4 (Android + Linux): smaller Hyper Island request with the official white NearDrop mark and "NearDrop request" text, sender and size on both sides, Deny on Android and Linux, Block only after more than 3 requests in 5 minutes
 - [ ] Windows companion (not started)
 - [ ] Linux packages for all distros
 - [ ] Next platforms (to be decided)

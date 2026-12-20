@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.2.2"
+VERSION = "1.2.4"
 
 
 def config_port():
@@ -118,7 +118,10 @@ def print_requests(requests):
                 f"    - {req.get('id')}  {req.get('name')}  "
                 f"({files} file{'s' if files != 1 else ''}{extra})"
             )
-            print("        allow / deny / always / block " + str(req.get("id")))
+            hint = "allow / deny / always"
+            if req.get("can_block") is True:
+                hint += " / block"
+            print("        " + hint + " " + str(req.get("id")))
 
 
 def main():

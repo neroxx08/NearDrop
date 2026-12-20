@@ -998,14 +998,31 @@ private fun LiteReceiveTab(
                         Text("Always trust", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                     NdButton(
-                        onClick = { AndroidReceiver.resolveRequest(request.id, "block") },
+                        onClick = { AndroidReceiver.resolveRequest(request.id, "deny") },
                         style = NdButtonStyle.Outlined,
                         height = 44.dp,
                         contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f),
                     ) {
+                        Text("Deny", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
+                    }
+                }
+                // Block is only offered after more than 3 requests from the same device in 5 minutes.
+                if (request.canBlock) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Sent ${request.recent} requests in 5 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    NdButton(
+                        onClick = { AndroidReceiver.resolveRequest(request.id, "block") },
+                        style = NdButtonStyle.Outlined,
+                        height = 44.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
-                            "Block",
+                            "Block this device",
                             maxLines = 1,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.labelMediumEmphasized,

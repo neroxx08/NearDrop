@@ -71,7 +71,17 @@ data class IncomingRequest(
     val firstFile: String,
     val createdAt: Long,
     val kind: String = "pc",
-)
+    /** Requests from this device in the last 5 minutes, including this one. */
+    val recent: Int = 1,
+) {
+    /** Block is offered only after more than 3 requests from the same device in 5 minutes. */
+    val canBlock: Boolean get() = recent > SPAM_BLOCK_AFTER
+
+    companion object {
+        const val SPAM_WINDOW_MS = 5 * 60_000L
+        const val SPAM_BLOCK_AFTER = 3
+    }
+}
 
 /** Live receive progress shown in the app and in the background notification. */
 data class TransferProgress(
@@ -146,8 +156,11 @@ object AndroidReceiver {
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
 
-    /** Pending Allow once / Always trust / Block requests from unknown devices. */
+    /** Pending Allow once / Always trust / Deny requests from unknown devices. */
     val pendingRequests = mutableStateListOf<IncomingRequest>()
+
+    /** Request timestamps per device (5 minute window) used to offer Block on repeat senders. */
+    private val requestAttempts = HashMap<String, ArrayList<Long>>()
 
     /** Live receive progress for the in-app card and the background notification. */
     var transfer by mutableStateOf(TransferProgress())
@@ -529,7 +542,7 @@ object AndroidReceiver {
     // Unpaired transfer requests (allow / deny) and live progress
     // ------------------------------------------------------------------
 
-    /** Approves, trusts or blocks a pending request from the UI or a notification action. */
+    /** Approves, trusts, denies or blocks a pending request from the UI or a notification action. */
     fun resolveRequest(id: String, decision: String) {
         if (id.isBlank()) return
         val now = System.currentTimeMillis()
@@ -578,6 +591,11 @@ object AndroidReceiver {
                             )
                         }
                         record.status = "blocked"
+                        record.allowUntil = 0L
+                        record.token = null
+                    }
+                    "deny", "denied", "reject", "no", "false", "0" -> {
+                        record.status = "denied"
                         record.allowUntil = 0L
                         record.token = null
                     }
@@ -636,6 +654,20 @@ object AndroidReceiver {
                 iterator.remove()
             }
         }
+        val attempts = requestAttempts.entries.iterator()
+        while (attempts.hasNext()) {
+            val entry = attempts.next()
+            entry.value.removeAll { now - it > IncomingRequest.SPAM_WINDOW_MS }
+            if (entry.value.isEmpty()) attempts.remove()
+        }
+    }
+
+    /** Records a request attempt and returns how many this device sent in the 5 minute window. */
+    private fun recordRequestAttemptLocked(fromId: String, now: Long): Int {
+        val times = requestAttempts.getOrPut(fromId) { ArrayList() }
+        times.removeAll { now - it > IncomingRequest.SPAM_WINDOW_MS }
+        times.add(now)
+        return times.size
     }
 
     private fun requestAllowsUpload(requestId: String, fromId: String): Boolean {
@@ -764,6 +796,7 @@ object AndroidReceiver {
         var created: IncomingRequest? = null
         val reply: Pair<String, String> = synchronized(requestLock) {
             pruneRequestsLocked(now)
+            val recent = recordRequestAttemptLocked(fromId, now)
             val existing = requests.values.firstOrNull {
                 it.fromId == fromId && it.status == "pending" && now <= it.expiresAt
             }
@@ -775,6 +808,9 @@ object AndroidReceiver {
                 existing.firstFile = firstFile
                 existing.updatedAt = now
                 existing.expiresAt = now + REQUEST_TIMEOUT_MS
+                created = IncomingRequest(
+                    existing.id, fromId, fromName, files, bytes, firstFile, existing.createdAt, kind, recent,
+                )
                 Pair(existing.id, "pending")
             } else {
                 val rid = "req-" + UUID.randomUUID().toString().take(16)
@@ -784,14 +820,14 @@ object AndroidReceiver {
                     createdAt = now, updatedAt = now, expiresAt = now + REQUEST_TIMEOUT_MS,
                     allowUntil = 0L, token = null,
                 )
-                created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now, kind)
+                created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now, kind, recent)
                 Pair(rid, "pending")
             }
         }
         val incoming = created
         if (incoming != null) {
             mainHandler.post {
-                pendingRequests.removeAll { it.fromId == incoming.fromId && it.id != incoming.id }
+                pendingRequests.removeAll { it.fromId == incoming.fromId }
                 pendingRequests.add(incoming)
                 onRequest?.invoke(incoming)
             }

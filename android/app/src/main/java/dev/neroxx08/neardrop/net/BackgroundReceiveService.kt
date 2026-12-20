@@ -69,11 +69,12 @@ class BackgroundReceiveService : Service() {
             return START_NOT_STICKY
         }
         when (intent?.action) {
-            ACTION_REQUEST_ALLOW, ACTION_REQUEST_TRUST, ACTION_REQUEST_BLOCK -> {
+            ACTION_REQUEST_ALLOW, ACTION_REQUEST_TRUST, ACTION_REQUEST_DENY, ACTION_REQUEST_BLOCK -> {
                 val id = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
                 val decision = when (intent.action) {
                     ACTION_REQUEST_TRUST -> "trust"
                     ACTION_REQUEST_BLOCK -> "block"
+                    ACTION_REQUEST_DENY -> "deny"
                     else -> "once"
                 }
                 AndroidReceiver.resolveRequest(id, decision)
@@ -136,7 +137,7 @@ class BackgroundReceiveService : Service() {
                 "Transfer requests",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Allow once, always trust or block incoming devices."
+                description = "Allow once, always trust or deny incoming devices, with Block after repeated requests."
             },
         )
     }
@@ -224,6 +225,7 @@ class BackgroundReceiveService : Service() {
         val allowOnce = actionIntent(ACTION_REQUEST_ALLOW, 0)
         val alwaysTrust = actionIntent(ACTION_REQUEST_TRUST, 1)
         val block = actionIntent(ACTION_REQUEST_BLOCK, 2)
+        val deny = actionIntent(ACTION_REQUEST_DENY, 3)
         val count = if (request.files == 1) "1 file" else "${request.files} files"
         val size = if (request.bytes > 0) " · ${formatBytes(request.bytes)}" else ""
         val text = "${request.fromName} wants to send $count$size"
@@ -240,8 +242,21 @@ class BackgroundReceiveService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(R.drawable.ic_notification, "Allow once", allowOnce)
             .addAction(R.drawable.ic_notification, "Always trust", alwaysTrust)
-            .addAction(R.drawable.ic_notification, "Block", block)
-        val island = IslandSupport.request(this, request.fromName, count, size, allowOnce, alwaysTrust, block)
+            .addAction(R.drawable.ic_notification, "Deny", deny)
+        // Block only appears after more than 3 requests from the same device in 5 minutes.
+        if (request.canBlock) {
+            builder.addAction(R.drawable.ic_notification, "Block", block)
+        }
+        val island = IslandSupport.request(
+            this,
+            request.fromName,
+            count,
+            size,
+            allowOnce,
+            alwaysTrust,
+            deny,
+            if (request.canBlock) block else null,
+        )
         runCatching { manager.notify(requestNotificationId(request.id), IslandSupport.withIsland(builder, island)) }
     }
 

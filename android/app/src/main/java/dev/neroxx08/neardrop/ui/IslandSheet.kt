@@ -145,7 +145,7 @@ fun MiscellaneousSettingsSheet(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = previewNote
-                        ?: "Sends a sample transfer request with these settings, with Allow once / Always trust / Block buttons that only close the preview.",
+                        ?: "Sends a sample transfer request with these settings, with Allow once / Always trust / Deny buttons that only close the preview. Block appears only after a device keeps asking.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (previewNote != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -197,7 +197,7 @@ fun MiscellaneousSettingsSheet(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Tonal follows Material 3: one filled button and two soft tonal buttons. Solid fills all three with strong colors.",
+                    text = "Tonal follows Material 3: one filled button and soft tonal buttons. Solid fills the buttons with strong colors.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (controlsEnabled) 1f else 0.5f),
                 )

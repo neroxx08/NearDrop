@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.2.2
+# NearDrop for Linux (PC) — 1.2.4
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -11,6 +11,12 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 - `systemd/neardropd.service` — user service unit.
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+
+## What is new in 1.2.4
+
+- **Deny instead of Block.** Pending request cards show **Allow once**, **Deny** and **Always trust**. **Deny** (`POST /v1/admin/request {id, decision:"deny"}`) rejects the request without blocking the device; the phone shows the request as denied and can ask again.
+- **Block only for repeat senders.** The service counts requests per device in a 5 minute window. Pending requests expose `recent` (requests from this device in the last 5 minutes, including this one) and `can_block` (`recent > 3`) in `status.requests` / `status.request`. When `can_block` is true, the widget card shows **Sent N requests in 5 minutes.** and a **Block this device** button, and `neardropctl requests` only lists `block` for those devices.
+- **Version 1.2.4** for the service, CLI and widget.
 
 ## What is new in 1.2.2
 
@@ -64,7 +70,7 @@ To update later: widget → **Settings → Update now** (one click: check, downl
 Click the bar pill to open the popout. It has three tabs and a global notice:
 
 - **Send** — hero with send state, staged files/folders (**Add files**, **Add folder**, **Clear list**), nearby phones with **Send**, **Trust** / **Untrust**, **Block** / **Unblock**.
-- **Receive** — hero with request state, pending requests with **Allow once / Always trust / Block**, live receive progress and received files (open a file or the save folder). The badge on the tab shows the number of requests.
+- **Receive** — hero with request state, pending requests with **Allow once / Deny / Always trust** (plus **Block this device** after more than 3 requests from the same device in 5 minutes), live receive progress and received files (open a file or the save folder). The badge on the tab shows the number of requests.
 - **Settings** — This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Trusted devices (**Untrust** / **Block**), Blocked devices (**Unblock**), Updates (**Check for updates**, **Update now**, installer log/result) and **Reload widget**.
 
 The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nearby while open).
@@ -84,11 +90,12 @@ The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nea
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network (avoid guest networks with client isolation).
-2. On the phone, share or pick files and send to the PC. The PC pill shows `?` and the **Receive** tab shows a request with **Allow once**, **Always trust** and **Block**.
+2. On the phone, share or pick files and send to the PC. The PC pill shows `?` and the **Receive** tab shows a request with **Allow once**, **Deny** and **Always trust**.
    - **Allow once**: accepts this request only.
+   - **Deny**: rejects this request without blocking the device; it can ask again.
    - **Always trust**: adds the device to the incoming whitelist and returns a trust token; next sends go straight through.
-   - **Block**: adds the device to the blacklist; all its incoming transfers are refused (`blocked`).
-3. PC → phone: in the widget **Send**, add files/folder, pick a nearby Android phone, tap **Send**. If the phone does not trust this PC yet, the phone shows **Allow once / Always trust / Block**; the PC pill shows `Waiting`, then sending progress. After **Always trust** the PC saves the phone's token and sends directly next time.
+   - **Block this device**: only shown after more than 3 requests from the same device in 5 minutes; adds the device to the blacklist so all its incoming transfers are refused (`blocked`).
+3. PC → phone: in the widget **Send**, add files/folder, pick a nearby Android phone, tap **Send**. If the phone does not trust this PC yet, the phone shows **Allow once / Always trust / Deny** (plus **Block this device** after repeat requests); the PC pill shows `Waiting`, then sending progress. After **Always trust** the PC saves the phone's token and sends directly next time.
 4. Quick send on the PC: right-click files/folders → **Send with NearDrop** (Dolphin/Nautilus/Nemo), or drop them on the pill/Send card. They appear in **Send** as staged files; pick a phone and tap **Send**.
 5. Files arrive in the save folder (`~/Pictures/NearDrop` by default). Folders sent from a phone are extracted into their own folder.
 
@@ -102,6 +109,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
   - trusted → `{ok:true,status:"allowed",token:"…"}` (token lets the sender upload directly next time);
   - unknown → `{ok:true,id,status:"pending"}`.
   - `GET /v1/request?id=…&device=…` returns `status` and `token` when allowed.
+  - Pending requests in `status.requests` / `status.request` carry `recent` (requests from this device in the last 5 minutes, including this one) and `can_block` (`recent > 3`).
 - **Admin** — `POST /v1/admin/request {id, decision:"once"|"trust"|"block"|"deny"}`; `POST /v1/admin/trust {device_id, name, kind, decision:"trust"|"block"|"untrust"|"unblock"}`; legacy `{id, allow:true|false}` and `/v1/admin/unpair` still work.
 - **Transfers** — `POST /v1/transfer` with headers `X-NearDrop-Device`, `X-NearDrop-Token` (trust token), or `X-NearDrop-Request` for an approved request; `X-NearDrop-Kind`, `X-NearDrop-Name` (base64), `X-NearDrop-Mime`, `X-NearDrop-From`, optional batch headers and `X-NearDrop-Archive: folder` for zipped folders. Blocked devices get HTTP 403 `blocked`.
 - **Pairing** — `POST /v1/pair` and `/v1/admin/code` return HTTP 410 `pairing_removed`.

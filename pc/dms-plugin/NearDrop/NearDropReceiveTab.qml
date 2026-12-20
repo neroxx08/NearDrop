@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 
-// Receive tab: pending requests with Allow once / Always trust / Block,
+// Receive tab: pending requests with Allow once / Always trust / Deny (Block after repeated requests),
 // live incoming progress and the list of received files.
 Item {
     id: tab
@@ -252,7 +252,7 @@ Item {
             }
 
             // ----------------------------------------------------------
-            // 2. Pending requests (Allow once / Always trust / Block)
+            // 2. Pending requests (Allow once / Always trust / Deny; Block after >3 requests in 5 min)
             // ----------------------------------------------------------
             Repeater {
                 model: tab.requests
@@ -333,12 +333,12 @@ Item {
                                 onClicked: tab.popout.resolveRequest(requestCard.req.id, "once")
                             }
                             DButton {
-                                text: "Block"
-                                iconName: "block"
+                                Layout.fillWidth: true
+                                text: "Deny"
+                                iconName: "close"
                                 variant: "outlined"
-                                danger: true
                                 buttonHeight: 38
-                                onClicked: tab.popout.resolveRequest(requestCard.req.id, "block")
+                                onClicked: tab.popout.resolveRequest(requestCard.req.id, "deny")
                             }
                         }
 
@@ -349,6 +349,27 @@ Item {
                             variant: "tonal"
                             buttonHeight: 38
                             onClicked: tab.popout.resolveRequest(requestCard.req.id, "trust")
+                        }
+
+                        // Block is only offered after more than 3 requests from this device in 5 minutes.
+                        StyledText {
+                            width: parent.width
+                            visible: requestCard.req.can_block === true
+                            text: "Sent " + Number(requestCard.req.recent || 0) + " requests in 5 minutes."
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceVariantText
+                            wrapMode: Text.WordWrap
+                        }
+
+                        DButton {
+                            width: parent.width
+                            visible: requestCard.req.can_block === true
+                            text: "Block this device"
+                            iconName: "block"
+                            variant: "outlined"
+                            danger: true
+                            buttonHeight: 38
+                            onClicked: tab.popout.resolveRequest(requestCard.req.id, "block")
                         }
                     }
                 }

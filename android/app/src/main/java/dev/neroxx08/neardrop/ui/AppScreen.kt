@@ -1008,8 +1008,8 @@ private fun PendingRequestCard(
             }
             NdButton(
                 onClick = {
-                    haptics.error()
-                    AndroidReceiver.resolveRequest(request.id, "block")
+                    haptics.tick()
+                    AndroidReceiver.resolveRequest(request.id, "deny")
                     onResolved()
                 },
                 style = NdButtonStyle.Outlined,
@@ -1017,8 +1017,30 @@ private fun PendingRequestCard(
                 contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.weight(1f),
             ) {
+                Text("Deny", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
+            }
+        }
+        // Block is only offered after more than 3 requests from the same device in 5 minutes.
+        if (request.canBlock) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Sent ${request.recent} requests in 5 minutes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.height(8.dp))
+            NdButton(
+                onClick = {
+                    haptics.error()
+                    AndroidReceiver.resolveRequest(request.id, "block")
+                    onResolved()
+                },
+                style = NdButtonStyle.Outlined,
+                height = 44.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
-                    "Block",
+                    "Block this device",
                     maxLines = 1,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.labelMediumEmphasized,
