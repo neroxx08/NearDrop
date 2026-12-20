@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.2.1
+# NearDrop for Linux (PC) — 1.2.2
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -6,18 +6,22 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 - `neardropd` — Python 3 background service: UDP discovery, trusted/blocked devices, requests, HTTP receive/send, folder zipping/extraction, updates, DMS IPC and a loopback admin API.
 - `neardropctl` — CLI fallback (`status`, `send`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `update`, `reload-plugin`).
-- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropPopout.qml` (3-tab shell) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropSettingsTab.qml`, `NearDropHyperIsland.qml` (top overlay pill), `NearDropSparkles.qml` (star animations), `NearDropShared.qml`, `NearDropSettings.qml`, `qmldir`, `plugin.json`.
+- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropPopout.qml` (3-tab shell) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`.
 - `install.sh` / `uninstall.sh` — installer/manager and uninstaller. `install.sh` also adds **Send with NearDrop** to Dolphin, Nautilus (Scripts menu) and Nemo.
 - `systemd/neardropd.service` — user service unit.
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
+## What is new in 1.2.2
+
+- **Hyper Island overlay removed from Linux.** Hyper Island is the Android feature on Xiaomi phones with HyperOS 3, not a desktop overlay. The top-screen island pill, its overlay window, the shared ownership singleton and the **Hyper Island pill** setting are removed; plugin installs that came from 1.2.1 are cleaned up because the installer replaces the whole plugin folder. Star animations on the Send and Receive hero cards are kept.
+- **Version 1.2.2** for the service, CLI and widget (Android 1.2.2 adds the Hyper Island support on HyperOS 3).
+
 ## What is new in 1.2.1
 
-- **Hyper Island pill.** A `PanelWindow` overlay (top, full width, layer `overlay`, `mask` limited to the capsule so the rest of the screen stays clickable) appears when a request is waiting. It pops in as a small capsule (`NearDrop • Request`), expands to a dark island with a gradient app icon, device name, file count, first file / size chip, **Allow once / Always trust / Block** round actions and a collapse button, then collapses after 9 s. A soft accent glow and drifting stars surround it. Only one widget instance owns the window (shared singleton `NearDropShared`); toggle with the plugin setting **Hyper Island pill**.
 - **Three tabs.** The popout is now a Material 3 Expressive tab shell with a sliding indicator and a global notice: **Send** (hero, staged files/folders, nearby phones with Send/Trust/Block/Untrust/Unblock), **Receive** (hero, pending requests with Allow once / Always trust / Block, incoming progress, received files) and **Settings** (This PC, Trusted devices, Blocked devices, Updates, Reload widget). The tab switches to Receive when a new request arrives.
 - **One-click update that reloads everything.** `install.sh plugin` now builds the new plugin folder in `.NearDrop.new.$$`, copies an explicit file list, verifies every file with `cmp` and the version, then swaps the folder in one step (stale files from older versions are removed). `install.sh update` returns a real exit code when the service or plugin fails. The daemon writes `update.log` with a final `__NEARDROP_UPDATE_RC__=` marker and exposes it as `status.update.last` (`{at, ok, running, error, log}`), checks the installed plugin folder (`status.plugin`: `version`, `complete`, `missing`, `matches`) and exposes `POST /v1/admin/plugin/reload` (tries `dms ipc call plugins reload nearDrop`, then `dms ipc plugin-scan reload/rescan nearDrop`). In the widget, **Update now** checks if needed, installs, waits for the result, then reloads the widget by itself. If the service version and the widget files differ, the widget never reloads a half-updated folder: it shows a notice (and **Reload** / `./install.sh plugin` guidance) instead.
-- **Star animations.** `NearDropSparkles.qml` (Canvas) draws small stars rising into the top edge with a short trail and twinkle, plus a 12-star burst on request arrival and on actions. Used behind the Hyper Island and on the Send / Receive hero cards. Density and speed follow `status.appearance` (`stars` 0.3–1.5, `speed` 0.5–1.6 from the Android appearance settings); toggle with the plugin setting **Star animations**.
+- **Star animations.** `NearDropSparkles.qml` (Canvas) draws small stars rising into the top edge with a short trail and twinkle, plus a 12-star burst on request arrival and on actions. Used on the Send / Receive hero cards. Density and speed follow `status.appearance` (`stars` 0.3–1.5, `speed` 0.5–1.6 from the Android appearance settings); toggle with the plugin setting **Star animations**.
 - **Service polish.** `GET /v1/admin/appearance` and the `appearance` block in `/v1/admin/status`; the widget polls faster while a request is waiting or an update is running. Version **1.2.1**.
 
 ## What is new in 1.2.0
@@ -35,8 +39,8 @@ Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the M
 Requirements: Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional; `install.sh` opens `8787/tcp` and `8787/udp` when it is active. With `ufw` or another firewall, open those ports yourself.
 
 ```bash
-tar -xzf NearDrop-linux-1.2.1.tar.gz
-cd NearDrop-linux-1.2.1
+tar -xzf NearDrop-linux-1.2.2.tar.gz
+cd NearDrop-linux-1.2.2
 ./install.sh
 ```
 
@@ -51,13 +55,11 @@ With no argument a menu opens. The same actions work as commands:
 ./install.sh uninstall    # remove NearDrop (keeps config and received files)
 ```
 
-After installing the plugin: DMS Settings → Plugins → Scan for Plugins, then enable **NearDrop**. The plugin settings hold the service port (default `8787`), **Hyper Island pill** and **Star animations**.
+After installing the plugin: DMS Settings → Plugins → Scan for Plugins, then enable **NearDrop**. The plugin settings hold the service port (default `8787`) and **Star animations**.
 
 To update later: widget → **Settings → Update now** (one click: check, download, install service + plugin files, reload the widget), or download a new `linux-v` archive and run `./install.sh update`. If the widget files are stale, run `./install.sh plugin` and press **Reload widget**.
 
 ## Using the widget
-
-When a request is pending, a Hyper Island capsule appears at the top of the screen: click it to expand (**Allow once / Always trust / Block**), or click its app icon / file chip to open the popout.
 
 Click the bar pill to open the popout. It has three tabs and a global notice:
 
@@ -82,7 +84,7 @@ The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nea
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network (avoid guest networks with client isolation).
-2. On the phone, share or pick files and send to the PC. The PC pill shows `?`, the Hyper Island capsule appears at the top of the screen and the **Receive** tab shows a request with **Allow once**, **Always trust** and **Block**.
+2. On the phone, share or pick files and send to the PC. The PC pill shows `?` and the **Receive** tab shows a request with **Allow once**, **Always trust** and **Block**.
    - **Allow once**: accepts this request only.
    - **Always trust**: adds the device to the incoming whitelist and returns a trust token; next sends go straight through.
    - **Block**: adds the device to the blacklist; all its incoming transfers are refused (`blocked`).
@@ -112,12 +114,12 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.2.1), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running. For the Hyper Island, enable **Hyper Island pill** in the plugin settings.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.2.2), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
 - Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → Updates**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (for example `sudo ufw allow 8787`, or `./install.sh firewall` for firewalld).
 
 ## Verification and limits
 
 - The daemon 1.2 was tested locally with a full protocol harness: schema reset, `/v1/pair` 410, pending → once/trust/block/unblock, blocked refusal, zip-slip safe folder extraction, folder send/receive, staged queue/send, peer token reuse and revocation with one retry (all checks passed).
-- The 1.2.1 changes were checked locally: Python syntax of `neardropd` / `neardropctl`, `bash -n install.sh`, a running `neardropd` answering `/v1/info`, `/v1/admin/status` (with `appearance`, `plugin`, `update.last` for ok / failed / running logs), `/v1/admin/appearance` and `/v1/admin/plugin/reload` (graceful error without `dms`), and `install.sh plugin` with a fake `dms` in `PATH` (stale files removed, 12 files identical to the source, reload command plus fallback). QML files were compiled and rendered in an offscreen Qt Quick runtime with API stubs: Hyper Island (compact, expanded, light wallpaper, stars), the three tabs and the widget root.
-- **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the Hyper Island overlay window (`PanelWindow`, layer shell, input mask), real bar layout, theme accents, drag & drop from a file manager and a full live one-click update (GitHub release → installer → service restart → widget reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.
+- The 1.2.2 changes were checked locally: Python syntax of `neardropd` / `neardropctl`, `bash -n install.sh`, a running `neardropd` answering `/v1/info` and `/v1/admin/status`, and `install.sh plugin` with a fake `dms` in `PATH` (old 1.2.1 files including the Hyper Island overlay removed, 9 files identical to the source). QML files were compiled and rendered in an offscreen Qt Quick runtime with API stubs: the three tabs and the widget root (stars kept, no island overlay).
+- **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live one-click update (GitHub release → installer → service restart → widget reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.

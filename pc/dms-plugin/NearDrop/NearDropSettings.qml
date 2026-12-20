@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open three tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Always trust / Block, incoming progress and received files) and Settings (this PC, trusted and blocked devices, one-click update). An unknown phone request also pops a Hyper Island pill at the top of the screen with stars."
+        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open three tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Always trust / Block, incoming progress and received files) and Settings (this PC, trusted and blocked devices, one-click update)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -32,16 +32,9 @@ PluginSettings {
     }
 
     ToggleSetting {
-        settingKey: "hyperIsland"
-        label: "Hyper Island pill"
-        description: "Show a Hyper Island pill at the top of the screen when a phone asks to send files. It has Allow once, Always trust and Block buttons."
-        defaultValue: true
-    }
-
-    ToggleSetting {
         settingKey: "islandStars"
         label: "Star animations"
-        description: "Show small drifting stars and sparkle bursts around the Hyper Island pill and on the request card."
+        description: "Show small drifting stars and sparkle bursts on the Send and Receive hero cards."
         defaultValue: true
     }
 

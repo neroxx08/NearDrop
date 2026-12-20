@@ -12,8 +12,8 @@ android {
         applicationId = "dev.neroxx08.neardrop"
         minSdk = 28
         targetSdk = 35
-        versionCode = 55
-        versionName = "1.2.0"
+        versionCode = 56
+        versionName = "1.2.2"
     }
 
     buildTypes {
@@ -55,5 +55,6 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
     implementation(libs.compose.icons.extended)
+    implementation(libs.hyperisland.kit)
     debugImplementation(libs.compose.tooling)
 }

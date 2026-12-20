@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -84,11 +84,8 @@ _UPDATE_LAST_KEY = {"value": ""}
 PLUGIN_ID = "nearDrop"
 PLUGIN_FILES = (
     "plugin.json",
-    "qmldir",
-    "NearDropShared.qml",
     "NearDropSparkles.qml",
     "NearDropPill.qml",
-    "NearDropHyperIsland.qml",
     "NearDropWidget.qml",
     "NearDropPopout.qml",
     "NearDropSendTab.qml",

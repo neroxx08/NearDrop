@@ -2,19 +2,23 @@
 
 Share files, photos and folders between Android and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Android](https://img.shields.io/badge/Android-1.2.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.2.1-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-1.2.2-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.2.2-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.2.0** release (`android-v1.2.0`) and a **Linux (PC) 1.2.1** release (`linux-v1.2.1`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.2.2** release (`android-v1.2.2`) and a **Linux (PC) 1.2.2** release (`linux-v1.2.2`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in Linux 1.2.1 — Hyper Island, three tabs and one-click update:**
+**New in 1.2.2 — real Hyper Island on Android, overlay removed from Linux:**
 
-- **Hyper Island pill on request.** When a phone (or PC) asks to send files, a dark Hyper Island capsule pops at the top of the screen, expands into a card with the device, the first file and three actions (**Allow once / Always trust / Block**), and is surrounded by soft glow and drifting stars. Toggle in plugin settings (**Hyper Island pill**).
+- **Hyper Island on Android (Xiaomi HyperOS 3).** On Xiaomi, Redmi and POCO phones with HyperOS 3, NearDrop now uses the HyperIsland ToolKit to show transfer requests in the Super Island with **Allow once / Always trust / Block** buttons, live receive progress with a bar and a progress ring, and a short confirmation when a file arrives. Standard Android notifications stay in place and remain the fallback on phones without Hyper Island (and on other brands). Allow **Show in status bar** for NearDrop if HyperOS asks.
+- **Linux overlay removed.** Hyper Island belongs to Android on HyperOS 3, so the Linux (PC) widget no longer ships the Hyper Island pill, its overlay window or its toggle. Linux 1.2.2 keeps the **Send / Receive / Settings** tabs, one-click update with automatic reload, star animations on the Send and Receive hero cards, and the request card with **Allow once / Always trust / Block**.
+
+**Still in Linux 1.2.1 — three tabs and one-click update:**
+
 - **Three tabs in the widget.** The popout is split into **Send**, **Receive** and **Settings** with a Material 3 Expressive animated tab indicator. **Send** holds the send hero, staged files/folders and nearby phones; **Receive** holds the request card, incoming progress and received files; **Settings** holds This PC, trusted and blocked devices and Updates.
 - **One-click update that reloads everything.** **Update now** checks, downloads and runs the installer, then the widget reloads itself automatically. Plugin files are replaced atomically (old stale `.qml` files are removed and every file is verified), the installer returns a real exit code, and the service exposes the installer log and result. If the service was updated but the widget files are not complete, the widget warns you instead of reloading a broken mix.
-- **Star animations.** Small stars drift up with short trails and twinkle around the Hyper Island pill and on the Send / Receive hero cards, with sparkle bursts on arrival and actions. Density and speed follow the appearance settings; toggle in plugin settings (**Star animations**).
+- **Star animations.** Small stars drift up with short trails and twinkle on the Send / Receive hero cards, with sparkle bursts on arrival and actions. Density and speed follow the appearance settings; toggle in plugin settings (**Star animations**).
 
 **Also in 1.2.0 — trusted devices:**
 
@@ -27,8 +31,8 @@ NearDrop is available as an **Android 1.2.0** release (`android-v1.2.0`) and a *
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
-| **Android** | **1.2.0** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.0) | [`NearDrop-android-1.2.0.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.0/NearDrop-android-1.2.0.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.2.1** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.1) | [`NearDrop-linux-1.2.1.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.1/NearDrop-linux-1.2.1.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
+| **Android** | **1.2.2** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.2) | [`NearDrop-android-1.2.2.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.2/NearDrop-android-1.2.2.apk) | Android 9 (API 28) or newer |
+| **Linux (PC)** | **1.2.2** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.2) | [`NearDrop-linux-1.2.2.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.2/NearDrop-linux-1.2.2.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
 
 Both versions speak the same protocol and work together. All releases are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -36,7 +40,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 - **NearDrop for Android** — a full **Material 3 Expressive** app with three tabs: **Send**, **Receive** and **Settings**. Send to nearby PCs and Android phones over Wi-Fi, trust or block devices, and follow transfers live.
 - **NearDrop Lite mode** — a mode of the same Android app with the same features on a lighter interface with fewer animations. Switch in one tap from **Settings → About**; nothing is installed or removed, your devices and settings stay.
-- **NearDrop for Linux (PC)** — a background service (`neardropd`), a CLI fallback (`neardropctl`) and a **DMS/Dux 2.x bar widget** that is the whole control surface: a compact animated pill, a popout with **Send / Receive / Settings** tabs and a **Hyper Island** pill for incoming requests. No separate PC app, no web UI.
+- **NearDrop for Linux (PC)** — a background service (`neardropd`), a CLI fallback (`neardropctl`) and a **DMS/Dux 2.x bar widget** that is the whole control surface: a compact animated pill and a popout with **Send / Receive / Settings** tabs. No separate PC app, no web UI.
 
 ## Features
 
@@ -46,7 +50,7 @@ Both versions speak the same protocol and work together. All releases are on the
 - **Share menu** — accepts every file type, several files at once, shared text and the text selection menu. Tap-to-share (NFC) remains for phone-to-phone: NFC exchanges the address and session handshake, files travel over Wi-Fi and still ask the receiver unless trusted.
 - **Receive** — receives files and folders from PCs and Android phones; a request card with **Allow once**, **Always trust** and **Block** appears for unknown senders. Folder archives are extracted safely into `Download/NearDrop/<folder>` (photos and other files also land in `Pictures/NearDrop` / `Movies/NearDrop` / `Download/NearDrop` depending on type).
 - **Trusted / Blocked** — **Settings → Devices** shows This phone, Known devices, **Trusted devices · Whitelist** (Untrust / Block) and **Blocked devices · Blacklist** (Unblock). **Add device** scans nearby PCs/phones (Add / Trust / Block) or accepts a PC address (IP or IP:port), with no pairing code.
-- **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Block** actions. HyperIsland payload is best-effort with the normal notification as fallback.
+- **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Block** actions. On Xiaomi, Redmi and POCO phones with HyperOS 3, these notifications also appear in the Hyper Island / Super Island (Allow once / Always trust / Block buttons on requests, live progress bar and progress ring while receiving, short confirmation on arrival); standard notifications remain the fallback everywhere else.
 - **Material 3 Expressive** — official Compose Material 3 Expressive components, expressive motion, draggable pill tab bar, accent color picker, light/dark theme, Lite mode, built-in updater and What's new page.
 - **Reset on upgrade** — the old 1.0 paired device list is cleared once (storage schema 2); the trusted list starts empty.
 
@@ -54,8 +58,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 - **Service and CLI** — UDP discovery, trusted/blocked model, Allow once / Always trust / Block requests, HTTP uploads on port 8787, PC → phone and phone → PC sending, folder zip/extraction, and `neardropctl` fallback (`send`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, …).
 - **DMS / Dux 2.x widget** — Material 3 Expressive pill: icon + short state, hard-capped width (128 px horizontal / 58 px vertical), animated state pop, busy rotation, attention halo and drop highlight. Click to open the popout with three tabs (**Send**, **Receive**, **Settings**) and an animated tab indicator.
-- **Hyper Island pill** — appears at the top of the screen for every pending request: app icon, device, file chip, **Allow once / Always trust / Block**, collapse button, soft glow and drifting stars. Clicking the capsule expands it; it opens the NearDrop popout when you click the app icon or file chip.
-- **Star animations** — small rising stars with trails and twinkle plus sparkle bursts on the request card and the Hyper Island, adjustable from the service appearance (`stars`, `speed`) and the plugin settings.
+- **Star animations** — small rising stars with trails and twinkle plus sparkle bursts on the request card and on the Send / Receive hero cards, adjustable from the service appearance (`stars`, `speed`) and the plugin settings. The top-screen Hyper Island overlay from Linux 1.2.1 is removed in 1.2.2 (Hyper Island is the Android HyperOS 3 feature).
 - **Quick actions** — **Send with NearDrop** in Dolphin, Nautilus and Nemo; drag & drop files/folders on the pill or Send tab; popout opens automatically when files are staged.
 - **One-click updates** — automatic check at service start (cache 24 h); **Update now** in Settings checks, downloads the latest stable `linux-v` archive, replaces the plugin folder atomically, runs `install.sh update`, restarts the service and reloads the widget automatically. The installer log and result are shown in the widget.
 
@@ -65,18 +68,18 @@ Both versions speak the same protocol and work together. All releases are on the
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download `NearDrop-android-1.2.0.apk` from the [Android 1.2.0 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.0).
-2. Install it (allow installs from this source when Android asks). Coming from 1.0.4, install over the old app; your name/settings are kept, the old paired list is reset once.
+1. Download `NearDrop-android-1.2.2.apk` from the [Android 1.2.2 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.2).
+2. Install it (allow installs from this source when Android asks). Install over the old app; your name/settings are kept.
 3. Update later with **Settings → About → Check for updates** or install the new APK over the old one.
-4. Optional: turn on **Background mode** in **Settings → Permissions**, allow notifications and set battery optimization to Unrestricted for best reliability.
+4. Optional: turn on **Background mode** in **Settings → Permissions**, allow notifications and set battery optimization to Unrestricted for best reliability. On Xiaomi phones with HyperOS 3, allow **Show in status bar** for NearDrop to see requests, progress and arrivals in the Hyper Island.
 
 ### Linux (PC)
 
 **Requirements:** Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when active; open them yourself with other firewalls (e.g. `sudo ufw allow 8787`).
 
 ```bash
-tar -xzf NearDrop-linux-1.2.1.tar.gz
-cd NearDrop-linux-1.2.1
+tar -xzf NearDrop-linux-1.2.2.tar.gz
+cd NearDrop-linux-1.2.2
 ./install.sh
 ```
 
@@ -87,7 +90,7 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
-2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?`, a Hyper Island capsule (if enabled) pops at the top of the screen, and the popout **Receive** tab shows **Allow once**, **Always trust**, **Block**.
+2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?` and the popout **Receive** tab shows **Allow once**, **Always trust**, **Block**.
    - **Allow once**: this request only.
    - **Always trust**: whitelist the device and return a trust token; future sends go directly.
    - **Block**: blacklist the device; its incoming transfers are refused.
@@ -115,14 +118,15 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 
 ## Versioning
 
-Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.0** and **Linux 1.2.1** are the current releases.
+Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.2** and **Linux 1.2.2** are the current releases.
 
 ## Roadmap
 
 - [x] Android app, Linux service and DMS widget
 - [x] 1.0.0–1.0.4: clean platform releases, widget-only PC controls, Allow / Deny, Material 3 Expressive Android app, draggable tabs
 - [x] 1.2.0: trusted/blocked model (whitelist/blacklist), Allow once / Always trust / Block, reset old paired list, rewritten DMS/Dux 2.x widget with bounded animated pill and stacked-card popout, quick send menus + drag & drop, folder zip/extraction, Android alignment
-- [x] 1.2.1 (Linux): Hyper Island request pill, Send/Receive/Settings tabs, one-click update with automatic reload and atomic plugin install, star animations
+- [x] 1.2.1 (Linux): Send/Receive/Settings tabs, one-click update with automatic reload and atomic plugin install, star animations
+- [x] 1.2.2: Android Hyper Island (Super Island) support on Xiaomi HyperOS 3, Linux Hyper Island overlay removed
 - [ ] Windows companion (not started)
 - [ ] Linux packages for all distros
 - [ ] Next platforms (to be decided)

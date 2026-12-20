@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.2.2",
+            summary = "NearDrop 1.2.2 brings real Hyper Island support on Xiaomi phones with HyperOS 3: transfer requests, receive progress and received files show in the Super Island, with standard Android notifications as the fallback.",
+            changes = listOf(
+                "New Hyper Island (Xiaomi Super Island) built with the HyperIsland ToolKit for Xiaomi, Redmi and POCO phones running HyperOS 3.",
+                "Incoming requests appear in the Hyper Island with Allow once, Always trust and Block buttons; receiving files show a live percent, progress bar and progress ring; received files show a short confirmation.",
+                "Standard Android notifications are still posted and remain the fallback on phones without Hyper Island or on other brands.",
+                "Version 1.2.2 (versionCode 56).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.2.0",
             summary = "NearDrop 1.2 replaces pairing with trusted devices: a whitelist (Always trust) and a blacklist (Block), simple requests with Allow once / Always trust / Block, and AirDrop-like sends that remember trusted devices.",
             changes = listOf(

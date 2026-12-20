@@ -2,7 +2,6 @@ import QtQuick
 import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
-import "." as NearDropLocal
 
 PluginComponent {
     id: root
@@ -10,17 +9,13 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.2.1"
+    readonly property string pluginVersion: "1.2.2"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
     }
     readonly property string apiBase: "http://127.0.0.1:" + servicePort + "/v1/admin"
 
-    // Hyper Island overlay: only one widget instance owns the window.
-    property bool islandOwned: false
-    readonly property string instanceKey: "nd-" + Math.random().toString(36).slice(2, 10) + Date.now()
-    readonly property bool islandEnabled: pluginData.hyperIsland !== false
     readonly property bool starsEnabled: pluginData.islandStars !== false
     readonly property var appearanceInfo: status.appearance || ({})
     readonly property real starDensity: Math.max(0.2, Math.min(1.8, Number(appearanceInfo.stars) || 1.0))
@@ -188,7 +183,7 @@ PluginComponent {
         id: pollTimer
         interval: (root.surfaceLive || root.interactionActive || root.updateInProgress || root.requestList.length > 0) ? 650 : 1100
         repeat: true
-        running: root.surfaceLive || root.interactionActive || root.islandOwned || root.updateInProgress || root.requestList.length > 0
+        running: root.surfaceLive || root.interactionActive || root.updateInProgress || root.requestList.length > 0
         onTriggered: root.refreshStatus()
     }
 
@@ -256,21 +251,7 @@ PluginComponent {
 
     onPluginDataChanged: refreshStatus()
 
-    Component.onCompleted: {
-        if (!NearDropLocal.NearDropShared.islandClaimed) {
-            NearDropLocal.NearDropShared.islandClaimed = true;
-            NearDropLocal.NearDropShared.islandOwner = root.instanceKey;
-            root.islandOwned = true;
-        }
-        refreshStatus();
-    }
-
-    Component.onDestruction: {
-        if (NearDropLocal.NearDropShared.islandOwner === root.instanceKey) {
-            NearDropLocal.NearDropShared.islandClaimed = false;
-            NearDropLocal.NearDropShared.islandOwner = "";
-        }
-    }
+    Component.onCompleted: refreshStatus()
 
     // ------------------------------------------------------------------
     // HTTP helpers (neardropd admin API on loopback)
@@ -783,20 +764,4 @@ PluginComponent {
     popoutWidth: 420
     popoutHeight: 596
 
-    // ------------------------------------------------------------------
-    // Hyper Island pill (top of the screen) for pending transfer requests
-    // ------------------------------------------------------------------
-
-    NearDropHyperIsland {
-        id: hyperIsland
-        active: root.islandOwned && root.islandEnabled
-        requests: root.requestList
-        starsEnabled: root.starsEnabled
-        starDensity: root.starDensity
-        starSpeed: root.starSpeed
-        accentColor: Theme.primary
-
-        onResolveRequest: (id, decision) => root.resolveRequest(id, decision)
-        onOpenNearDrop: root.triggerPopout()
-    }
 }

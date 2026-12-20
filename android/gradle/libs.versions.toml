@@ -5,6 +5,7 @@ coreKtx = "1.16.0"
 lifecycleRuntimeKtx = "2.9.4"
 activityCompose = "1.12.4"
 composeBom = "2026.11.01"
+hyperislandKit = "0.4.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -19,6 +20,7 @@ compose-foundation = { group = "androidx.compose.foundation", name = "foundation
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 compose-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 compose-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+hyperisland-kit = { group = "io.github.d4viddf", name = "hyperisland_kit", version.ref = "hyperislandKit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

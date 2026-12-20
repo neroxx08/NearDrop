@@ -331,7 +331,7 @@ Item {
 
                     StyledText {
                         width: parent.width
-                        text: "Hyper Island pill and star animations can be turned on or off in DMS Settings → Plugins → NearDrop."
+                        text: "Star animations can be turned on or off in DMS Settings → Plugins → NearDrop."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.surfaceVariantText
                         wrapMode: Text.WordWrap
