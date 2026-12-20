@@ -107,6 +107,11 @@
                 android:value="Persistent local network receiver for phone-to-phone file transfers" />
         </service>
 
+        <!-- Hyper Island preview: its sample request buttons only close the preview. -->
+        <receiver
+            android:name=".net.IslandPreviewReceiver"
+            android:exported="false" />
+
         <!-- Android-to-Android NFC tap: acts like an NFC tag while the app is
              open so another NearDrop phone can read our Wi-Fi address. -->
         <service

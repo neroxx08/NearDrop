@@ -37,6 +37,12 @@ object AppSettings {
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
     private const val KEY_LITE_MODE = "lite_mode"
     private const val KEY_PROFILE_TIER = "profile_tier"
+    private const val KEY_ISLAND_ENABLED = "island_enabled"
+    private const val KEY_ISLAND_ACCENT = "island_accent"
+    private const val KEY_ISLAND_STYLE = "island_style"
+    private const val KEY_ISLAND_GLOW = "island_glow"
+    private const val KEY_ISLAND_TIMEOUT = "island_timeout"
+    private const val KEY_ISLAND_SHOW_SIZE = "island_show_size"
 
     /** Last chosen profile tier id ("high", "balanced", "low"), or null for automatic. */
     var profileTier by mutableStateOf<String?>(null)
@@ -119,6 +125,20 @@ object AppSettings {
     var lastSeenVersion by mutableStateOf<String?>(null)
         private set
 
+    /** Hyper Island (Xiaomi HyperOS 3) switch and personalization. */
+    var islandEnabled by mutableStateOf(true)
+        private set
+    var islandAccent by mutableStateOf("blue")
+        private set
+    var islandStyle by mutableStateOf("tonal")
+        private set
+    var islandGlow by mutableStateOf(true)
+        private set
+    var islandTimeoutMs by mutableStateOf(15_000)
+        private set
+    var islandShowSize by mutableStateOf(true)
+        private set
+
     /** NearDrop always uses dark colours. */
     var isDark by mutableStateOf(true)
         private set
@@ -168,6 +188,12 @@ object AppSettings {
         pendingUpdateVersion = prefs.getString(KEY_PENDING_VERSION, null)
         autoProfileDone = prefs.getBoolean(KEY_AUTO_PROFILE, false)
         liteMode = prefs.getBoolean(KEY_LITE_MODE, false)
+        islandEnabled = prefs.getBoolean(KEY_ISLAND_ENABLED, true)
+        islandAccent = prefs.getString(KEY_ISLAND_ACCENT, "blue") ?: "blue"
+        islandStyle = prefs.getString(KEY_ISLAND_STYLE, "tonal") ?: "tonal"
+        islandGlow = prefs.getBoolean(KEY_ISLAND_GLOW, true)
+        islandTimeoutMs = prefs.getInt(KEY_ISLAND_TIMEOUT, 15_000).coerceIn(5000, 60000)
+        islandShowSize = prefs.getBoolean(KEY_ISLAND_SHOW_SIZE, true)
         isDark = true
         loaded = true
     }
@@ -297,6 +323,43 @@ object AppSettings {
     fun setLiteMode(context: Context, enabled: Boolean) {
         liteMode = enabled
         prefs(context).edit().putBoolean(KEY_LITE_MODE, enabled).apply()
+    }
+
+    fun setIslandEnabled(context: Context, enabled: Boolean) {
+        if (enabled == islandEnabled) return
+        islandEnabled = enabled
+        prefs(context).edit().putBoolean(KEY_ISLAND_ENABLED, enabled).apply()
+    }
+
+    fun setIslandAccent(context: Context, id: String) {
+        if (id == islandAccent) return
+        islandAccent = id
+        prefs(context).edit().putString(KEY_ISLAND_ACCENT, id).apply()
+    }
+
+    fun setIslandStyle(context: Context, style: String) {
+        if (style == islandStyle) return
+        islandStyle = style
+        prefs(context).edit().putString(KEY_ISLAND_STYLE, style).apply()
+    }
+
+    fun setIslandGlow(context: Context, enabled: Boolean) {
+        if (enabled == islandGlow) return
+        islandGlow = enabled
+        prefs(context).edit().putBoolean(KEY_ISLAND_GLOW, enabled).apply()
+    }
+
+    fun setIslandTimeout(context: Context, millis: Int) {
+        val next = millis.coerceIn(5000, 60000)
+        if (next == islandTimeoutMs) return
+        islandTimeoutMs = next
+        prefs(context).edit().putInt(KEY_ISLAND_TIMEOUT, next).apply()
+    }
+
+    fun setIslandShowSize(context: Context, enabled: Boolean) {
+        if (enabled == islandShowSize) return
+        islandShowSize = enabled
+        prefs(context).edit().putBoolean(KEY_ISLAND_SHOW_SIZE, enabled).apply()
     }
 
     /** True when this version has notes and the user has not seen them yet. */

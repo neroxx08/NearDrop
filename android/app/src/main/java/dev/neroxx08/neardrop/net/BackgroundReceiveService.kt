@@ -22,14 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.neroxx08.neardrop.ui.ReceiveOverlay
 import dev.neroxx08.neardrop.util.ImageLoader
-import io.github.d4viddf.hyperisland_kit.HyperAction
 import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
-import io.github.d4viddf.hyperisland_kit.HyperPicture
-import io.github.d4viddf.hyperisland_kit.models.CircularProgressInfo
-import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoLeft
-import io.github.d4viddf.hyperisland_kit.models.PicInfo
-import io.github.d4viddf.hyperisland_kit.models.ProgressTextInfo
-import io.github.d4viddf.hyperisland_kit.models.TextInfo
 import kotlinx.coroutines.runBlocking
 import dev.neroxx08.neardrop.MainActivity
 import dev.neroxx08.neardrop.R
@@ -186,12 +179,12 @@ class BackgroundReceiveService : Service() {
                 .setContentText(detailText)
                 .setProgress(100, percent, false)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            island = progressIsland(percent, title, detailText)
+            island = IslandSupport.progress(this, percent, title, detailText)
         } else {
             builder.setContentTitle("NearDrop is ready")
                 .setContentText("Receiving files in the background")
         }
-        return buildWithIsland(builder, island)
+        return IslandSupport.withIsland(builder, island)
     }
 
     private fun updateStatusNotification(progress: TransferProgress) {
@@ -248,8 +241,8 @@ class BackgroundReceiveService : Service() {
             .addAction(R.drawable.ic_notification, "Allow once", allowOnce)
             .addAction(R.drawable.ic_notification, "Always trust", alwaysTrust)
             .addAction(R.drawable.ic_notification, "Block", block)
-        val island = requestIsland(request.fromName, text, allowOnce, alwaysTrust, block)
-        runCatching { manager.notify(requestNotificationId(request.id), buildWithIsland(builder, island)) }
+        val island = IslandSupport.request(this, request.fromName, count, size, allowOnce, alwaysTrust, block)
+        runCatching { manager.notify(requestNotificationId(request.id), IslandSupport.withIsland(builder, island)) }
     }
 
     private fun cancelRequestNotification(id: String) {
@@ -259,104 +252,6 @@ class BackgroundReceiveService : Service() {
 
     private fun requestNotificationId(id: String): Int =
         NOTIF_REQUEST_BASE + (id.hashCode() and 0x0FFF)
-
-    /** True on Xiaomi phones with HyperOS 3 Hyper Island and the status bar permission. */
-    private fun islandSupported(): Boolean =
-        runCatching { HyperIslandNotification.isSupported(this) }.getOrDefault(false)
-
-    /** Adds Hyper Island extras and JSON when supported; returns the plain notification otherwise. */
-    private fun buildWithIsland(
-        builder: NotificationCompat.Builder,
-        island: HyperIslandNotification?,
-    ): Notification {
-        if (island != null) {
-            runCatching { builder.addExtras(island.buildResourceBundle()) }
-        }
-        val notification = builder.build()
-        if (island != null) {
-            runCatching { notification.extras?.putString("miui.focus.param", island.buildJsonParam()) }
-        }
-        return notification
-    }
-
-    private fun islandBuilder(ticker: String): HyperIslandNotification =
-        HyperIslandNotification.Builder(this, "neardrop", ticker)
-            .addPicture(HyperPicture(ISLAND_PIC, this, R.mipmap.ic_launcher))
-            .setSmallWindowTarget("${packageName}.MainActivity")
-
-    private fun requestIsland(
-        fromName: String,
-        text: String,
-        allowOnce: PendingIntent,
-        alwaysTrust: PendingIntent,
-        block: PendingIntent,
-    ): HyperIslandNotification? {
-        if (!islandSupported()) return null
-        val allowAction = HyperAction(
-            key = "allow_once", title = "Allow once", pendingIntent = allowOnce, actionIntentType = 3,
-            bgColor = "#34C759", titleColor = "#FFFFFF",
-        )
-        val trustAction = HyperAction(
-            key = "always_trust", title = "Always trust", pendingIntent = alwaysTrust, actionIntentType = 3,
-            bgColor = "#3B82F6", titleColor = "#FFFFFF",
-        )
-        val blockAction = HyperAction(
-            key = "block", title = "Block", pendingIntent = block, actionIntentType = 3,
-            bgColor = "#EF4444", titleColor = "#FFFFFF",
-        )
-        // Hidden actions register the PendingIntents in the bundle used by the island text buttons.
-        return islandBuilder("NearDrop · ${fromName.ifBlank { "request" }}")
-            .addHiddenAction(allowAction)
-            .addHiddenAction(trustAction)
-            .addHiddenAction(blockAction)
-            .setBaseInfo(title = "NearDrop request", content = text, pictureKey = ISLAND_PIC, type = 2)
-            .setTextButtons(allowAction, trustAction, blockAction)
-            .setSmallIsland(ISLAND_PIC)
-            .setBigIslandInfo(
-                left = ImageTextInfoLeft(
-                    type = 1,
-                    picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = fromName.ifBlank { "NearDrop request" }, content = text.take(60)),
-                ),
-            )
-            .setIslandConfig(priority = 2, timeout = 15000, dismissible = true, needCloseAnimation = true)
-            .setEnableFloat(true)
-    }
-
-    private fun progressIsland(percent: Int, title: String, detail: String): HyperIslandNotification? {
-        if (!islandSupported()) return null
-        val shortDetail = detail.take(60)
-        return islandBuilder("NearDrop · $title")
-            .setBaseInfo(title = title, content = shortDetail, pictureKey = ISLAND_PIC, type = 2)
-            .setProgressBar(progress = percent, color = ISLAND_ACCENT)
-            .setSmallIslandCircularProgress(pictureKey = ISLAND_PIC, progress = percent, color = ISLAND_ACCENT)
-            .setBigIslandInfo(
-                left = ImageTextInfoLeft(
-                    type = 1,
-                    picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = title, content = shortDetail),
-                ),
-                progressText = ProgressTextInfo(
-                    progressInfo = CircularProgressInfo(progress = percent, colorReach = ISLAND_ACCENT),
-                ),
-            )
-            .setIslandConfig(priority = 2, dismissible = false, needCloseAnimation = true)
-    }
-
-    private fun receivedIsland(title: String, text: String): HyperIslandNotification? {
-        if (!islandSupported()) return null
-        return islandBuilder("NearDrop · $title")
-            .setBaseInfo(title = title, content = text, pictureKey = ISLAND_PIC, type = 2)
-            .setSmallIsland(ISLAND_PIC)
-            .setBigIslandInfo(
-                left = ImageTextInfoLeft(
-                    type = 1,
-                    picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = title, content = text.take(60)),
-                ),
-            )
-            .setIslandConfig(priority = 2, timeout = 6000, dismissible = true, needCloseAnimation = true)
-    }
 
     private fun formatSpeed(bytesPerSec: Long): String {
         if (bytesPerSec <= 0L) return ""
@@ -414,8 +309,8 @@ class BackgroundReceiveService : Service() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-        val island = receivedIsland(title, text)
-        runCatching { manager.notify(NOTIF_RECEIVED, buildWithIsland(builder, island)) }
+        val island = IslandSupport.received(this, title, text)
+        runCatching { manager.notify(NOTIF_RECEIVED, IslandSupport.withIsland(builder, island)) }
     }
 
     private fun openAppIntent(): PendingIntent {
@@ -456,8 +351,6 @@ class BackgroundReceiveService : Service() {
         private const val NOTIF_STATUS = 1101
         private const val NOTIF_RECEIVED = 1102
         private const val NOTIF_REQUEST_BASE = 1200
-        private const val ISLAND_PIC = "neardrop_icon"
-        private const val ISLAND_ACCENT = "#3B82F6"
 
         /** True while the foreground service is alive; the UI observes it. */
         var running by mutableStateOf(false)

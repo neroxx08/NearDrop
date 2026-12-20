@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -98,12 +99,17 @@ fun SettingsTab(
         "Devices",
         "devices phone name trusted blocked whitelist blacklist pair computer",
     )
+    val showMiscellaneous = matches(
+        q,
+        "Miscellaneous",
+        "miscellaneous misc island hyper island hyperisland super island hyperos xiaomi redmi poco samsung now bar live alerts preview accent color colour style tonal solid border glow timeout duration file size extras other phones",
+    )
     val showAbout = matches(
         q,
         "About",
         "about version update updates available what's new changelog release credits info beta automatic lite low-end mode switch",
     )
-    val anything = showPersonalization || showPerformance || showMotion || showPermissions || showAbout
+    val anything = showPersonalization || showPerformance || showMotion || showPermissions || showDevices || showMiscellaneous || showAbout
 
     fun closeAnd(action: () -> Unit) {
         keyboard?.hide()
@@ -229,6 +235,18 @@ fun SettingsTab(
                     delay = 130,
                 ) {
                     closeAnd { onOpenDevices() }
+                }
+            }
+
+            if (showMiscellaneous) {
+                SettingsCategoryRow(
+                    haptics = haptics,
+                    title = "Miscellaneous",
+                    subtitle = "Island and other phone features",
+                    icon = Icons.Rounded.Widgets,
+                    delay = 135,
+                ) {
+                    closeAnd { onOpenPanel(SettingsPanel.Miscellaneous) }
                 }
             }
 

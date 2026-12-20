@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.2.3",
+            summary = "NearDrop 1.2.3 refines the Hyper Island request on Xiaomi HyperOS 3 and adds Settings → Miscellaneous → Island: a Hyper Island switch, a Preview button and personalization (accent color, pill style, border, duration and file size).",
+            changes = listOf(
+                "Collapsed Hyper Island: blue NearDrop badge with a short \"Wants to send 1 file\" message.",
+                "Expanded Hyper Island: \"Wants to send …\" headline with the sender and file size, plus Material 3 Expressive pill buttons (filled primary Allow once, tonal Always trust, tonal error Block) with separate light and dark colors.",
+                "New Settings → Miscellaneous → Island: turn Hyper Island on or off (greyed out on phones that are not Xiaomi), preview a sample request in the island, and tune the accent color, pill style (Tonal or Solid), accent border, visible duration and file size display. The same options are in NearDrop Lite.",
+                "Version 1.2.3 (versionCode 57).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.2.2",
             summary = "NearDrop 1.2.2 brings real Hyper Island support on Xiaomi phones with HyperOS 3: transfer requests, receive progress and received files show in the Super Island, with standard Android notifications as the fallback.",
             changes = listOf(

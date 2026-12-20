@@ -1,6 +1,8 @@
 package dev.neroxx08.neardrop.ui.lite
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -67,6 +70,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.neroxx08.neardrop.BuildConfig
@@ -79,11 +83,14 @@ import dev.neroxx08.neardrop.net.AndroidReceiver
 import dev.neroxx08.neardrop.net.BackgroundMode
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.IncomingRequest
+import dev.neroxx08.neardrop.net.IslandSupport
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.ui.AddDeviceSheet
+import dev.neroxx08.neardrop.ui.IslandAccentRow
+import dev.neroxx08.neardrop.ui.IslandStyleGroup
 import dev.neroxx08.neardrop.ui.displayName
 import dev.neroxx08.neardrop.ui.fileSize
 import dev.neroxx08.neardrop.ui.m3.BrandMark
@@ -1205,6 +1212,16 @@ private fun LiteSettingsTab(
     }
     var backgroundOn by remember { mutableStateOf(BackgroundMode.isEnabled(context)) }
     LaunchedEffect(resumeTick) { backgroundOn = BackgroundMode.isEnabled(context) }
+    // Miscellaneous → Island: Hyper Island switch and personalization.
+    val islandXiaomi = remember { IslandSupport.isXiaomiPhone() }
+    val islandSupported = remember { IslandSupport.isSupported(context) }
+    var islandOn by remember { mutableStateOf(AppSettings.islandEnabled) }
+    var islandAccent by remember { mutableStateOf(AppSettings.islandAccent) }
+    var islandStyle by remember { mutableStateOf(AppSettings.islandStyle) }
+    var islandGlow by remember { mutableStateOf(AppSettings.islandGlow) }
+    var islandShowSize by remember { mutableStateOf(AppSettings.islandShowSize) }
+    var islandPreviewNote by remember { mutableStateOf<String?>(null) }
+    val islandControls = islandXiaomi && islandOn
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {}
@@ -1542,6 +1559,164 @@ private fun LiteSettingsTab(
             ) {
                 Text("Allow installing updates", style = MaterialTheme.typography.labelMediumEmphasized)
             }
+        }
+
+        LiteSection("Miscellaneous") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Hyper Island",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (islandXiaomi) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    )
+                    Text(
+                        when {
+                            !islandXiaomi -> "Only on Xiaomi phones with HyperOS 3."
+                            !islandSupported -> "Needs HyperOS 3 with Hyper Island and the Show in status bar permission for NearDrop."
+                            islandOn -> "Show requests, receive progress and arrivals in the Hyper Island."
+                            else -> "Off. NearDrop uses standard Android notifications."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (islandXiaomi) 1f else 0.5f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
+                    checked = islandXiaomi && islandOn,
+                    enabled = islandXiaomi,
+                    onCheckedChange = { enabled ->
+                        if (islandXiaomi) {
+                            islandOn = enabled
+                            AppSettings.setIslandEnabled(context, enabled)
+                            islandPreviewNote = null
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            NdButton(
+                onClick = {
+                    islandPreviewNote = when {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED ->
+                            "Allow notifications for NearDrop Lite to see the preview."
+                        !IslandSupport.canPostNotifications(context) ->
+                            "Turn on notifications for NearDrop Lite to see the preview."
+                        IslandSupport.showPreview(context) -> "Preview sent. Check the status bar."
+                        else -> "Hyper Island is not available on this phone right now."
+                    }
+                },
+                enabled = islandControls && islandSupported,
+                style = NdButtonStyle.Tonal,
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Preview island", style = MaterialTheme.typography.labelMediumEmphasized)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                islandPreviewNote
+                    ?: "Sends a sample transfer request with these settings that only closes the preview.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (islandPreviewNote != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Accent color",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = if (islandControls) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            )
+            Spacer(Modifier.height(8.dp))
+            IslandAccentRow(
+                selectedId = islandAccent,
+                enabled = islandControls,
+                onSelect = { accent ->
+                    islandAccent = accent.id
+                    AppSettings.setIslandAccent(context, accent.id)
+                },
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                IslandSupport.accent(islandAccent).label,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                color = if (islandControls) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Pill style",
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = if (islandControls) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            )
+            Spacer(Modifier.height(8.dp))
+            IslandStyleGroup(
+                selected = islandStyle,
+                enabled = islandControls,
+                onSelect = { next ->
+                    islandStyle = next
+                    AppSettings.setIslandStyle(context, next)
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Accent border",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (islandControls) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    )
+                    Text(
+                        "Colored outline around the island in the accent color.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (islandControls) 1f else 0.5f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
+                    checked = islandGlow,
+                    enabled = islandControls,
+                    onCheckedChange = { enabled ->
+                        if (islandControls) {
+                            islandGlow = enabled
+                            AppSettings.setIslandGlow(context, enabled)
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Show file size",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (islandControls) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    )
+                    Text(
+                        "Add the total size next to the sender name in the island.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (islandControls) 1f else 0.5f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                NdSwitch(
+                    checked = islandShowSize,
+                    enabled = islandControls,
+                    onCheckedChange = { enabled ->
+                        if (islandControls) {
+                            islandShowSize = enabled
+                            AppSettings.setIslandShowSize(context, enabled)
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "More Island options in NearDrop Settings → Miscellaneous.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         LiteSection("Updates") {

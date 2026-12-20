@@ -665,6 +665,9 @@ fun AppScreen(
                     SettingsPanel.Permissions -> PermissionsSettingsSheet(
                         onDismiss = { settingsPanel = null },
                     )
+                    SettingsPanel.Miscellaneous -> MiscellaneousSettingsSheet(
+                        onDismiss = { settingsPanel = null },
+                    )
                     SettingsPanel.About -> AboutSettingsSheet(
                         onDismiss = { settingsPanel = null },
                         onOpenWhatsNew = {

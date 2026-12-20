@@ -43,7 +43,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** Menus opened from the Settings categories. */
-enum class SettingsPanel { Personalization, Performance, Motion, Permissions, About }
+enum class SettingsPanel { Personalization, Performance, Motion, Permissions, Miscellaneous, About }
 
 /** About sheet: version, updates, NearDrop Lite switch and app info. */
 @Composable
