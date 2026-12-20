@@ -252,6 +252,7 @@ fun AppScreen(
     val burstProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var showWhatsNew by remember { mutableStateOf(AppSettings.shouldShowWhatsNew()) }
+    var showGetStarted by remember { mutableStateOf(!AppSettings.onboarded) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
@@ -282,14 +283,29 @@ fun AppScreen(
     DisposableEffect(appLifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> appResumed = true
-                Lifecycle.Event.ON_PAUSE -> appResumed = false
+                Lifecycle.Event.ON_RESUME -> {
+                    appResumed = true
+                    AndroidReceiver.setDiscoverable(true)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    appResumed = false
+                    AndroidReceiver.setDiscoverable(false)
+                }
                 else -> Unit
             }
         }
         appLifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+        // Discoverable as soon as NearDrop is open, on any tab (not only Receive).
+        AndroidReceiver.setDiscoverable(
+            appLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+        onDispose {
+            appLifecycleOwner.lifecycle.removeObserver(observer)
+            AndroidReceiver.setDiscoverable(false)
+        }
     }
+    // Start the local receiver at app open so other devices can see this phone right away.
+    LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
 
     // "Ready to receive…" on the PC: while this phone is on Send -> Local with
     // a PC selected, send a heartbeat every 2 s; stop when the PC is
@@ -402,13 +418,17 @@ fun AppScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             haptics.select()
-            pickedFiles = uris
+            // "Add more files" adds to the selection instead of replacing it.
+            pickedFiles = (pickedFiles + uris).distinct()
         }
     }
 
     val tapShareLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { pickedFiles = emptyList() }
+    ) { result ->
+        // Backing out of tap-to-share keeps the picked files; a sent share clears them.
+        if (result.resultCode == android.app.Activity.RESULT_OK) pickedFiles = emptyList()
+    }
 
     fun chooseDestination(device: Device) {
         store.saveDestination(device)
@@ -490,7 +510,7 @@ fun AppScreen(
         refreshDeviceLists()
     }
 
-    val overlayOpen = showWhatsNew || showDevices || sendFiles != null ||
+    val overlayOpen = showWhatsNew || showGetStarted || showDevices || sendFiles != null ||
         showLocalDevices || settingsPanel != null || showAddDevice ||
         renameTarget != null || deleteTarget != null
 
@@ -572,6 +592,7 @@ fun AppScreen(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
+                        onOpenSetup = { showGetStarted = true },
                         onPreviewAnimation = {
                             context.startActivity(
                                 Intent(context, ShareActivity::class.java)
@@ -610,7 +631,7 @@ fun AppScreen(
                     // or tap a tab. Replaces the old navigation bar.
                     NdSwipeTabs(
                         options = appTabs,
-                        selected = appTabs.firstOrNull { it.index == tab } ?: appTabs[0],
+                        selected = appTabs.firstOrNull { it.index == tab } ?: appTabs.last(),
                         onSelected = { target -> tab = target.index },
                         modifier = Modifier.fillMaxWidth(),
                         height = 72.dp,
@@ -705,8 +726,20 @@ fun AppScreen(
                             settingsPanel = null
                             showWhatsNew = true
                         },
+                        onOpenUpdates = { settingsPanel = SettingsPanel.Updates },
+                    )
+                    SettingsPanel.Updates -> UpdateSettingsSheet(
+                        onDismiss = { settingsPanel = null },
+                        onOpenWhatsNew = {
+                            settingsPanel = null
+                            showWhatsNew = true
+                        },
                     )
                 }
+            }
+
+            if (showGetStarted) {
+                GetStartedSheet(onDismiss = { showGetStarted = false })
             }
 
             if (showAddDevice) {
@@ -746,6 +779,10 @@ fun AppScreen(
                     pcs = devices,
                     blockedIds = blockedDevices.map { it.id }.toSet(),
                     haptics = haptics,
+                    onRefreshKnown = { fresh ->
+                        fresh.forEach { pc -> store.remember(pc.toDevice()) }
+                        refreshDeviceLists()
+                    },
                     onDismiss = { showLocalDevices = false },
                     onPick = { choice ->
                         showLocalDevices = false
@@ -828,24 +865,6 @@ fun AppScreen(
 private fun ReceiveTab(freshId: String? = null, onRequestsChanged: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> AndroidReceiver.setDiscoverable(true)
-                Lifecycle.Event.ON_PAUSE -> AndroidReceiver.setDiscoverable(false)
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            AndroidReceiver.setDiscoverable(true)
-        }
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            AndroidReceiver.setDiscoverable(false)
-        }
-    }
     val received = AndroidReceiver.received
     val pending = AndroidReceiver.pendingRequests
     val receiving = AndroidReceiver.transfer
@@ -922,16 +941,29 @@ private fun ReceiveTab(freshId: String? = null, onRequestsChanged: () -> Unit = 
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.height(18.dp))
+                    val receiverReady = AndroidReceiver.listening
+                    val nfcReady = remember {
+                        runCatching { android.nfc.NfcAdapter.getDefaultAdapter(context)?.isEnabled == true }
+                            .getOrDefault(false)
+                    }
                     Row(
                         modifier = Modifier.rememberEnter(delayMillis = 220),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NdTag(
-                            text = "Visible on Wi-Fi",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            text = if (receiverReady) "Visible on Wi-Fi" else "Receiver starting…",
+                            containerColor = if (receiverReady) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            contentColor = if (receiverReady) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
-                        NdTag(text = "NFC tap ready")
+                        NdTag(text = if (nfcReady) "NFC tap ready" else "NFC off")
                     }
                 }
             } else {
@@ -943,6 +975,7 @@ private fun ReceiveTab(freshId: String? = null, onRequestsChanged: () -> Unit = 
                         ReceivedCard(
                             item = item,
                             fresh = item.id == freshId,
+                            onOpen = { openReceivedItem(context, item) },
                             onDismiss = { AndroidReceiver.dismiss(item.id) },
                             onDelete = { AndroidReceiver.deleteFromDevice(context, item.id) },
                             modifier = Modifier
@@ -1163,6 +1196,7 @@ private fun formatSpeedText(bytesPerSec: Long): String {
 private fun ReceivedCard(
     item: ReceivedItem,
     fresh: Boolean,
+    onOpen: () -> Unit,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1291,16 +1325,37 @@ private fun ReceivedCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (item.savedToGallery) {
-                        Text(
-                            text = "Saved to Gallery",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    Text(
+                        text = if (item.savedToGallery) "Saved on this phone (Gallery or Downloads/NearDrop)" else "Saved to Downloads/NearDrop",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                NdButton(
+                    onClick = {
+                        haptics.click()
+                        onOpen()
+                    },
+                    style = NdButtonStyle.Tonal,
+                    height = 38.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("Open", style = MaterialTheme.typography.labelMediumEmphasized, maxLines = 1)
                 }
             }
         }
+    }
+}
+
+/** Opens a received file with the app that handles its type. */
+private fun openReceivedItem(context: android.content.Context, item: ReceivedItem) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(item.uri, item.mime.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
 }
 
@@ -1406,7 +1461,7 @@ private fun SendTab(
                     title = if (localReady) "Ready to send" else "Send",
                     subtitle = when {
                         localReady && destination != null -> "Tap Send to send to ${destination.name}."
-                        localReady -> "Pick a PC, then tap Send."
+                        localReady -> "Pick a device, then tap Send."
                         else -> "Pick files, then share."
                     },
                     center = true,
@@ -1816,6 +1871,7 @@ fun LocalDeviceSheet(
     onDismiss: () -> Unit,
     onPick: (LocalChoice) -> Unit,
     blockedIds: Set<String> = emptySet(),
+    onRefreshKnown: (List<DiscoveredPc>) -> Unit = {},
 ) {
     var phones by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     var scanning by remember { mutableStateOf(true) }
@@ -1825,6 +1881,11 @@ fun LocalDeviceSheet(
         scanning = true
         val found = withContext(Dispatchers.IO) { NearDropClient.discover(2500) }
         val knownIds = (pcs.map { it.id } + pcs.map { "android:${it.host}:${it.port}" } + blockedIds).toSet()
+        // Android sessions change on every restart: refresh known phones with their fresh port and token.
+        val knownAndroid = found.filter {
+            it.isAndroid && it.token != null && it.id in knownIds && it.id !in blockedIds
+        }
+        if (knownAndroid.isNotEmpty()) onRefreshKnown(knownAndroid)
         phones = found.filter { it.isAndroid && it.token != null && it.id !in knownIds && it.id !in blockedIds }
         unpairedPcs = found.filter { !it.isAndroid && it.id !in knownIds }
         scanning = false
@@ -1966,7 +2027,7 @@ fun LocalDeviceSheet(
                 }
                 if (!scanning && phones.isEmpty() && (pcs.any { it.id !in blockedIds } || unpairedPcs.isNotEmpty())) {
                     Text(
-                        text = "No phone found. Open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
+                        text = "No phone found. Open NearDrop on the other phone (any tab), on the same Wi-Fi.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),

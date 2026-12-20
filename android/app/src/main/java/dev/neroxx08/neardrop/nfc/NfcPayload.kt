@@ -14,10 +14,11 @@ data class NfcPhone(
     val host: String,
     val port: Int,
     val token: String,
+    val id: String = "",
 ) {
     /** Reuses the normal upload path: the receiver speaks the same /v1/transfer protocol. */
     fun toDevice(): Device = Device(
-        id = "android:$host:$port",
+        id = id.ifBlank { "android:$host:$port" },
         name = name,
         kind = "android",
         host = host,
@@ -46,6 +47,7 @@ object NfcPayload {
             .put("host", phone.host)
             .put("port", phone.port)
             .put("token", phone.token)
+            .put("id", phone.id)
             .toString()
             .toByteArray(Charsets.UTF_8)
         val out = ByteArray(2 + json.size)
@@ -65,8 +67,9 @@ object NfcPayload {
             val host = json.optString("host").trim()
             val port = json.optInt("port", 0)
             val token = json.optString("token").trim()
+            val id = json.optString("id").trim().take(64)
             if (host.isBlank() || port !in 1..65535 || token.isBlank()) null
-            else NfcPhone(name, host, port, token)
+            else NfcPhone(name, host, port, token, id)
         } catch (_: Throwable) {
             null
         }

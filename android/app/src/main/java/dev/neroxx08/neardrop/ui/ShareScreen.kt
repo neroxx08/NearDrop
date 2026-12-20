@@ -127,7 +127,7 @@ private data class SharedFileMeta(val name: String, val size: Long, val mime: St
 
 /** How many photos of a batch are shown as a fanned stack; the rest fold into a +X badge. */
 private const val FAN_MAX = 6
-private const val FAN_STAGGER = 0.24f
+private const val FAN_STAGGER = 0.15f
 
 /**
  * Full-screen share UI (opened from every share menu):
@@ -150,6 +150,7 @@ fun ShareScreen(
     store: DeviceStore,
     transfer: TransferService,
     onFinished: () -> Unit,
+    onSent: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -337,7 +338,7 @@ fun ShareScreen(
                 )
                 phase = SendPhase.Sent
                 haptics.success()
-                delay(1500)
+                delay(650)
                 onFinished()
             }
             return
@@ -383,7 +384,8 @@ fun ShareScreen(
                 }
                 phase = SendPhase.Sent
                 haptics.success()
-                delay(1500)
+                onSent()
+                delay(650)
                 onFinished()
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -770,9 +772,13 @@ fun ShareScreen(
 
         if (showLocalDevices) {
             LocalDeviceSheet(
-                pcs = devices.toList(),
+                pcs = if (textMode) devices.toList().filter { it.kind != "android" } else devices.toList(),
                 blockedIds = remember(deviceTick, showLocalDevices) { store.blocked().map { it.id }.toSet() },
                 haptics = haptics,
+                onRefreshKnown = { fresh ->
+                    fresh.forEach { pc -> store.remember(pc.toDevice()) }
+                    deviceTick++
+                },
                 onDismiss = { showLocalDevices = false },
                 onPick = { choice ->
                     showLocalDevices = false
@@ -795,7 +801,8 @@ fun ShareScreen(
 
         if (showPicker) {
             DevicePickerSheet(
-                devices = devices,
+                // Text goes to a PC clipboard only: Android phones need files.
+                devices = if (textMode) devices.filter { it.kind != "android" } else devices,
                 destinationId = destination?.id,
                 onSelect = { device ->
                     selectDevice(device)

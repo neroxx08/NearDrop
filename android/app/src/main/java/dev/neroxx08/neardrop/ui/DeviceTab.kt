@@ -19,6 +19,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +50,7 @@ internal fun DevicePreviewTab(
     onBlock: (Device) -> Unit,
     onUnblock: (Device) -> Unit,
 ) {
+    var confirmBlockId by remember { mutableStateOf<String?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,11 +92,18 @@ internal fun DevicePreviewTab(
                             haptics.tick()
                             onUntrust(device)
                         },
-                        secondaryLabel = "Block",
+                        secondaryLabel = if (confirmBlockId == device.id) "Confirm block" else "Block",
                         dangerSecondary = true,
                         onSecondary = {
                             haptics.error()
-                            onBlock(device)
+                            if (confirmBlockId == device.id) {
+                                confirmBlockId = null
+                                haptics.error()
+                                onBlock(device)
+                            } else {
+                                confirmBlockId = device.id
+                                haptics.tick()
+                            }
                         },
                     )
                 }

@@ -38,14 +38,18 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.2.6"
+VERSION = "1.3.0"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
-MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-MAX_ARCHIVE_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
+MAX_ARCHIVE_UNCOMPRESSED = 8 * 1024 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 5000
+CLIP_MAX_CHARS = 20000
+CLIP_HISTORY_KEEP = 10
+CLIP_LOCK = threading.Lock()
+CLIP_STATE = {"seq": 0, "text": "", "from": "", "at": 0.0, "history": []}
 RECENT_KEEP = 20
 STAGED_MAX = 50
 # After the done animation the bar pill collapses again.
@@ -107,6 +111,7 @@ PLUGIN_FILES = (
     "NearDropPopout.qml",
     "NearDropSendTab.qml",
     "NearDropReceiveTab.qml",
+    "NearDropDeviceTab.qml",
     "NearDropSettingsTab.qml",
     "NearDropSettings.qml",
 )
@@ -995,6 +1000,44 @@ def _clear_peer_token(device_id):
 # Transfer requests (Allow once / Always trust / Deny)
 # --------------------------------------------------------------------------
 
+def _clip_public(include_history=False):
+    with CLIP_LOCK:
+        data = {
+            "seq": int(CLIP_STATE["seq"]),
+            "text": CLIP_STATE["text"],
+            "from": CLIP_STATE["from"],
+            "at": float(CLIP_STATE["at"]),
+        }
+        if include_history:
+            data["history"] = [dict(item) for item in CLIP_STATE.get("history") or []]
+    return data
+
+
+def _copy_linux_clipboard(text):
+    """Best-effort copy to the Linux clipboard (Wayland or X11). Never raises."""
+    for cmd in (
+        ["wl-copy"],
+        ["xclip", "-selection", "clipboard"],
+        ["xsel", "--clipboard", "--input"],
+    ):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        try:
+            proc = subprocess.run(
+                [exe] + cmd[1:],
+                input=text.encode("utf-8"),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            if proc.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _prune_requests_locked(now):
     for device_id, entries in list(REQUEST_ATTEMPTS.items()):
         fresh = [t for t in entries if now - float(t) <= REQUEST_SPAM_WINDOW]
@@ -1286,6 +1329,8 @@ def update_last_result():
 
 def update_public_state():
     now = time.time()
+    with LOCK:
+        beta_enabled = bool(STATE.get("update_beta"))
     with UPDATE_LOCK:
         state = {
             "current": VERSION,
@@ -1296,7 +1341,7 @@ def update_public_state():
             "checking": bool(UPDATE_STATE["checking"]),
             "installing": now < float(UPDATE_STATE["installing_until"] or 0),
             "error": UPDATE_STATE["error"],
-            "beta": bool(STATE.get("update_beta")),
+            "beta": beta_enabled,
         }
     state["last"] = update_last_result()
     return state
@@ -1394,7 +1439,8 @@ def check_update(force=False):
         return update_public_state()
     error = ""
     release = None
-    include_beta = bool(STATE.get("update_beta"))
+    with LOCK:
+        include_beta = bool(STATE.get("update_beta"))
     try:
         release = fetch_latest_linux_release(include_prerelease=include_beta)
     except Exception as exc:
@@ -1404,6 +1450,10 @@ def check_update(force=False):
         UPDATE_STATE["checked_at"] = time.time()
         if release is None:
             UPDATE_STATE["available"] = False
+            UPDATE_STATE["latest"] = ""
+            UPDATE_STATE["size"] = 0
+            UPDATE_STATE["asset_name"] = ""
+            UPDATE_STATE["asset_url"] = ""
             if error:
                 UPDATE_STATE["error"] = error
         else:
@@ -1574,8 +1624,39 @@ def _discover_port():
         return DEFAULT_PORT
 
 
-def _broadcast_targets():
+def _interface_broadcasts():
+    """Per-interface broadcast addresses (works on /16, /23, VLANs...)."""
     targets = set()
+    try:
+        import fcntl
+        import struct
+    except Exception:
+        return targets
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for _, name in socket.if_nameindex():
+            request_bytes = struct.pack("256s", name.encode("utf-8")[:15])
+            try:
+                result = fcntl.ioctl(sock.fileno(), 0x8919, request_bytes)  # SIOCGIFBRDADDR
+            except OSError:
+                continue
+            address = socket.inet_ntoa(result[20:24])
+            if address and address != "0.0.0.0":
+                targets.add(address)
+    except Exception:
+        pass
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+    return targets
+
+
+def _broadcast_targets():
+    targets = _interface_broadcasts()
     try:
         targets.add(socket.inet_ntoa(b"\xff\xff\xff\xff"))
     except Exception:
@@ -1813,13 +1894,17 @@ def _send_worker(device, paths):
     trust_token = _peer_token(device_id)
     from_token = bool(trust_token)
     attempts = 0
+    start_index = 0
     try:
         while True:
             if not trust_token:
                 with LOCK:
                     SEND_JOB["waiting"] = True
                 try:
-                    request_id, new_token = _phone_request_access(device, items, total_bytes)
+                    remaining_bytes = sum(item["size"] for item in items[start_index:])
+                    request_id, new_token = _phone_request_access(
+                        device, items[start_index:], remaining_bytes
+                    )
                     with LOCK:
                         SEND_JOB["request"] = request_id or ""
                     if new_token:
@@ -1834,7 +1919,7 @@ def _send_worker(device, paths):
                     break
             upload_token = trust_token or str(device.get("token") or "")
             retry = False
-            for index, item in enumerate(items, 1):
+            for index, item in enumerate(items[start_index:], start_index + 1):
                 name = item["name"]
                 size = item["size"]
                 with LOCK:
@@ -1903,17 +1988,15 @@ def _send_worker(device, paths):
                 if response_error == "blocked":
                     error = "blocked on the phone"
                 elif status_code in (401, 403) and from_token and not request_id and attempts == 0:
-                    # The phone forgot this PC (untrusted): ask again once.
+                    # The phone forgot this PC (untrusted): ask again once and resume
+                    # from the file that failed instead of re-uploading the earlier ones.
                     _clear_peer_token(device_id)
                     trust_token = ""
                     from_token = False
                     attempts = 1
-                    sent_total = 0
-                    last_b = 0
                     request_id = ""
+                    start_index = index - 1
                     with LOCK:
-                        SEND_JOB["sent"] = 0
-                        SEND_JOB["percent"] = 0.0
                         SEND_JOB["request"] = ""
                     retry = True
                 elif status_code == 403:
@@ -2035,6 +2118,7 @@ def admin_status():
         "update": update_public_state(),
         "prepare": prepare_public(),
         "experiments": experiments_public(),
+        "clip": _clip_public(),
         "requests": pending_requests(),
         "request": pending_request(),
         "send": send_public(),
@@ -2061,6 +2145,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
@@ -2086,24 +2172,108 @@ class Handler(BaseHTTPRequestHandler):
         if not target or not os.path.isfile(target):
             return self._send_json(404, {"ok": False, "error": "not_found"})
         try:
-            with open(target, "rb") as handle:
-                data = handle.read()
+            size = os.path.getsize(target)
+            handle = open(target, "rb")
         except OSError:
             return self._send_json(404, {"ok": False, "error": "not_found"})
         ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
-        return self._send_bytes(data, ctype)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            self.end_headers()
+            shutil.copyfileobj(handle, self.wfile, 64 * 1024)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        finally:
+            try:
+                handle.close()
+            except OSError:
+                pass
+        return None
 
-    def _read_json(self, limit=65536):
+    def _read_raw_body(self, limit=65536):
+        """Read a JSON-sized request body. None means the body was not read
+        (connection must be closed so the next keep-alive request stays in sync)."""
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
-            length = 0
-        if length <= 0 or length > limit:
+            self.close_connection = True
+            return None
+        if length < 0:
+            self.close_connection = True
+            return None
+        if length == 0:
+            return b""
+        if length > limit:
+            self.close_connection = True
+            return None
+        try:
+            return self.rfile.read(length)
+        except Exception:
+            self.close_connection = True
+            return None
+
+    def _read_json(self, limit=65536):
+        raw = self._read_raw_body(limit)
+        if not raw:
             return {}
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            value = json.loads(raw.decode("utf-8"))
+            return value if isinstance(value, dict) else {}
         except Exception:
             return {}
+
+    def _admin_origin_ok(self):
+        """Reject cross-site browser requests to the loopback admin API."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            try:
+                parsed = urlparse(origin)
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme != "http" or host not in ("127.0.0.1", "localhost", "::1"):
+                    return False
+            except Exception:
+                return False
+        site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if site == "cross-site":
+            return False
+        return True
+
+    def _handle_clip_get(self):
+        device = self._auth_device()
+        if device is None:
+            self.close_connection = True
+            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+        return self._send_json(200, _clip_public(include_history=True))
+
+    def _handle_clip_post(self):
+        device = self._auth_device()
+        if device is None:
+            self.close_connection = True
+            return self._send_json(401, {"ok": False, "error": "unauthorized"})
+        data = self._read_json(limit=131072)
+        text = data.get("text")
+        text = text if isinstance(text, str) else ""
+        if not text.strip():
+            return self._send_json(400, {"ok": False, "error": "empty"})
+        if len(text) > CLIP_MAX_CHARS:
+            return self._send_json(400, {"ok": False, "error": "too_long"})
+        now = time.time()
+        name = str(device.get("name") or "Phone")
+        with CLIP_LOCK:
+            seq = int(CLIP_STATE["seq"]) + 1
+            entry = {"seq": seq, "text": text, "from": name, "at": now}
+            CLIP_STATE.update({"seq": seq, "text": text, "from": name, "at": now})
+            history = list(CLIP_STATE.get("history") or [])
+            history.insert(0, entry)
+            CLIP_STATE["history"] = history[:CLIP_HISTORY_KEEP]
+        _copy_linux_clipboard(text)
+        log(f"clipboard text from {name!r} ({len(text)} chars)")
+        return self._send_json(200, {"ok": True, "seq": seq})
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -2132,6 +2302,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(404, {"ok": False, "show": False})
         if path == "/v1/request":
             return self._handle_request_status(query)
+        if path == "/v1/clip":
+            return self._handle_clip_get()
         if path == "/v1/admin/file":
             return self._serve_receive_file(query)
         if path == "/v1/admin/nearby":
@@ -2153,12 +2325,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._handle_request()
         if path == "/v1/prepare":
             return self._handle_prepare()
+        if path == "/v1/clip":
+            return self._handle_clip_post()
         if path == "/v1/transfer":
             return self._handle_transfer()
         if path.startswith("/v1/admin/"):
             if not self._is_loopback():
+                self.close_connection = True
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            if not self._admin_origin_ok():
+                self.close_connection = True
+                return self._send_json(403, {"ok": False, "error": "forbidden_origin"})
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self.close_connection = True
+                return self._send_json(415, {"ok": False, "error": "json_required"})
             return self._handle_admin(path)
+        if (self.headers.get("Content-Length") or "0").strip() not in ("", "0") or self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
     def _handle_request(self):
@@ -2277,18 +2461,24 @@ class Handler(BaseHTTPRequestHandler):
         header_device = (self.headers.get("X-NearDrop-Device") or "").strip()
         query_device = (params.get("device") or [""])[0].strip()
         now = time.time()
+        code = 200
+        payload = {}
         with LOCK:
             _prune_requests_locked(now)
             req = REQUESTS.get(rid)
             if req is None:
-                return self._send_json(404, {"ok": False, "error": "not_found"})
-            device_id = header_device or query_device
-            if device_id and req.get("device_id") != device_id:
-                return self._send_json(403, {"ok": False, "error": "forbidden"})
-            payload = {"ok": True, "id": rid, "status": req["status"]}
-            if req["status"] == "allowed" and req.get("token"):
-                payload["token"] = req["token"]
-            return self._send_json(200, payload)
+                code = 404
+                payload = {"ok": False, "error": "not_found"}
+            else:
+                device_id = header_device or query_device
+                if device_id and req.get("device_id") != device_id:
+                    code = 403
+                    payload = {"ok": False, "error": "forbidden"}
+                else:
+                    payload = {"ok": True, "id": rid, "status": req["status"]}
+                    if req["status"] == "allowed" and req.get("token"):
+                        payload["token"] = req["token"]
+        return self._send_json(code, payload)
 
     def _handle_prepare(self):
         device = self._auth_device()
@@ -2577,8 +2767,8 @@ class Handler(BaseHTTPRequestHandler):
                     if trusted.get("id") == device.get("id"):
                         trusted["name"] = from_name
                         trusted["last_seen"] = int(time.time())
-                for peer in (STATE.get("peer_tokens") or {}).values():
-                    if isinstance(peer, dict) and device.get("id") and peer.get("id") == device.get("id"):
+                for peer_id, peer in (STATE.get("peer_tokens") or {}).items():
+                    if isinstance(peer, dict) and device.get("id") and peer_id == device.get("id"):
                         peer["name"] = from_name
             save_state()
             batch = BATCHES.get(batch_id)
@@ -2650,6 +2840,7 @@ class Handler(BaseHTTPRequestHandler):
             kind = kind or "android"
             now = time.time()
             changed = False
+            bad_decision = False
             with LOCK:
                 if decision in ("trust", "allow", "whitelist"):
                     if not name:
@@ -2684,11 +2875,14 @@ class Handler(BaseHTTPRequestHandler):
                 elif decision == "unblock":
                     changed = _remove_blocked_locked(device_id) > 0
                 else:
-                    return self._send_json(400, {"ok": False, "error": "bad_decision"})
-                if changed:
-                    save_state()
-                trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
-                blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
+                    bad_decision = True
+                if not bad_decision:
+                    if changed:
+                        save_state()
+                    trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
+                    blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
+            if bad_decision:
+                return self._send_json(400, {"ok": False, "error": "bad_decision"})
             log(f"device {device_id!r}: {decision}")
             return self._send_json(200, {"ok": True, "trusted": trusted, "blocked": blocked})
         if path == "/v1/admin/request":
@@ -2704,40 +2898,53 @@ class Handler(BaseHTTPRequestHandler):
             if decision in ("deny", "denied", "no", "false", "0", "reject"):
                 decision = "deny"
             now = time.time()
+            missing = False
+            bad_decision = False
+            status = ""
+            name = "Phone"
+            trusted = []
+            blocked = []
             with LOCK:
                 _prune_requests_locked(now)
                 req = REQUESTS.get(rid)
                 if req is None:
-                    return self._send_json(404, {"ok": False, "error": "not_found"})
-                if req.get("status") == "pending":
-                    device_id = str(req.get("device_id") or "")
-                    name = str(req.get("name") or "Phone")
-                    kind = str(req.get("kind") or "android")
-                    if decision == "once":
-                        req["status"] = "allowed"
-                        req["allow_until"] = now + REQUEST_ALLOW_TTL
-                        req.pop("token", None)
-                    elif decision == "trust":
-                        entry = _add_trusted_locked(device_id, name, kind, now)
-                        req["status"] = "allowed"
-                        req["allow_until"] = now + REQUEST_ALLOW_TTL
-                        req["token"] = entry["token"]
-                    elif decision == "block":
-                        _add_blocked_locked(device_id, name, kind, now)
-                        req["status"] = "blocked"
-                        req["allow_until"] = 0.0
-                        req.pop("token", None)
-                    elif decision == "deny":
-                        req["status"] = "denied"
-                    else:
-                        return self._send_json(400, {"ok": False, "error": "bad_decision"})
-                    req["updated"] = now
-                    req["decided_at"] = now
-                    save_state()
-                status = req.get("status")
-                name = req.get("name") or "Phone"
-                trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
-                blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
+                    missing = True
+                else:
+                    if req.get("status") == "pending":
+                        device_id = str(req.get("device_id") or "")
+                        name = str(req.get("name") or "Phone")
+                        kind = str(req.get("kind") or "android")
+                        if decision == "once":
+                            req["status"] = "allowed"
+                            req["allow_until"] = now + REQUEST_ALLOW_TTL
+                            req.pop("token", None)
+                        elif decision == "trust":
+                            entry = _add_trusted_locked(device_id, name, kind, now)
+                            req["status"] = "allowed"
+                            req["allow_until"] = now + REQUEST_ALLOW_TTL
+                            req["token"] = entry["token"]
+                        elif decision == "block":
+                            _add_blocked_locked(device_id, name, kind, now)
+                            req["status"] = "blocked"
+                            req["allow_until"] = 0.0
+                            req.pop("token", None)
+                        elif decision == "deny":
+                            req["status"] = "denied"
+                        else:
+                            bad_decision = True
+                        if not bad_decision:
+                            req["updated"] = now
+                            req["decided_at"] = now
+                            save_state()
+                    if not bad_decision:
+                        status = req.get("status")
+                        name = req.get("name") or "Phone"
+                        trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
+                        blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
+            if missing:
+                return self._send_json(404, {"ok": False, "error": "not_found"})
+            if bad_decision:
+                return self._send_json(400, {"ok": False, "error": "bad_decision"})
             log(f"transfer request {rid} from {name!r}: {status}")
             return self._send_json(
                 200,
@@ -2905,11 +3112,14 @@ class Handler(BaseHTTPRequestHandler):
                     "port": phone_port,
                     "token": token,
                 }
+            busy = False
             with LOCK:
                 if SEND_JOB.get("active"):
-                    return self._send_json(409, {"ok": False, "error": "already_sending"})
-                if staged_used:
+                    busy = True
+                elif staged_used:
                     STAGED.clear()
+            if busy:
+                return self._send_json(409, {"ok": False, "error": "already_sending"})
             threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
             return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
         if path == "/v1/admin/plugin/reload":
@@ -2958,8 +3168,9 @@ class Handler(BaseHTTPRequestHandler):
             if exp_id not in EXPERIMENTS:
                 return self._send_json(400, {"ok": False, "error": "bad_experiment"})
             with EXPERIMENT_LOCK:
-                if exp_id in (EXPERIMENT_REMOTE.get("disabled") or set()):
-                    return self._send_json(409, {"ok": False, "error": "disabled_remotely"})
+                remote_disabled = exp_id in (EXPERIMENT_REMOTE.get("disabled") or set())
+            if remote_disabled:
+                return self._send_json(409, {"ok": False, "error": "disabled_remotely"})
             raw_enabled = data.get("enabled", False)
             if isinstance(raw_enabled, str):
                 enabled = raw_enabled.strip().lower() in ("1", "true", "yes", "on")
@@ -2976,16 +3187,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "experiments": experiments_public()})
         if path == "/v1/admin/update/install":
             now = time.time()
+            busy_installing = False
+            available = False
+            url = ""
+            asset_name = ""
+            latest = ""
             with UPDATE_LOCK:
                 if now < float(UPDATE_STATE.get("installing_until") or 0):
-                    return self._send_json(409, {"ok": False, "error": "already_installing"})
-                available = bool(UPDATE_STATE["available"])
-                url = str(UPDATE_STATE.get("asset_url") or "")
-                asset_name = str(UPDATE_STATE.get("asset_name") or "")
-                latest = str(UPDATE_STATE.get("latest") or "")
-                if not available or not url:
-                    return self._send_json(400, {"ok": False, "error": "no_update"})
-                UPDATE_STATE["installing_until"] = now + 180
+                    busy_installing = True
+                else:
+                    available = bool(UPDATE_STATE["available"])
+                    url = str(UPDATE_STATE.get("asset_url") or "")
+                    asset_name = str(UPDATE_STATE.get("asset_name") or "")
+                    latest = str(UPDATE_STATE.get("latest") or "")
+                    if available and url:
+                        UPDATE_STATE["installing_until"] = now + 180
+            if busy_installing:
+                return self._send_json(409, {"ok": False, "error": "already_installing"})
+            if not available or not url:
+                return self._send_json(400, {"ok": False, "error": "no_update"})
             tmp_dir = tempfile.mkdtemp(prefix="neardrop-update-")
             try:
                 installer = _download_and_extract_update(url, asset_name, tmp_dir)
@@ -3088,7 +3308,7 @@ def main():
         return 1
     httpd.daemon_threads = True
     stop = threading.Event()
-    threading.Thread(target=udp_loop, args=(port, stop), daemon=True).start()
+    threading.Thread(target=udp_loop, args=(_discover_port(), stop), daemon=True).start()
     threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=update_auto_loop, args=(stop,), daemon=True).start()
 

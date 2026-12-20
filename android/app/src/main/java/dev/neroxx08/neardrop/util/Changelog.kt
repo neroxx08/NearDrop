@@ -13,6 +13,22 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.3.0",
+            summary = "NearDrop 1.3.0 makes setup and sharing simpler, adds a dedicated Updates screen on Android and Linux, and fixes the bugs reported since 1.2.6. Wi-Fi Direct comes later in Experimental features.",
+            changes = listOf(
+                "Get started: a short first-run guide (phone name, background receiving, battery and Wi-Fi) on Android, with a Setup guide entry in Settings → Sharing.",
+                "New Updates screen: big NearDrop logo, version, one big Check updates button, beta channel toggle and automatic updates. On Android: Settings → App → Updates; on Linux: Settings → Updates.",
+                "Settings are grouped by category on Android (Sharing, Look and feel, System, App) with a search field that finds settings inside each category.",
+                "Sending text from Android to a PC now works: NearDrop sends the text to the PC clipboard endpoint (/v1/clip) and the Linux widget shows it in a Text from phone card, with wl-copy, xclip or xsel.",
+                "Sharing super easy: NearDrop is discoverable on any tab, received files have an Open button, adding files keeps the previous selection, cancelling tap-to-share keeps your files, and the send animation is shorter.",
+                "Linux CLI: neardropctl nearby lists nearby phones, send --to <name|id> sends straight to a phone, and neardropctl clip shows the last text from your phone.",
+                "Linux installer: systemd unit uses the real install folder, ufw firewall support and new doctor checks.",
+                "Fixes: receiver truncation and archive errors, 4 GiB upload and 8 GiB archive limits, PC to phone resumable retries, 401 handling, Android 13+ notifications, Device tab block confirmation, feedback dialog overflow and Device tab refresh.",
+                "The experimental clipboard accessibility service was removed from the app UI and manifest.",
+                "Version 1.3.0 (versionCode 60).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.2.6",
             summary = "NearDrop 1.2.6 adds a beta update channel on Android and Linux, Experimental Features (Labs) hidden behind a switch with a crash guard and a remote kill switch, feedback that opens a prefilled GitHub issue, and a first experiment: a Device tab preview.",
             changes = listOf(

@@ -33,6 +33,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
@@ -44,6 +45,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLConnection
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipInputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -318,6 +320,7 @@ object AndroidReceiver {
             host = localIpv4().orEmpty(),
             port = port,
             token = sessionToken,
+            id = store.phoneId,
         )
         return NfcPayload.encode(phone)
     }
@@ -348,6 +351,8 @@ object AndroidReceiver {
                     respond(output, 500, "{}")
                     return
                 }
+                // Headers are in: a large file may legitimately pause for a while between chunks.
+                s.soTimeout = 120000
                 if (method == "GET" && path == "/v1/info") {
                     val store = DeviceStore(context)
                     val body = JSONObject()
@@ -377,7 +382,7 @@ object AndroidReceiver {
                     }
                     val trustedMatch = fromId.isNotBlank() && token.isNotBlank() &&
                         store.find(fromId)?.let {
-                            it.trusted && !it.blocked && it.incomingToken == token
+                            it.trusted && !it.blocked && it.incomingToken != null && sameToken(it.incomingToken.orEmpty(), token)
                         } == true
                     val reqId = headers["x-neardrop-request"].orEmpty()
                     val requestOk = requestAllowsUpload(reqId, fromId)
@@ -435,7 +440,13 @@ object AndroidReceiver {
                             return
                         }
                         finishTransferState()
-                        val saved = saveFolderArchive(context, tempZip, displayName, from)
+                        val saved = try {
+                            saveFolderArchive(context, tempZip, displayName, from)
+                        } catch (_: Throwable) {
+                            runCatching { tempZip.delete() }
+                            respond(output, 500, """{"error":"extract"}""")
+                            return
+                        }
                         runCatching { tempZip.delete() }
                         if (saved.isEmpty()) {
                             respond(output, 500, """{"error":"extract"}""")
@@ -624,6 +635,9 @@ object AndroidReceiver {
 
     private fun sweepExpiredRequests() {
         val now = System.currentTimeMillis()
+        synchronized(batchLock) {
+            if (batchDone.size > 256) batchDone.clear()
+        }
         val expired = synchronized(requestLock) {
             pruneRequestsLocked(now)
             requests.values.filter { it.status == "expired" }.map { it.id }.toSet()
@@ -686,7 +700,7 @@ object AndroidReceiver {
         input: InputStream,
         output: OutputStream,
     ) {
-        if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
+        if (!sameToken(headers["x-neardrop-token"].orEmpty(), sessionToken)) {
             respond(output, 401, """{"error":"session_expired"}""")
             return
         }
@@ -768,6 +782,7 @@ object AndroidReceiver {
                     if (record.fromId == fromId && record.status == "pending") {
                         record.status = "allowed"
                         record.updatedAt = now
+                        record.allowUntil = now + REQUEST_ALLOW_MS
                         record.token = token
                     }
                 }
@@ -840,7 +855,7 @@ object AndroidReceiver {
     }
 
     private fun handleRequestGet(headers: Map<String, String>, query: String, output: OutputStream) {
-        if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
+        if (!sameToken(headers["x-neardrop-token"].orEmpty(), sessionToken)) {
             respond(output, 401, """{"error":"session_expired"}""")
             return
         }
@@ -1034,10 +1049,28 @@ object AndroidReceiver {
             return Destination(uri, stream, savedName, fromMediaStore = true)
         }
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-        val dir = File(baseDir, "NearDrop").apply { mkdirs() }
+        val downloadBase = legacyPublicDownloads(context) ?: baseDir
+        val dir = File(downloadBase, "NearDrop").apply { mkdirs() }
         val file = uniqueFile(dir, name)
         val stream = runCatching { FileOutputStream(file) }.getOrNull() ?: return null
         return Destination(Uri.fromFile(file), stream, file.name, fromMediaStore = false)
+    }
+
+    /** Android 9 and older: save in the public Downloads folder so any file manager can open the file. */
+    private fun legacyPublicDownloads(context: Context): File? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
+        return try {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (dir != null && (dir.exists() || dir.mkdirs()) && dir.canWrite()) dir else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun sameToken(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        return MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
     }
 
     private fun uniqueFile(dir: File, name: String): File {
@@ -1089,6 +1122,7 @@ object AndroidReceiver {
             total += read
             onProgress?.invoke(total)
         }
+        if (total != length) throw IOException("truncated upload")
         out.flush()
         return total
     }
@@ -1101,38 +1135,41 @@ object AndroidReceiver {
         val buffer = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
-            val line = readLine(input) ?: break
-            val size = line.substringBefore(';').trim().toIntOrNull(16) ?: break
+            val line = readLineStrict(input) ?: throw IOException("truncated chunk header")
+            val size = line.substringBefore(';').trim().toIntOrNull(16) ?: throw IOException("bad chunk size")
             if (size == 0) {
                 while (true) {
-                    val trailer = readLine(input) ?: break
+                    val trailer = readLineStrict(input) ?: throw IOException("truncated trailer")
                     if (trailer.isEmpty()) break
                 }
                 break
             }
+            if (size < 0) throw IOException("bad chunk size")
             var remaining = size
             while (remaining > 0) {
                 val read = input.read(buffer, 0, minOf(buffer.size, remaining))
-                if (read < 0) break
+                if (read < 0) throw IOException("truncated chunk")
                 out.write(buffer, 0, read)
                 remaining -= read
                 total += read
                 onProgress?.invoke(total)
             }
-            readLine(input)
+            val terminator = readLineStrict(input) ?: throw IOException("truncated chunk")
+            if (terminator.isNotEmpty()) throw IOException("bad chunk terminator")
         }
         out.flush()
         return total
     }
 
-    private fun readLine(input: InputStream): String? {
+    /** Reads one CRLF line; returns null at EOF so a cut connection is never taken for the end of a stream. */
+    private fun readLineStrict(input: InputStream): String? {
         val builder = StringBuilder()
         while (true) {
             val b = input.read()
-            if (b < 0) return if (builder.isEmpty()) null else builder.toString()
+            if (b < 0) return null
             if (b == '\n'.code) return builder.toString().trimEnd('\r')
             builder.append(b.toChar())
-            if (builder.length > 4096) return builder.toString()
+            if (builder.length > 4096) throw IOException("chunk line too long")
         }
     }
 
@@ -1226,14 +1263,15 @@ object AndroidReceiver {
             return Destination(uri, stream, savedName, fromMediaStore = true)
         }
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-        val dir = File(baseDir, "NearDrop/$folderName" + if (subDir.isBlank()) "" else "/$subDir")
+        val downloadBase = legacyPublicDownloads(context) ?: baseDir
+        val dir = File(downloadBase, "NearDrop/$folderName" + if (subDir.isBlank()) "" else "/$subDir")
         if (!dir.exists() && !dir.mkdirs()) return null
         val file = uniqueFile(dir, fileName)
         val stream = runCatching { FileOutputStream(file) }.getOrNull() ?: return null
         return Destination(Uri.fromFile(file), stream, file.name, fromMediaStore = false)
     }
 
-    /** Safely extracts a folder archive into Downloads/NearDrop/<folder>/. Returns saved items. */
+    /** Safely extracts a folder archive into Downloads/NearDrop/<folder>/. Returns saved items. Throws when the archive is cut or too large. */
     private fun saveFolderArchive(
         context: Context,
         zipFile: File,
@@ -1251,12 +1289,13 @@ object AndroidReceiver {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
                     entries++
-                    if (entries > 2000) break
+                    if (entries > 2000) throw IOException("too many entries")
                     val rel = sanitizeZipPath(entry.name) ?: continue
                     val fileName = rel.substringAfterLast('/')
                     val subDir = rel.substringBeforeLast('/', "")
                     val mime = guessMime(fileName)
-                    val destination = openArchiveEntry(context, folderName, subDir, fileName, mime) ?: continue
+                    val destination = openArchiveEntry(context, folderName, subDir, fileName, mime)
+                        ?: throw IOException("storage")
                     var written = 0L
                     try {
                         destination.stream.use { out ->
@@ -1267,19 +1306,21 @@ object AndroidReceiver {
                                 out.write(buffer, 0, read)
                                 written += read
                                 totalBytes += read
-                                if (totalBytes > 8L * 1024 * 1024 * 1024) break
+                                if (totalBytes > 8L * 1024 * 1024 * 1024) throw IOException("archive too large")
                             }
                             out.flush()
                         }
                         markDestinationComplete(context, destination)
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
                         runCatching { destination.stream.close() }
-                        if (destination.fromMediaStore) {
-                            runCatching { context.contentResolver.delete(destination.uri, null, null) }
-                        } else {
-                            runCatching { File(destination.uri.path ?: "").delete() }
+                        runCatching {
+                            if (destination.fromMediaStore) {
+                                context.contentResolver.delete(destination.uri, null, null)
+                            } else {
+                                File(destination.uri.path ?: "").delete()
+                            }
                         }
-                        continue
+                        throw IOException("archive entry failed", t)
                     }
                     saved.add(
                         ReceivedItem(
@@ -1295,7 +1336,18 @@ object AndroidReceiver {
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            // Never keep a half-extracted folder: delete everything saved so far.
+            saved.forEach { item ->
+                runCatching {
+                    if (item.savedToGallery) {
+                        context.contentResolver.delete(item.uri, null, null)
+                    } else {
+                        File(item.uri.path ?: "").delete()
+                    }
+                }
+            }
+            throw IOException("archive extraction failed", t)
         }
         return saved
     }

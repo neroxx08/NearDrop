@@ -21,6 +21,10 @@ Item {
     readonly property bool starsOn: popout ? popout.starsEnabled !== false : true
     readonly property real starDensity: popout ? popout.starDensity : 1.0
     readonly property real starSpeed: popout ? popout.starSpeed : 1.0
+    // Clearing a list needs a second tap so one stray click never drops staged files.
+    property bool confirmClear: false
+
+    onStagedChanged: confirmClear = false
 
     function heroIcon() {
         if (sending)
@@ -371,11 +375,19 @@ Item {
                     DButton {
                         visible: tab.staged.length > 0
                         width: parent.width
-                        text: "Clear list"
+                        text: tab.confirmClear ? "Tap again to clear all" : "Clear list"
                         iconName: "delete_sweep"
-                        variant: "text"
+                        variant: tab.confirmClear ? "outlined" : "text"
+                        danger: tab.confirmClear
                         buttonHeight: 32
-                        onClicked: tab.popout.clearStaged()
+                        onClicked: {
+                            if (tab.confirmClear) {
+                                tab.confirmClear = false;
+                                tab.popout.clearStaged();
+                            } else {
+                                tab.confirmClear = true;
+                            }
+                        }
                     }
 
                     // Nearby devices
@@ -405,16 +417,25 @@ Item {
                         }
                     }
 
-                    StyledText {
-                        visible: !tab.nearbyBusy && tab.nearby.length === 0
-                        width: parent.width
-                        text: tab.online
-                            ? "No phones nearby. Open NearDrop on Android, keep both devices on the same Wi-Fi, then tap Refresh."
-                            : "NearDrop service is offline."
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
+                                            StyledText {
+                            visible: !tab.nearbyBusy && tab.nearby.length === 0
+                            width: parent.width
+                            text: tab.online
+                            ? "No phones nearby. Open NearDrop on Android (keep it in the foreground), use the same Wi-Fi, then tap Refresh. Check that this PC allows ports 8787/tcp and 8787/udp (run ./install.sh doctor)."
+                            : "NearDrop service is offline. Start it with systemctl --user start neardropd, or run ./install.sh if it is not installed yet."
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceVariantText
+                            wrapMode: Text.WordWrap
+                        }
+
+                        StyledText {
+                            visible: tab.nearby.length > 0
+                            width: parent.width
+                            text: "Trust lets a phone send files to this PC without asking. Sending a file to a phone always asks for approval on that phone."
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.surfaceVariantText
+                            wrapMode: Text.WordWrap
+                        }
 
                     Column {
                         visible: tab.nearby.length > 0
@@ -495,8 +516,8 @@ Item {
                                             iconName: "send"
                                             variant: "filled"
                                             buttonHeight: 34
-                                            enabled: tab.staged.length > 0 && !tab.sending
-                                            tooltipText: tab.staged.length === 0 ? "Add files or folders first" : ""
+                                            enabled: tab.online && tab.staged.length > 0 && !tab.sending && deviceRow.dev.blocked !== true
+                                            tooltipText: deviceRow.dev.blocked === true ? "This device is blocked" : (tab.staged.length === 0 ? "Add files or folders first" : "")
                                             onClicked: tab.popout.sendTo(deviceRow.dev.id)
                                         }
                                         DButton {
@@ -504,6 +525,7 @@ Item {
                                             text: "Untrust"
                                             variant: "tonal"
                                             buttonHeight: 34
+                                            enabled: tab.online
                                             onClicked: tab.popout.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "untrust")
                                         }
                                         DButton {
@@ -511,6 +533,7 @@ Item {
                                             text: "Unblock"
                                             variant: "tonal"
                                             buttonHeight: 34
+                                            enabled: tab.online
                                             onClicked: tab.popout.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "unblock")
                                         }
                                         DButton {
@@ -519,6 +542,8 @@ Item {
                                             iconName: "verified_user"
                                             variant: "tonal"
                                             buttonHeight: 34
+                                            enabled: tab.online
+                                            tooltipText: "Allow this phone to send to this PC without asking"
                                             onClicked: tab.popout.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "trust")
                                         }
                                         DButton {
@@ -528,6 +553,7 @@ Item {
                                             variant: "outlined"
                                             danger: true
                                             buttonHeight: 34
+                                            enabled: tab.online
                                             onClicked: tab.popout.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "block")
                                         }
                                     }

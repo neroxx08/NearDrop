@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.2.6"
+    readonly property string pluginVersion: "1.3.0"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -332,9 +332,19 @@ PluginComponent {
             if (code === 200 && data && data.ok) {
                 online = true;
                 hasStatus = true;
-                status = data;
-                applyStagedAutoOpen(data.staged || []);
-                handleAfterStatus(data);
+                // Reassign the status only when it really changed: a fresh object every
+                // poll would rebuild every list (Repeaters) and swallow clicks.
+                var changed = true;
+                try {
+                    changed = JSON.stringify(data) !== JSON.stringify(root.status || {});
+                } catch (e) {
+                    changed = true;
+                }
+                if (changed) {
+                    status = data;
+                    applyStagedAutoOpen(data.staged || []);
+                    handleAfterStatus(data);
+                }
             } else {
                 online = false;
                 hasStatus = true;
@@ -410,8 +420,17 @@ PluginComponent {
         nearbyBusy = true;
         requestJson("GET", "/nearby?refresh=1", null, function(code, data) {
             nearbyBusy = false;
-            if (code === 200 && data && data.ok)
-                nearby = data.devices || [];
+            if (code === 200 && data && data.ok) {
+                var devices = data.devices || [];
+                var same = false;
+                try {
+                    same = JSON.stringify(devices) === JSON.stringify(root.nearby || []);
+                } catch (e) {
+                    same = false;
+                }
+                if (!same)
+                    nearby = devices;
+            }
         }, 5000);
     }
 
@@ -644,13 +663,13 @@ PluginComponent {
         }, 20000);
     }
 
-    function setExperiment(id, enabled) {
-        requestJson("POST", "/experiment", { id: id, enabled: enabled === true }, function(code, data) {
+    function setExperiment(experimentId, enabled) {
+        requestJson("POST", "/experiment", { id: experimentId, enabled: enabled === true }, function(code, data) {
             if (code === 200 && data && data.ok) {
                 var next = JSON.parse(JSON.stringify(root.status || {}));
                 next.experiments = data.experiments || {};
                 root.status = next;
-                setNotice(enabled === true ? "Experiment on: " + id : "Experiment off: " + id);
+                setNotice(enabled === true ? "Experiment on: " + experimentId : "Experiment off: " + experimentId);
                 refreshStatus();
             } else {
                 setNotice(friendlyError(data, code));
@@ -808,7 +827,7 @@ PluginComponent {
             onUpdateNow: root.updateNow()
             onSetUpdateBeta: enabled => root.setUpdateBeta(enabled)
             onSetExperimental: enabled => root.setExperimental(enabled)
-            onSetExperiment: (id, enabled) => root.setExperiment(id, enabled)
+            onSetExperiment: (experimentId, enabled) => root.setExperiment(experimentId, enabled)
             onReloadPlugin: root.requestPluginReload("manual")
             onDismissNotice: root.setNotice("")
         }

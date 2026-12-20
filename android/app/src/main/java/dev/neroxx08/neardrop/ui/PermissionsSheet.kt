@@ -133,7 +133,6 @@ fun PermissionsSettingsSheet(
     val canInstall = remember(refreshKey) {
         runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
-    val clipboardOn = remember(refreshKey) { clipboardSyncEnabled(context) }
     val backgroundOn = BackgroundReceiveService.running
     val notificationsOn = remember(refreshKey) {
         runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
@@ -294,17 +293,6 @@ fun PermissionsSettingsSheet(
                         Uri.parse("package:${context.packageName}"),
                     ),
                 )
-            },
-        ),
-        PermissionItem(
-            key = "clipboard",
-            title = "Clipboard sync",
-            detail = "Optional background sync of copied text with your PC.",
-            status = if (clipboardOn) "On" else "Off",
-            tone = if (clipboardOn) PermissionTone.Ok else PermissionTone.Neutral,
-            glyph = 2,
-            onAction = {
-                openSystemSettings(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
         ),
         PermissionItem(
@@ -536,17 +524,6 @@ private fun PermissionCard(
         }
     }
 }
-
-/** True when the NearDrop clipboard accessibility service is enabled. */
-private fun clipboardSyncEnabled(context: Context): Boolean = runCatching {
-    val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        ?: return false
-    manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { info ->
-        val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
-        serviceInfo.packageName == context.packageName &&
-            serviceInfo.name?.endsWith("ClipboardAccessibilityService") == true
-    }
-}.getOrDefault(false)
 
 /** Opens the first system screen that this phone accepts. */
 private fun openSystemSettings(context: Context, vararg intents: Intent) {

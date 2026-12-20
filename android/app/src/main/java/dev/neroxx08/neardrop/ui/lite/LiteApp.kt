@@ -198,9 +198,12 @@ fun LiteApp(
         onShareConsumed()
     }
 
-    // This phone is discoverable by other Android phones while the Receive tab is open.
-    DisposableEffect(tab) {
-        AndroidReceiver.setDiscoverable(tab == LITE_TAB_RECEIVE)
+    // This phone is discoverable on any tab while NearDrop Lite is open.
+    val liteOwner = LocalLifecycleOwner.current
+    DisposableEffect(liteOwner) {
+        AndroidReceiver.setDiscoverable(
+            liteOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
         onDispose { AndroidReceiver.setDiscoverable(false) }
     }
 
@@ -432,6 +435,7 @@ fun LiteApp(
         LaunchedEffect(Unit) {
             // First screen composed in Lite mode: clear the experimental crash guard.
             dev.neroxx08.neardrop.data.Experiments.markHealthy(context)
+            dev.neroxx08.neardrop.data.Experiments.refreshRemote(context.applicationContext)
             val path = AppSettings.pendingUpdatePath
             val version = AppSettings.pendingUpdateVersion
             val file = path?.let { File(it) }
@@ -755,13 +759,14 @@ private fun LiteSendTab(
             }
             devices.forEach { device ->
                 val filesReady = pickedFiles.isNotEmpty()
-                val textReady = !sharedText.isNullOrBlank()
+                val isPc = device.kind != "android"
+                val textReady = isPc && !sharedText.isNullOrBlank()
                 LiteTargetRow(
                     title = device.name,
-                    subtitle = (if (device.kind == "android") "Android phone · " else "Known PC · ") + "${device.host}:${device.port}",
-                    badge = if (device.kind == "android") "Known" else "Known PC",
-                    iconKind = if (device.kind == "android") 1 else 0,
-                    label = if (filesReady) "Send files" else "Send text to PC clipboard",
+                    subtitle = (if (!isPc) "Android phone · " else "Known PC · ") + "${device.host}:${device.port}",
+                    badge = if (!isPc) "Known" else "Known PC",
+                    iconKind = if (!isPc) 1 else 0,
+                    label = if (filesReady) "Send files" else if (textReady) "Send text to PC clipboard" else "Pick files first",
                     enabled = !sending && (filesReady || textReady),
                     onClick = {
                         onClearResult()
@@ -1225,7 +1230,14 @@ private fun LiteSettingsTab(
     var resumeTick by remember { mutableIntStateOf(0) }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeTick += 1
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    resumeTick += 1
+                    AndroidReceiver.setDiscoverable(true)
+                }
+                Lifecycle.Event.ON_PAUSE -> AndroidReceiver.setDiscoverable(false)
+                else -> Unit
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }

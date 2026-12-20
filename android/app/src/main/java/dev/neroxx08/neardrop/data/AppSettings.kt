@@ -36,6 +36,7 @@ object AppSettings {
     private const val KEY_PENDING_VERSION = "pending_update_version"
     private const val KEY_AUTO_PROFILE = "auto_profile_done"
     private const val KEY_LITE_MODE = "lite_mode"
+    private const val KEY_ONBOARDED = "onboarded"
     private const val KEY_PROFILE_TIER = "profile_tier"
     private const val KEY_ISLAND_ENABLED = "island_enabled"
     private const val KEY_ISLAND_ACCENT = "island_accent"
@@ -74,6 +75,10 @@ object AppSettings {
 
     /** True when the app runs in Lite mode: a lighter interface with no animations. */
     var liteMode by mutableStateOf(false)
+        private set
+
+    /** True once the "Get started" setup was finished or skipped. */
+    var onboarded by mutableStateOf(false)
         private set
 
     /** Haptics actually play only when the phone supports them and they are on. */
@@ -188,6 +193,7 @@ object AppSettings {
         pendingUpdateVersion = prefs.getString(KEY_PENDING_VERSION, null)
         autoProfileDone = prefs.getBoolean(KEY_AUTO_PROFILE, false)
         liteMode = prefs.getBoolean(KEY_LITE_MODE, false)
+        onboarded = prefs.getBoolean(KEY_ONBOARDED, false)
         islandEnabled = prefs.getBoolean(KEY_ISLAND_ENABLED, true)
         islandAccent = prefs.getString(KEY_ISLAND_ACCENT, "blue") ?: "blue"
         islandStyle = prefs.getString(KEY_ISLAND_STYLE, "tonal") ?: "tonal"
@@ -323,6 +329,11 @@ object AppSettings {
     fun setLiteMode(context: Context, enabled: Boolean) {
         liteMode = enabled
         prefs(context).edit().putBoolean(KEY_LITE_MODE, enabled).apply()
+    }
+
+    fun setOnboarded(context: Context, done: Boolean) {
+        onboarded = done
+        prefs(context).edit().putBoolean(KEY_ONBOARDED, done).apply()
     }
 
     fun setIslandEnabled(context: Context, enabled: Boolean) {

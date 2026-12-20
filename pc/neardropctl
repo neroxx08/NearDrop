@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.2.6"
+VERSION = "1.3.0"
 
 
 def config_port():
@@ -179,22 +179,97 @@ def main():
                 file=sys.stderr,
             )
     elif cmd == "send":
-        if not args[1:]:
-            print("usage: neardropctl send <file or folder>...", file=sys.stderr)
-            sys.exit(2)
+        usage = "usage: neardropctl send [--to <name or id>] <file or folder>..."
+        raw_args = list(args[1:])
+        target_name = None
         paths = []
-        for raw in args[1:]:
+        index = 0
+        while index < len(raw_args):
+            raw = raw_args[index]
+            if raw == "--to":
+                if index + 1 >= len(raw_args):
+                    print(usage, file=sys.stderr)
+                    sys.exit(2)
+                target_name = raw_args[index + 1]
+                index += 2
+                continue
+            if raw.startswith("--to="):
+                target_name = raw.split("=", 1)[1]
+                index += 1
+                continue
             if raw.startswith("--"):
+                index += 1
                 continue
             path = local_path(raw)
             if os.path.exists(path):
                 paths.append(path)
+            index += 1
         if not paths:
-            print("NearDrop: no existing file or folder to send", file=sys.stderr)
-            sys.exit(1)
-        result = request("/queue", {"paths": paths})
-        staged = result.get("staged") or []
-        print(f"{len(staged)} item{'s' if len(staged) != 1 else ''} ready to send. Pick a device in the NearDrop widget.")
+            print(usage if not raw_args else "NearDrop: no existing file or folder to send", file=sys.stderr)
+            sys.exit(2 if not raw_args else 1)
+        status = request("/status")
+        device = None
+        if target_name:
+            device = find_device(status, target_name)
+            if device is None:
+                print(f"NearDrop: no nearby or known device matches {target_name!r}", file=sys.stderr)
+                sys.exit(1)
+        else:
+            nearby = request("/nearby?refresh=1").get("devices") or []
+            choices = [d for d in nearby if not d.get("blocked")]
+            if len(choices) == 1:
+                device = choices[0]
+            elif len(choices) > 1:
+                request("/queue", {"paths": paths})
+                print("Several phones are nearby. Files are staged; pick a device in the NearDrop widget or run:")
+                for item in choices:
+                    print(f"  neardropctl send --to \"{item.get('name')}\" <files>")
+                sys.exit(1)
+            else:
+                request("/queue", {"paths": paths})
+                print("No phone found on this Wi-Fi. Files are staged; open NearDrop on your phone and pick this PC in the NearDrop widget.")
+                print("Check that both devices use the same Wi-Fi (firewall ports 8787/tcp and 8787/udp: ./install.sh doctor).")
+                return
+        payload = {
+            "files": paths,
+            "device_id": device.get("id"),
+            "device": {
+                "id": device.get("id"),
+                "name": device.get("name"),
+                "host": device.get("host"),
+                "port": device.get("port"),
+                "token": device.get("token"),
+            },
+        }
+        result = request("/send", payload)
+        count = result.get("total") or len(paths)
+        print(f"Sending {count} item{'s' if count != 1 else ''} to {result.get('to') or device.get('name')}…")
+    elif cmd in ("nearby", "devices"):
+        devices = request("/nearby?refresh=1").get("devices") or []
+        if not devices:
+            print("No nearby device found.")
+            print("Open NearDrop on your phone and use the same Wi-Fi; check ports 8787/tcp and 8787/udp with ./install.sh doctor.")
+            return
+        print(f"Nearby devices ({len(devices)}):")
+        for device in devices:
+            kind = device.get("kind") or "android"
+            flags = []
+            if device.get("blocked"):
+                flags.append("blocked")
+            elif device.get("trusted"):
+                flags.append("trusted")
+            state = f" [{', '.join(flags)}]" if flags else ""
+            address = f"{device.get('host')}:{device.get('port')}"
+            print(f"  - {device.get('name')} ({kind}, {address}, id: {device.get('id')}){state}")
+    elif cmd in ("clip", "clipboard"):
+        info = request("/status").get("clip") or {}
+        text = info.get("text") or ""
+        if not text:
+            print("no shared text yet")
+            return
+        who = info.get("from") or "Phone"
+        print(f"last shared text from {who} (#{info.get('seq')}):")
+        print(text)
     elif cmd == "clear":
         request("/queue", {"clear": True})
         print("staged files cleared")
@@ -391,11 +466,11 @@ def main():
         )
     else:
         print(
-            "usage: neardropctl [status|version|send <paths>...|clear|requests|"
-            "allow <req>|deny <req>|always <req>|trust <device>|untrust <device>|"
-            "block <device>|unblock <device>|trusted|blocked|folder [path]|"
-            "name <new name>|check-update|beta [on|off]|experimental [on|off]|"
-            "experiment <id> [on|off]|update|reload-plugin]"
+            "usage: neardropctl [status|version|nearby|send [--to <device>] <paths>...|"
+            "clear|requests|allow <req>|deny <req>|always <req>|trust <device>|"
+            "untrust <device>|block <device>|unblock <device>|trusted|blocked|"
+            "folder [path]|name <new name>|clip|check-update|beta [on|off]|"
+            "experimental [on|off]|experiment <id> [on|off]|update|reload-plugin]"
         )
         sys.exit(2)
 

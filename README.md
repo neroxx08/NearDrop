@@ -2,16 +2,29 @@
 
 Share files, photos and folders between Android and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
-[![Android](https://img.shields.io/badge/Android-1.2.6-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.2.6-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Android](https://img.shields.io/badge/Android-1.3.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.3.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.2.6** release (`android-v1.2.6`) and a **Linux (PC) 1.2.6** release (`linux-v1.2.6`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.3.0** release (`android-v1.3.0`) and a **Linux (PC) 1.3.0** release (`linux-v1.3.0`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in 1.2.6 — beta channel, Experimental Features and Device tab preview (Android + Linux):**
+**New in 1.3.0 — easier setup and sharing, dedicated Updates screen, bug fixes (Android + Linux):**
 
-- **Beta channel.** Android: Settings → About → **Receive Beta Version**. Linux: widget **Settings → Updates → Receive beta versions** (or `neardropctl beta on|off`). Beta builds are GitHub pre-releases (`android-vX.Y.Z-beta.N` / `linux-vX.Y.Z-beta.N`) and are ignored while the option is off.
+- **Get started.** On a fresh install Android shows a short setup guide: name the phone, turn on background receiving, allow battery and check Wi-Fi. Open it again from **Settings → Sharing → Setup guide**.
+- **Dedicated Updates screen.** Big NearDrop logo, version, one big **Check updates** button, **Receive beta versions** toggle, **Update automatically** toggle and **What's new**. Android: **Settings → App → Updates**. Linux: widget **Settings → Updates** (with Back, round logo, version, channel and big **Check updates**).
+- **Searchable grouped Settings.** Android Settings now groups rows under **Sharing**, **Look and feel**, **System** and **App**. The search field finds categories and the settings inside them (try `beta`, `background`, `dark background`, `text clipboard`, `updates`).
+- **Text from Android to PC.** Sharing text from Android now sends it to the PC clipboard (`POST /v1/clip`); the Linux widget shows a **Text from phone** card and copies to the PC clipboard with `wl-copy`, `xclip` or `xsel` when installed. Text targets only PCs, since Android phones need files.
+- **Sharing super easy.** Android is visible on Wi-Fi on any tab while the app is open; received files have an **Open** button; **Add more files** keeps the previous selection; backing out of tap-to-share keeps your files; the NFC/send animation is shorter.
+- **Linux CLI.** `neardropctl nearby` lists nearby devices, `neardropctl send --to <name|id> <files>` sends straight to that phone (and plain `send` sends directly when exactly one phone is nearby), and `neardropctl clip` shows the last text from your phone.
+- **Linux installer.** The systemd unit uses the real install folder, `install.sh` supports ufw, and `install.sh doctor` checks more.
+- **Fixes.** Receiver truncation and archive clean-up, 4 GiB upload and 8 GiB archive limits, PC → phone resume from the failing file, 401 handling when the other phone restarts, Android 13+ notification handling, Device tab block confirmation, feedback dialog overflow, stale nearby phones refreshed with their new session, and static Receive tab tags.
+- **Clipboard sync removed.** The experimental Android clipboard accessibility service is removed from the UI and manifest; only explicit **Send text to PC** is used.
+- **Version 1.3.0** (Android versionCode 60, Linux service, CLI and widget 1.3.0). Wi-Fi Direct is not in 1.3.0; it is planned as an Experimental feature in a later release.
+
+**In 1.2.6 — beta channel, Experimental Features and Device tab preview (Android + Linux):**
+
+- **Beta channel.** Android: Settings → App → Updates → **Receive beta versions**. Linux: widget **Settings → Updates → Receive beta versions** (or `neardropctl beta on|off`). Beta builds are GitHub pre-releases (`android-vX.Y.Z-beta.N` / `linux-vX.Y.Z-beta.N`) and are ignored while the option is off.
 - **Experimental Features (Labs).** Android: Settings → Miscellaneous → **Experimental Features**; Linux: widget **Settings → Updates → Experimental Features** (or `neardropctl experimental on|off`, `neardropctl experiment device_tab on|off`). Off by default, with the warning **These features may be unstable and cause crashes**. Each experiment has its own switch, a description, known bugs and **Report a bug**.
 - **Kill switch.** After 2 startup crashes in a row every experiment turns off automatically with a notice, and a remote list in [`experiments.json`](experiments.json) can disable an experiment for everyone.
 - **First experiment: Device tab.** Adds an early **Device** tab with your trusted and blocked devices and quick actions (Untrust, Block, Unblock).
@@ -53,8 +66,8 @@ NearDrop is available as an **Android 1.2.6** release (`android-v1.2.6`) and a *
 
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
-| **Android** | **1.2.6** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.6) | [`NearDrop-android-1.2.6.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.6/NearDrop-android-1.2.6.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.2.6** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.6) | [`NearDrop-linux-1.2.6.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.6/NearDrop-linux-1.2.6.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
+| **Android** | **1.3.0** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.0) | [`NearDrop-android-1.3.0.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.3.0/NearDrop-android-1.3.0.apk) | Android 9 (API 28) or newer |
+| **Linux (PC)** | **1.3.0** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.3.0) | [`NearDrop-linux-1.3.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.3.0/NearDrop-linux-1.3.0.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
 
 Both versions speak the same protocol and work together. All releases are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -70,7 +83,9 @@ Both versions speak the same protocol and work together. All releases are on the
 
 - **Send** — pick one or several files; destination via **Known devices**, nearby PCs and nearby Android phones. No pair code: the receiver asks **Allow once / Always trust / Deny** on the first send (**Block** appears only after more than 3 requests in 5 minutes). After **Always trust** the token is saved and later sends start right away.
 - **Share menu** — accepts every file type, several files at once, shared text and the text selection menu. Tap-to-share (NFC) remains for phone-to-phone: NFC exchanges the address and session handshake, files travel over Wi-Fi and still ask the receiver unless trusted.
-- **Receive** — receives files and folders from PCs and Android phones; a request card with **Allow once**, **Always trust** and **Deny** appears for unknown senders; **Block this device** appears only when the same device sent more than 3 requests in 5 minutes. Folder archives are extracted safely into `Download/NearDrop/<folder>` (photos and other files also land in `Pictures/NearDrop` / `Movies/NearDrop` / `Download/NearDrop` depending on type).
+- **Receive** — receives files and folders from PCs and Android phones; a request card with **Allow once**, **Always trust** and **Deny** appears for unknown senders; **Block this device** appears only when the same device sent more than 3 requests in 5 minutes. Folder archives are extracted safely into `Download/NearDrop/<folder>` (photos and other files also land in `Pictures/NearDrop` / `Movies/NearDrop` / `Download/NearDrop` depending on type). Received cards have an **Open** button.
+- **Visible on Wi-Fi on any tab** — while NearDrop is open (Send, Receive, Settings or Lite) other devices see this phone; the Receive tab shows real status tags (Wi-Fi receiver and NFC).
+- **Send text to a PC** — share text from any app, pick a trusted PC and NearDrop copies it to the PC clipboard (`POST /v1/clip`).
 - **Trusted / Blocked** — **Settings → Devices** shows This phone, Known devices, **Trusted devices · Whitelist** (Untrust / Block) and **Blocked devices · Blacklist** (Unblock). **Add device** scans nearby PCs/phones (Add / Trust / Block) or accepts a PC address (IP or IP:port), with no pairing code.
 - **Background mode** — keeps receiving while the app is away. Ongoing progress notification, arrival notification, and request notifications with **Allow once / Always trust / Deny** actions (**Block** only after more than 3 requests in 5 minutes). On Xiaomi, Redmi and POCO phones with HyperOS 3, these notifications also appear in the Hyper Island / Super Island (white NearDrop mark and **NearDrop request** text when collapsed, sender and size on both sides and Allow once / Always trust / Deny buttons on requests, live progress bar and progress ring while receiving, short confirmation on arrival); standard notifications remain the fallback everywhere else.
 - **Material 3 Expressive** — official Compose Material 3 Expressive components, expressive motion, draggable pill tab bar, accent color picker, light/dark theme, Lite mode, built-in updater and What's new page.
@@ -78,7 +93,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 ### Linux (PC)
 
-- **Service and CLI** — UDP discovery, trusted/blocked model, Allow once / Always trust / Deny requests (Block only after more than 3 requests in 5 minutes), HTTP uploads on port 8787, PC → phone and phone → PC sending, folder zip/extraction, and `neardropctl` fallback (`send`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, …).
+- **Service and CLI** — UDP discovery (UDP port 8787, HTTP port advertised), trusted/blocked model, Allow once / Always trust / Deny requests (Block only after more than 3 requests in 5 minutes), HTTP uploads on the HTTP port, PC → phone and phone → PC sending, folder zip/extraction, `/v1/clip` text to the PC clipboard, and `neardropctl` fallback (`nearby`, `send [--to <name|id>]`, `clip`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, `beta`, `experimental`, …).
 - **DMS / Dux 2.x widget** — Material 3 Expressive pill: icon + short state, hard-capped width (128 px horizontal / 58 px vertical), animated state pop, busy rotation, attention halo and drop highlight. Click to open the popout with three tabs (**Send**, **Receive**, **Settings**) and an animated tab indicator.
 - **Star animations** — small rising stars with trails and twinkle plus sparkle bursts on the request card and on the Send / Receive hero cards, adjustable from the service appearance (`stars`, `speed`) and the plugin settings. The top-screen Hyper Island overlay from Linux 1.2.1 is removed in 1.2.2 (Hyper Island is the Android HyperOS 3 feature).
 - **Quick actions** — **Send with NearDrop** in Dolphin, Nautilus and Nemo; drag & drop files/folders on the pill or Send tab; popout opens automatically when files are staged.
@@ -90,18 +105,18 @@ Both versions speak the same protocol and work together. All releases are on the
 
 **Requirements:** Android 9 (API 28) or newer.
 
-1. Download `NearDrop-android-1.2.6.apk` from the [Android 1.2.6 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.6).
+1. Download `NearDrop-android-1.3.0.apk` from the [Android 1.3.0 release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.0).
 2. Install it (allow installs from this source when Android asks). Install over the old app; your name/settings are kept.
-3. Update later with **Settings → About → Check for updates** or install the new APK over the old one.
-4. Optional: turn on **Background mode** in **Settings → Permissions**, allow notifications and set battery optimization to Unrestricted for best reliability. On Xiaomi phones with HyperOS 3, allow **Show in status bar** for NearDrop to see requests, progress and arrivals in the Hyper Island.
+3. Follow the short **Get started** guide (phone name, background receiving, battery) or open it later in **Settings → Sharing → Setup guide**.
+4. Update later from **Settings → App → Updates → Check updates** (beta channel and automatic updates are there too) or install the new APK over the old one. On Xiaomi phones with HyperOS 3, allow **Show in status bar** for NearDrop to see requests, progress and arrivals in the Hyper Island.
 
 ### Linux (PC)
 
 **Requirements:** Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when active; open them yourself with other firewalls (e.g. `sudo ufw allow 8787`).
 
 ```bash
-tar -xzf NearDrop-linux-1.2.6.tar.gz
-cd NearDrop-linux-1.2.6
+tar -xzf NearDrop-linux-1.3.0.tar.gz
+cd NearDrop-linux-1.3.0
 ./install.sh
 ```
 
@@ -127,24 +142,25 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 - **Requests** — `POST /v1/request` returns blocked (`{ok:false,status:"blocked",error:"blocked"}`), allowed + trust token for trusted devices, or pending with an id. `GET /v1/request?id=…&device=…` returns the decision and token when allowed. Receivers show **Allow once**, **Always trust** and **Deny**; **Block** appears only after more than 3 requests from the same device within 5 minutes.
 - **Transfers** — `POST /v1/transfer` authenticates with the trust token issued by the receiver, or with `X-NearDrop-Request` for an approved request. Blocked devices get HTTP 403 `blocked`. `X-NearDrop-Archive: folder` marks a zipped folder.
 - **Pairing removed** — `POST /v1/pair` and the old admin code endpoint answer HTTP 410 `pairing_removed`.
-- **PC widget / admin API** — loopback endpoints under `/v1/admin/` (`status`, `nearby`, `queue`, `send`, `request`, `trust`, `pick_files`, `pick_send_folder`, `pick_folder`, `open`, `name`, `receive_dir`, `update/check`, `update/beta`, `experimental`, `experiment`, `update/install`, `plugin/reload`, `appearance`, `pill`, `file`, `hold`). The widget polls status every 650 ms (faster while a request or update is active).
+- **Text to PC clipboard** — `POST /v1/clip` with JSON `{text}` (1 to 20000 characters) and the same device headers as `/v1/prepare` (`X-NearDrop-Device`, `X-NearDrop-Token`); `GET /v1/clip` returns `{seq, text, from, at, history}` (last 10). `status.clip` has the latest text. The daemon copies the text to the Linux clipboard with `wl-copy`, `xclip` or `xsel` when available.
+- **PC widget / admin API** — loopback endpoints under `/v1/admin/` (`status`, `nearby`, `queue`, `send`, `request`, `trust`, `pick_files`, `pick_send_folder`, `pick_folder`, `open`, `name`, `receive_dir`, `update/check`, `update/beta`, `experimental`, `experiment`, `update/install`, `plugin/reload`, `appearance`, `pill`, `file`, `hold`). `POST` requires `Content-Type: application/json` and a local `Origin`; other requests get 415 / 403. The widget polls status every 650 ms (faster while a request or update is active).
 - **Android receiver** — local HTTP server on a random port plus NFC HCE for tap-to-share; checks the incoming blacklist first, then trust tokens, then approved requests; extracts folder archives into `Download/NearDrop/<folder>`.
-- **Beta channel** — **Receive Beta Version** on Android (Settings → About) and **Receive beta versions** on Linux (widget Settings → Updates, or `neardropctl beta on|off`). Beta builds use tags like `android-v1.2.7-beta.1` / `linux-v1.2.7-beta.1` and are marked **pre-release** on GitHub. With the option off, the updater ignores them (pre-release flag or `-beta` / `-rc` suffix), so stable users never get a beta. With it on, the newest build wins: `1.2.7-beta.2` > `1.2.7-beta.1` > `1.2.6`, and the final `1.2.7` stable beats its betas. A downloaded beta is not auto-installed after the option is turned off.
+- **Beta channel** — **Receive beta versions** on Android (Settings → App → Updates) and on Linux (widget Settings → Updates, or `neardropctl beta on|off`). Beta builds use tags like `android-v1.2.7-beta.1` / `linux-v1.2.7-beta.1` and are marked **pre-release** on GitHub. With the option off, the updater ignores them (pre-release flag or `-beta` / `-rc` suffix), so stable users never get a beta. With it on, the newest build wins: `1.2.7-beta.2` > `1.2.7-beta.1` > `1.2.6`, and the final `1.2.7` stable beats its betas. A downloaded beta is not auto-installed after the option is turned off.
 - **Experimental Features (Labs)** — off by default. Android: Settings → Miscellaneous → **Experimental Features**; Linux: widget Settings → Updates, `neardropctl experimental [on|off]` and `neardropctl experiment <id> [on|off]` (or `POST /v1/admin/experimental`, `/v1/admin/experiment`; `status.experiments` lists items, flags and active ids). Every experiment has its own flag, described known bugs and **Report a bug**. Kill switch: after 2 startup crashes in a row (Android crash guard) every experiment flag turns off with a notice, and the remote [`experiments.json`](experiments.json) list (`{"disabled": ["device_tab"]}`) disables an experiment for everyone (Linux also refuses to turn it back on while listed). First experiment: `device_tab` adds a **Device** tab preview on Android and Linux.
-- **Feedback** — **Report a bug** (per experiment) and **Send beta feedback** (Settings → About / Linux Updates, shown on beta builds or when the beta channel is on) build a report with version, build, channel, experiment and device info. It opens a prefilled GitHub issue (`labels=beta-review`, plus `experimental`) or copies the report to the clipboard. Nothing is sent without your confirmation.
+- **Feedback** — **Report a bug** (per experiment) and **Send beta feedback** (Settings → App → About / Linux About, shown on beta builds or when the beta channel is on) build a report with version, build, channel, experiment and device info. It opens a prefilled GitHub issue with the existing `bug` label or copies the report to the clipboard. Nothing is sent without your confirmation.
 - **Updates** — GitHub `android-v` (Android app) and `linux-v` (PC daemon) releases and the beta channel above (`X.Y.Z-beta.N` pre-releases).
 
 ## Privacy
 
 - Everything stays on the local network. No account, no telemetry, no cloud.
 - Blocked devices are refused before any upload. Trusted devices use tokens issued by the receiver; unknown devices can only upload after a person chooses **Allow once** or **Always trust**.
-- Clipboard is hidden/disabled for now; no clipboard content is stored by the PC service.
+- Text shared to a PC is copied to the PC clipboard; the PC service keeps only the last 10 texts in `config.json` so the widget can show the latest one. The old Android clipboard accessibility service is removed.
 - Online requests only for update checks (GitHub), cached 24 h on the PC.
-- No Bluetooth or location permission; discovery runs on local Wi-Fi only. Other phones see this phone only on the Receive tab or while Background mode is on.
+- No Bluetooth or location permission; discovery runs on local Wi-Fi only. Other devices see this phone on any tab while NearDrop is open, or in the background while Background mode is on.
 
 ## Versioning
 
-Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.6** and **Linux 1.2.6** are the current releases.
+Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.3.0** and **Linux 1.3.0** are the current releases.
 
 ## Roadmap
 
@@ -156,6 +172,8 @@ Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases ar
 - [x] 1.2.3 (Android): Hyper Island request redesign — NearDrop badge with a "Wants to send" collapsed text, Material 3 Expressive expanded card with tonal pills and accent border
 - [x] 1.2.4 (Android + Linux): smaller Hyper Island request with the official white NearDrop mark and "NearDrop request" text, sender and size on both sides, Deny on Android and Linux, Block only after more than 3 requests in 5 minutes
 - [x] 1.2.6 (Android + Linux): beta update channel, Experimental Features (Labs) off by default with crash guard and remote kill switch, feedback via prefilled GitHub issue or clipboard, first experiment: Device tab preview
+- [x] 1.3.0 (Android + Linux): Get started setup guide, dedicated Updates screen, grouped searchable Settings, text from Android to PC clipboard (`/v1/clip`), easier sharing and received file Open, `neardropctl nearby` / `send --to` / `clip`, ufw and installer fixes, bug fixes
+- [ ] Wi-Fi Direct / Bluetooth sharing as an Experimental (Labs) feature
 - [ ] Windows companion (not started)
 - [ ] Linux packages for all distros
 - [ ] Next platforms (to be decided)

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +68,12 @@ fun FeedbackDialog(
             )
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -111,6 +119,19 @@ fun FeedbackDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (note != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(8.dp))
+                NdButton(
+                    onClick = {
+                        haptics.tick()
+                        val copied = AppFeedback.copyReport(context, report)
+                        note = if (copied) "Report copied to the clipboard." else "Could not copy the report."
+                    },
+                    style = NdButtonStyle.Outlined,
+                    height = 42.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Copy report", style = MaterialTheme.typography.labelLarge)
+                }
             }
         },
         confirmButton = {
@@ -131,24 +152,13 @@ fun FeedbackDialog(
             }
         },
         dismissButton = {
-            Row {
-                TextButton(
-                    onClick = {
-                        haptics.tick()
-                        val copied = AppFeedback.copyReport(context, report)
-                        note = if (copied) "Report copied to the clipboard." else "Could not copy the report."
-                    },
-                ) {
-                    Text("Copy report", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(
-                    onClick = {
-                        haptics.tick()
-                        onDismiss()
-                    },
-                ) {
-                    Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            TextButton(
+                onClick = {
+                    haptics.tick()
+                    onDismiss()
+                },
+            ) {
+                Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

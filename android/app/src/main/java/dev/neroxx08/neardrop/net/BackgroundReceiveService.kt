@@ -86,6 +86,7 @@ class BackgroundReceiveService : Service() {
 
     override fun onDestroy() {
         running = false
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         AndroidReceiver.onArrival = null
         AndroidReceiver.onRequest = null
         AndroidReceiver.onRequestResolved = null
@@ -262,11 +263,27 @@ class BackgroundReceiveService : Service() {
 
     private fun cancelRequestNotification(id: String) {
         if (id.isBlank()) return
-        runCatching { NotificationManagerCompat.from(this).cancel(requestNotificationId(id)) }
+        val notifId = synchronized(requestNotificationIds) { requestNotificationIds.remove(id) } ?: return
+        runCatching { NotificationManagerCompat.from(this).cancel(notifId) }
     }
 
-    private fun requestNotificationId(id: String): Int =
-        NOTIF_REQUEST_BASE + (id.hashCode() and 0x0FFF)
+    // Stable per-request ids: a hash collision used to let one request replace another's notification.
+    private val requestNotificationIds = HashMap<String, Int>()
+    private var nextRequestNotificationId = NOTIF_REQUEST_BASE
+
+    private fun requestNotificationId(id: String): Int = synchronized(requestNotificationIds) {
+        requestNotificationIds.getOrPut(id) {
+            nextRequestNotificationId++
+            if (nextRequestNotificationId > NOTIF_REQUEST_BASE + 0x0FFF) {
+                nextRequestNotificationId = NOTIF_REQUEST_BASE + 1
+            }
+            if (requestNotificationIds.values.contains(nextRequestNotificationId)) {
+                synchronized(requestNotificationIds) { requestNotificationIds.clear() }
+                nextRequestNotificationId = NOTIF_REQUEST_BASE + 1
+            }
+            nextRequestNotificationId
+        }
+    }
 
     private fun formatSpeed(bytesPerSec: Long): String {
         if (bytesPerSec <= 0L) return ""
@@ -348,7 +365,7 @@ class BackgroundReceiveService : Service() {
     private fun isAppInForeground(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
-        return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
     }
 
     companion object {

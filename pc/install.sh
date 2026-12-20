@@ -10,7 +10,7 @@
 #   ./install.sh restart         restart neardropd
 #   ./install.sh logs            show the last service logs
 #   ./install.sh plugin          reinstall the DMS plugin only
-#   ./install.sh firewall        open ports 8787/tcp and 8787/udp in firewalld
+#   ./install.sh firewall        open ports 8787/tcp and 8787/udp (firewalld or ufw)
 #   ./install.sh uninstall       remove NearDrop (keeps config and received files)
 #
 # Environment overrides (for tests): NEARDROP_BIN_DIR, NEARDROP_PLUGIN_DIR,
@@ -195,7 +195,13 @@ install_binaries() {
     # 1.0.1 removed the separate GTK settings app; 1.0.3 removes the fullscreen overlay.
     rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-overlay"
     install -d -m 0755 "$UNIT_DIR"
-    install -m 0644 "$SCRIPT_DIR/systemd/neardropd.service" "$UNIT_DIR/$SERVICE_NAME.service"
+    # Use the real binary folder (NEARDROP_BIN_DIR or ~/.local/bin) in the unit.
+    local unit_tmp
+    unit_tmp="$(mktemp)"
+    sed "s|ExecStart=%h/.local/bin/neardropd|ExecStart=$BIN_DIR/neardropd|" \
+        "$SCRIPT_DIR/systemd/neardropd.service" > "$unit_tmp"
+    install -m 0644 "$unit_tmp" "$UNIT_DIR/$SERVICE_NAME.service"
+    rm -f "$unit_tmp"
     ok "Programs installed in $BIN_DIR (neardropd, neardropctl)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
 }
@@ -326,27 +332,58 @@ reload_dms_plugin() {
     return 0
 }
 
+ufw_active() {
+    command -v ufw >/dev/null 2>&1 || return 1
+    if [ -r /etc/ufw/ufw.conf ] && grep -qi '^ENABLED=yes' /etc/ufw/ufw.conf; then
+        return 0
+    fi
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ufw 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
 setup_firewall() {
-    if ! command -v firewall-cmd >/dev/null 2>&1; then
-        info "firewalld not found, nothing to open."
-        return 0
+    local handled=0 need=0 ufw_status=""
+    if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        handled=1
+        if firewall-cmd --query-port="$PORT_TCP/tcp" >/dev/null 2>&1 \
+            && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1; then
+            ok "firewalld: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
+        else
+            step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld (sudo may ask your password)"
+            if sudo firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" >/dev/null 2>&1; then
+                sudo firewall-cmd --reload >/dev/null 2>&1 || true
+                ok "firewalld: ports opened"
+            else
+                warn "Could not open the firewalld ports. Run:"
+                warn "  sudo firewall-cmd --permanent --add-port=$PORT_TCP/tcp --add-port=$PORT_UDP/udp && sudo firewall-cmd --reload"
+            fi
+        fi
     fi
-    if ! firewall-cmd --state >/dev/null 2>&1; then
-        info "firewalld is not running, nothing to open."
-        return 0
+    if ufw_active; then
+        handled=1
+        ufw_status="$(ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null || true)"
+        if [ -n "$ufw_status" ]; then
+            echo "$ufw_status" | grep -qE "^$PORT_TCP/tcp[[:space:]]+ALLOW" || need=1
+            echo "$ufw_status" | grep -qE "^$PORT_UDP/udp[[:space:]]+ALLOW" || need=1
+        else
+            need=1
+        fi
+        if [ "$need" -eq 0 ]; then
+            ok "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
+        else
+            step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in ufw (sudo may ask your password)"
+            if sudo ufw allow "$PORT_TCP/tcp" >/dev/null 2>&1 && sudo ufw allow "$PORT_UDP/udp" >/dev/null 2>&1; then
+                ok "ufw: ports opened"
+            else
+                warn "Could not open the ufw ports. Run:"
+                warn "  sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp"
+            fi
+        fi
     fi
-    if firewall-cmd --query-port="$PORT_TCP/tcp" >/dev/null 2>&1 \
-        && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1; then
-        ok "Firewall ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
-        return 0
-    fi
-    step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld (sudo may ask your password)"
-    if sudo firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" >/dev/null 2>&1; then
-        sudo firewall-cmd --reload >/dev/null 2>&1 || true
-        ok "Firewall ports opened"
-    else
-        warn "Could not open the firewall ports. Run:"
-        warn "  sudo firewall-cmd --permanent --add-port=$PORT_TCP/tcp --add-port=$PORT_UDP/udp && sudo firewall-cmd --reload"
+    if [ "$handled" -eq 0 ]; then
+        info "No active firewalld or ufw found, nothing to open."
     fi
 }
 
@@ -375,7 +412,7 @@ restart_service() {
     elif [ -n "$seen" ]; then
         warn "The service answers with version $seen but the installed files are $expected."
         warn "An older neardropd is probably still running. Check:"
-        warn "  ps -eo pid,args | grep '[s]impledropd'"
+        warn "  ps -eo pid,args | grep '[n]eardropd'"
         warn "  systemctl --user status $SERVICE_NAME"
         return 1
     else
@@ -591,7 +628,24 @@ action_doctor() {
             problems=$((problems + 1))
         fi
     else
-        ok "firewalld not active: no port rule needed"
+        info "firewalld not active: no firewalld rule needed"
+    fi
+    if ufw_active; then
+        local ufw_status
+        ufw_status="$(ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null || true)"
+        if [ -n "$ufw_status" ]; then
+            if echo "$ufw_status" | grep -qE "^$PORT_TCP/tcp[[:space:]]+ALLOW" \
+                && echo "$ufw_status" | grep -qE "^$PORT_UDP/udp[[:space:]]+ALLOW"; then
+                ok "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp open"
+            else
+                warn "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp may be closed -> ./install.sh firewall"
+                problems=$((problems + 1))
+            fi
+        else
+            info "ufw is active: rules need root -> ./install.sh firewall or: sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp"
+        fi
+    else
+        info "ufw not active: no ufw rule needed"
     fi
 
     echo
@@ -623,7 +677,7 @@ action_uninstall() {
     ok "Programs, service, DMS plugin and file manager menus removed."
     info "Config kept: $NEARDROP_CONFIG_DIR"
     info "Received files kept: ~/Pictures/NearDrop"
-    info "Firewall rule kept: remove it with: sudo firewall-cmd --permanent --remove-port=$PORT_TCP/tcp --remove-port=$PORT_UDP/udp && sudo firewall-cmd --reload"
+    info "Firewall rule kept: remove it with: sudo firewall-cmd --permanent --remove-port=$PORT_TCP/tcp --remove-port=$PORT_UDP/udp && sudo firewall-cmd --reload (or: sudo ufw delete allow $PORT_TCP/tcp && sudo ufw delete allow $PORT_UDP/udp)"
 }
 
 # ---------------------------------------------------------------------------
@@ -639,11 +693,11 @@ Usage: ./install.sh [action]
   install     install or update everything (programs, service, DMS plugin)
   update      update to the version in this folder and restart the service
   status      show the version of this folder, the installed files and the running service
-  doctor      full check: versions, service, plugin, firewall
+  doctor      full check: versions, service, plugin, firewall (firewalld or ufw)
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
   plugin      reinstall the DMS plugin only
-  firewall    open ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld
+  firewall    open ports $PORT_TCP/tcp and $PORT_UDP/udp (firewalld or ufw)
   uninstall   remove NearDrop (keeps config and received files)
   version     print the version of this folder
   help        show this help

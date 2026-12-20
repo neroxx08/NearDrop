@@ -7,12 +7,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.IntentCompat
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.transfer.HttpTransferService
 import dev.neroxx08.neardrop.transfer.SimulatedTransferService
@@ -34,6 +36,9 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.load(applicationContext)
+        // When the share sheet starts this process directly, Labs flags and the crash guard still load.
+        Experiments.load(applicationContext)
+        Experiments.onStartup(applicationContext)
         if (AppSettings.liteMode) {
             val action = intent.action
             val liteUris = intent.sharedUris()
@@ -97,6 +102,7 @@ class ShareActivity : ComponentActivity() {
 
         setContent {
             NearDropTheme {
+                LaunchedEffect(Unit) { Experiments.markHealthy(applicationContext) }
                 val previews by produceState<List<ImageBitmap?>>(
                     initialValue = emptyList(),
                     uris,
@@ -123,6 +129,7 @@ class ShareActivity : ComponentActivity() {
                     testTarget = testTarget,
                     store = store,
                     transfer = transfer,
+                    onSent = { setResult(android.app.Activity.RESULT_OK) },
                     onFinished = { finish() },
                 )
             }

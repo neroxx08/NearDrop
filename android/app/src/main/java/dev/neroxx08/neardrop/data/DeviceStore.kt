@@ -75,12 +75,12 @@ class DeviceStore(context: Context) {
         }
 
     val phoneId: String
-        get() {
+        get() = synchronized(this) {
             val stored = prefs.getString(KEY_PHONE_ID, null)
             if (!stored.isNullOrBlank()) return stored
             val fresh = UUID.randomUUID().toString()
             prefs.edit().putString(KEY_PHONE_ID, fresh).apply()
-            return fresh
+            fresh
         }
 
     var destinationId: String?
@@ -398,6 +398,7 @@ class DeviceStore(context: Context) {
         }
     }
 
+    @Synchronized
     fun addSent(entries: List<SentEntry>) {
         if (entries.isEmpty()) return
         val merged = (entries + sentHistory()).take(24)

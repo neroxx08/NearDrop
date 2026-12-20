@@ -186,6 +186,7 @@ object NearDropClient {
             if (status == 404) {
                 throw NearDropException("This device needs the new NearDrop update for requests.")
             }
+            if (status == 401) throw NearDropException("The other phone restarted. Try again.")
             if (status != 200) throw NearDropException("Could not ask this device ($status).")
             val json = JSONObject(text)
             val state = json.optString("status")
@@ -254,6 +255,10 @@ object NearDropClient {
             if (connection != null) {
                 try {
                     val status = connection.responseCode
+                    if (status == 401) {
+                        // The receiver restarted (new session token): no point waiting for the timeout.
+                        throw NearDropException("The other phone restarted. Try again.")
+                    }
                     if (status == 200) {
                         val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                         val json = JSONObject(text)
@@ -266,6 +271,9 @@ object NearDropClient {
                             return RequestReply(requestId, "blocked")
                         }
                     }
+                } catch (e: NearDropException) {
+                    connection.disconnect()
+                    throw e
                 } catch (_: Throwable) {
                 } finally {
                     connection.disconnect()
@@ -346,6 +354,13 @@ object NearDropClient {
         onBytes: ((Long) -> Unit)? = null,
         open: () -> InputStream,
     ): String? {
+        // Open the local file first so a revoked or missing file is reported as such,
+        // not as a Wi-Fi / connection problem.
+        val source = try {
+            open()
+        } catch (_: Throwable) {
+            throw NearDropException("Could not read this file.")
+        }
         val connection = try {
             (URL("http://$host:$port/v1/transfer").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -354,6 +369,7 @@ object NearDropClient {
                 doOutput = true
             }
         } catch (_: IOException) {
+            runCatching { source.close() }
             throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         }
         try {
@@ -375,7 +391,7 @@ object NearDropClient {
             // Stream the body directly: never buffer a whole file in memory.
             if (size >= 0) connection.setFixedLengthStreamingMode(size) else connection.setChunkedStreamingMode(64 * 1024)
             connection.outputStream.use { out ->
-                open().use { input ->
+                source.use { input ->
                     val buffer = ByteArray(64 * 1024)
                     var sent = 0L
                     while (true) {
@@ -422,6 +438,7 @@ object NearDropClient {
         } catch (_: IOException) {
             throw NearDropException("Can't reach this device. Check that both devices use the same Wi-Fi.")
         } finally {
+            runCatching { source.close() }
             connection.disconnect()
         }
     }

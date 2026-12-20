@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open three tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Deny / Always trust, incoming progress and received files) and Settings (this PC, beta channel, trusted and blocked devices, one-click update)."
+        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open the tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Deny / Always trust, shared text, incoming progress and received files), the optional Device tab (Labs) and Settings (searchable categories: This PC, Updates, Sharing & trust, Experimental Features, plus a dedicated Updates screen with the NearDrop mark, version, big Check updates button and beta channel toggle)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -40,7 +40,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Drag files or folders onto the pill to send them. Right-click a file or folder in Dolphin, Files or Nemo and choose Send with NearDrop. The CLI fallback is neardropctl (status, send, trusted, blocked, trust, block, untrust, unblock, allow, always, deny, folder, name, check-update)."
+        text: "Drag files or folders onto the pill to send them. Right-click a file or folder in Dolphin, Files or Nemo and choose Send with NearDrop. The CLI fallback is neardropctl (status, nearby, send, clip, trusted, blocked, trust, block, untrust, unblock, allow, always, deny, folder, name, check-update, beta, experimental, experiment, update)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

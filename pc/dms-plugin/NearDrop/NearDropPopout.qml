@@ -4,8 +4,8 @@ import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
-// NearDrop popout: three Material 3 Expressive tabs (Send, Receive, Settings)
-// with a sliding pill indicator and a live notice strip.
+// NearDrop popout: Material 3 Expressive tabs (Send, Receive, optional Device,
+// Settings) with a sliding pill indicator and a live notice strip.
 PopoutComponent {
     id: pop
 
@@ -43,7 +43,7 @@ PopoutComponent {
     signal updateNow()
     signal setUpdateBeta(bool enabled)
     signal setExperimental(bool enabled)
-    signal setExperiment(string id, bool enabled)
+    signal setExperiment(string experimentId, bool enabled)
     signal reloadPlugin()
     signal dismissNotice()
 
@@ -65,6 +65,7 @@ PopoutComponent {
     readonly property var updateLast: updateInfo.last || ({})
     readonly property var prepareInfo: safeStatus.prepare || ({})
     readonly property var experiments: safeStatus.experiments || ({})
+    readonly property var clipInfo: safeStatus.clip || ({})
     readonly property var pluginInfo: safeStatus.plugin || ({})
     readonly property string deviceName: safeStatus.name || "NearDrop PC"
     readonly property var addresses: safeStatus.addresses || []
@@ -90,7 +91,7 @@ PopoutComponent {
     headerText: "NearDrop"
     detailsText: online
         ? "AirDrop-like transfers between this PC and Android over Wi-Fi."
-        : "NearDrop service is offline. Start it with: systemctl --user start neardropd"
+        : "NearDrop service is offline. Start it: systemctl --user start neardropd. Not installed? Run ./install.sh, then ./install.sh doctor."
     headerActions: Component {
         DButton {
             text: "Refresh"
@@ -151,10 +152,11 @@ PopoutComponent {
     }
 
     function openFeedbackUrl(title, body, labels) {
+        // Only labels that exist in the repository: unknown labels are ignored by GitHub.
         var url = "https://github.com/neroxx08/NearDrop/issues/new"
             + "?title=" + encodeURIComponent(title)
             + "&body=" + encodeURIComponent(body)
-            + "&labels=" + encodeURIComponent(labels);
+            + (labels && labels.length > 0 ? "&labels=" + encodeURIComponent(labels) : "");
         var opened = Qt.openUrlExternally(url);
         feedbackNote = opened
             ? "Opening GitHub in your browser. Review the issue before submitting."
@@ -185,7 +187,7 @@ PopoutComponent {
             "- System: Linux (DMS widget)",
             "- PC: " + (deviceName || "NearDrop PC")
         ];
-        openFeedbackUrl(title, lines.join("\n"), "beta-review,experimental");
+        openFeedbackUrl(title, lines.join("\n"), "bug");
     }
 
     function sendBetaFeedback() {
@@ -201,7 +203,7 @@ PopoutComponent {
             "- System: Linux (DMS widget)",
             "- PC: " + (deviceName || "NearDrop PC")
         ];
-        openFeedbackUrl(title, lines.join("\n"), "beta-review");
+        openFeedbackUrl(title, lines.join("\n"), "bug");
     }
 
     function changeTab(id) {
@@ -433,7 +435,7 @@ PopoutComponent {
     }
 
     // ------------------------------------------------------------------
-    // Layout: tab bar + notice + the three tab pages
+            // Layout: tab bar + notice + the tab pages
     // ------------------------------------------------------------------
 
     Item {

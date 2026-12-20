@@ -3,10 +3,16 @@ import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 
-// Settings tab: this PC, one-click updates, trusted and blocked devices.
+// Settings tab: searchable categories (This PC, Updates, Sharing & trust,
+// Experimental Features) plus a dedicated Updates screen with the NearDrop mark,
+// the current version, a big Check updates button and the beta channel toggle.
 Item {
     id: tab
     property var popout: null
+    property bool updatesView: false
+    property string query: ""
+    // Device id waiting for the second tap on "Confirm block".
+    property string confirmBlockId: ""
 
     readonly property var safeStatus: popout ? popout.safeStatus : ({})
     readonly property var trustList: popout ? popout.trustList : []
@@ -14,18 +20,57 @@ Item {
     readonly property var updateInfo: popout ? popout.updateInfo : ({})
     readonly property var updateLast: popout ? popout.updateLast : ({})
     readonly property var pluginInfo: popout ? popout.pluginInfo : ({})
-    readonly property bool online: popout ? popout.online : true
+    readonly property bool online: popout ? popout.online !== false : false
     readonly property bool active: popout ? popout.activeTab === "settings" : false
     readonly property string updatePhase: popout ? popout.updatePhase : "idle"
     readonly property bool updateBusy: popout ? popout.updateBusy : false
     readonly property bool updateInstalling: popout ? popout.updateInstalling : false
     readonly property bool pluginMismatch: popout ? popout.pluginMismatch : false
     readonly property bool canSaveName: popout ? popout.canSaveName : false
-    readonly property bool experimentalOn: popout ? popout.experiments.enabled === true : false
-    readonly property var experimentItems: popout ? (popout.experiments.items || []) : []
+    readonly property bool experimentalOn: popout ? (popout.experiments || ({})).enabled === true : false
+    readonly property var experimentItems: popout ? ((popout.experiments || ({})).items || []) : []
+    readonly property bool betaVersion: popout ? popout.isBetaVersion() === true : false
+    readonly property string feedbackNote: popout ? (popout.feedbackNote || "") : ""
+    readonly property string versionText: popout && popout.version ? String(popout.version) : ""
+    readonly property string updateSummary: popout ? popout.updateText() : ""
+    readonly property bool updateHasError: !!(updateInfo.error || (updateLast && updateLast.ok === false && updateLast.error) || updatePhase === "error")
+
+    onActiveChanged: {
+        if (!active) {
+            updatesView = false;
+            confirmBlockId = "";
+        }
+    }
+
+    onTrustListChanged: confirmBlockId = ""
+
+    function matches(keywords) {
+        var q = String(tab.query || "").trim().toLowerCase();
+        if (q.length === 0)
+            return true;
+        var hay = keywords.toLowerCase();
+        var words = q.split(/\s+/);
+        for (var i = 0; i < words.length; i++) {
+            if (words[i].length > 0 && hay.indexOf(words[i]) < 0)
+                return false;
+        }
+        return true;
+    }
+
+    readonly property bool showThisPc: matches("this pc name address port service widget save folder receive folder change open folder computer device")
+    readonly property bool showUpdates: matches("updates update version beta channel check install upgrade release feedback bug report")
+    readonly property bool showTrusted: matches("trusted trust devices whitelist allow untrust block")
+    readonly property bool showBlocked: matches("blocked blacklist unblock devices")
+    readonly property bool showExperiments: matches("experimental features labs tests device tab science")
+    readonly property bool anyVisible: showThisPc || showUpdates || showTrusted || showBlocked || showExperiments
+
+    // ------------------------------------------------------------------
+    // Main settings list (searchable categories)
+    // ------------------------------------------------------------------
 
     DFlickable {
         id: scroller
+        visible: !tab.updatesView
         anchors.fill: parent
         clip: true
         contentWidth: width
@@ -37,10 +82,47 @@ Item {
             width: scroller.width - Theme.spacingS
             spacing: Theme.spacingM
 
+            StyledText {
+                width: parent.width
+                text: "Settings"
+                font.pixelSize: Theme.fontSizeXL
+                font.weight: Font.DemiBold
+                color: Theme.surfaceText
+            }
+
+            DTextField {
+                width: parent.width
+                text: tab.query
+                placeholderText: "Search settings"
+                onTextEdited: {
+                    if (text !== tab.query)
+                        tab.query = text;
+                }
+            }
+
+            StyledText {
+                visible: !tab.anyVisible
+                width: parent.width
+                text: "No setting matches \"" + tab.query + "\". Try: updates, trust, folder, labs."
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.surfaceVariantText
+                wrapMode: Text.WordWrap
+            }
+
             // ----------------------------------------------------------
-            // 1. This PC: name, address, save folder
+            // This PC: name, address, save folder
             // ----------------------------------------------------------
+            StyledText {
+                visible: tab.showThisPc
+                width: parent.width
+                text: "This PC"
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.DemiBold
+                color: Theme.surfaceVariantText
+            }
+
             DCard {
+                visible: tab.showThisPc
                 width: parent.width
                 pad: Theme.spacingL
                 height: thisPcBody.implicitHeight + pad * 2
@@ -79,16 +161,19 @@ Item {
 
                         DTextField {
                             Layout.fillWidth: true
-                            text: tab.popout.nameDraft
+                            text: tab.popout ? tab.popout.nameDraft : ""
                             placeholderText: "PC name"
                             maximumLength: 48
                             onTextEdited: {
-                                if (text !== tab.popout.nameDraft) {
+                                if (tab.popout && text !== tab.popout.nameDraft) {
                                     tab.popout.nameDraft = text;
                                     tab.popout.nameDirty = true;
                                 }
                             }
-                            onEditingFinished: tab.popout.saveName()
+                            onEditingFinished: {
+                                if (tab.popout)
+                                    tab.popout.saveName();
+                            }
                         }
                         DButton {
                             text: "Save"
@@ -96,7 +181,10 @@ Item {
                             variant: "filled"
                             buttonHeight: 42
                             enabled: tab.canSaveName
-                            onClicked: tab.popout.saveName()
+                            onClicked: {
+                                if (tab.popout)
+                                    tab.popout.saveName();
+                            }
                         }
                     }
                     StyledText {
@@ -123,7 +211,7 @@ Item {
                             }
                             StyledText {
                                 Layout.fillWidth: true
-                                text: tab.popout.addresses.length > 0 ? tab.popout.addresses.join(", ") + ":" + tab.popout.port : "No Wi-Fi address (port " + tab.popout.port + ")"
+                                text: tab.popout && tab.popout.addresses.length > 0 ? tab.popout.addresses.join(", ") + ":" + tab.popout.port : "No Wi-Fi address (port " + (tab.popout ? tab.popout.port : 8787) + ")"
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceText
                                 wrapMode: Text.WrapAnywhere
@@ -141,7 +229,7 @@ Item {
                             }
                             StyledText {
                                 Layout.fillWidth: true
-                                text: tab.popout.version ? "NearDrop " + tab.popout.version : "Unknown"
+                                text: tab.versionText.length > 0 ? "NearDrop " + tab.versionText : "Unknown"
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceText
                             }
@@ -200,7 +288,10 @@ Item {
                                 iconName: "restart_alt"
                                 variant: "tonal"
                                 buttonHeight: 32
-                                onClicked: tab.popout.reloadPlugin()
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.reloadPlugin();
+                                }
                             }
                         }
                     }
@@ -217,7 +308,7 @@ Item {
                         }
                         StyledText {
                             width: parent.width
-                            text: tab.popout.receiveDir || "—"
+                            text: tab.popout && tab.popout.receiveDir ? tab.popout.receiveDir : "—"
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.surfaceText
                             wrapMode: Text.WrapAnywhere
@@ -234,7 +325,10 @@ Item {
                             iconName: "folder"
                             variant: "tonal"
                             buttonHeight: 36
-                            onClicked: tab.popout.pickReceiveFolder()
+                            onClicked: {
+                                if (tab.popout)
+                                    tab.popout.pickReceiveFolder();
+                            }
                         }
                         DButton {
                             Layout.fillWidth: true
@@ -242,22 +336,43 @@ Item {
                             iconName: "folder_open"
                             variant: "outlined"
                             buttonHeight: 36
-                            onClicked: tab.popout.openPath("")
+                            onClicked: {
+                                if (tab.popout)
+                                    tab.popout.openPath("");
+                            }
                         }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Star animations can be turned on or off in DMS Settings → Plugins → NearDrop."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
                     }
                 }
             }
 
             // ----------------------------------------------------------
-            // 2. One-click updates
+            // Updates: doorway to the dedicated Updates screen
             // ----------------------------------------------------------
+            StyledText {
+                visible: tab.showUpdates
+                width: parent.width
+                text: "Updates"
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.DemiBold
+                color: Theme.surfaceVariantText
+            }
+
             DCard {
+                visible: tab.showUpdates
                 width: parent.width
                 pad: Theme.spacingL
-                height: updatesBody.implicitHeight + pad * 2
+                height: updatesCardBody.implicitHeight + pad * 2
 
                 Column {
-                    id: updatesBody
+                    id: updatesCardBody
                     width: parent.width
                     spacing: Theme.spacingM
 
@@ -278,8 +393,8 @@ Item {
                             color: Theme.surfaceText
                         }
                         StyledText {
-                            visible: tab.popout.version.length > 0
-                            text: tab.popout.version ? "v" + tab.popout.version : ""
+                            visible: tab.versionText.length > 0
+                            text: tab.versionText.length > 0 ? "v" + tab.versionText : ""
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.surfaceVariantText
                         }
@@ -287,96 +402,24 @@ Item {
 
                     StyledText {
                         width: parent.width
-                        text: tab.popout.updateText()
+                        text: tab.updateSummary
                         font.pixelSize: Theme.fontSizeSmall
-                        color: (tab.updateInfo.error || (tab.updateLast && tab.updateLast.ok === false && tab.updateLast.error)) ? Theme.error : Theme.surfaceVariantText
+                        color: tab.updateHasError ? Theme.error : Theme.surfaceVariantText
                         wrapMode: Text.WordWrap
                     }
 
-                    // One click: check, download, install service + plugin, reload widget.
                     DButton {
                         width: parent.width
-                        text: tab.updateBusy
-                            ? (tab.updatePhase === "checking" ? "Checking…" : (tab.updatePhase === "reloading" ? "Reloading widget…" : "Updating…"))
-                            : (tab.updateInfo.available === true ? "Update to v" + tab.updateInfo.latest : "Update now")
-                        iconName: tab.updateInfo.available === true ? "system_update_alt" : "system_update"
+                        text: "Open updates"
+                        iconName: "system_update"
                         variant: "filled"
                         buttonHeight: 40
-                        busy: tab.updateBusy
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: tab.popout.updateNow()
-                    }
-
-                    RowLayout {
-                        width: parent.width
-                        spacing: Theme.spacingS
-
-                        DButton {
-                            Layout.fillWidth: true
-                            text: "Check only"
-                            iconName: "refresh"
-                            variant: "tonal"
-                            buttonHeight: 34
-                            enabled: tab.online && !tab.updateBusy
-                            onClicked: tab.popout.checkUpdate()
-                        }
-                        DButton {
-                            Layout.fillWidth: true
-                            text: "Reload widget"
-                            iconName: "restart_alt"
-                            variant: "outlined"
-                            buttonHeight: 34
-                            enabled: tab.online && !tab.updateBusy
-                            onClicked: tab.popout.reloadPlugin()
-                        }
-                    }
-
-                    // Beta channel: off = stable releases only. Beta releases are pre-releases
-                    // (or tags with a -beta / -rc suffix) and are ignored while this is off.
-                    DButton {
-                        width: parent.width
-                        text: tab.updateInfo.beta === true
-                            ? "Receive beta versions: on"
-                            : "Receive beta versions: off"
-                        iconName: "science"
-                        variant: "tonal"
-                        buttonHeight: 36
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: tab.popout.setUpdateBeta(!(tab.updateInfo.beta === true))
+                        onClicked: tab.updatesView = true
                     }
 
                     StyledText {
                         width: parent.width
-                        text: "Beta versions may be unstable or crash (pre-release or -beta / -rc tags). Off: only stable releases."
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // Beta feedback: opens a prefilled GitHub issue. Nothing is sent without the user.
-                    DButton {
-                        width: parent.width
-                        visible: tab.popout.isBetaVersion() || tab.updateInfo.beta === true
-                        text: "Send beta feedback"
-                        iconName: "bug_report"
-                        variant: "tonal"
-                        buttonHeight: 36
-                        enabled: tab.online && !tab.updateBusy
-                        onClicked: tab.popout.sendBetaFeedback()
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        visible: tab.popout.feedbackNote.length > 0
-                        text: tab.popout.feedbackNote
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.primary
-                        wrapMode: Text.WordWrap
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        text: "Star animations can be turned on or off in DMS Settings → Plugins → NearDrop."
+                        text: "Version, big Check updates button, beta channel toggle and one-click install live on their own screen."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.surfaceVariantText
                         wrapMode: Text.WordWrap
@@ -385,138 +428,19 @@ Item {
             }
 
             // ----------------------------------------------------------
-            // 2b. Experimental features (Labs): off by default
+            // Sharing & trust: trusted and blocked devices
             // ----------------------------------------------------------
-            DCard {
+            StyledText {
+                visible: tab.showTrusted || tab.showBlocked
                 width: parent.width
-                pad: Theme.spacingL
-                height: experimentsBody.implicitHeight + pad * 2
-
-                Column {
-                    id: experimentsBody
-                    width: parent.width
-                    spacing: Theme.spacingM
-
-                    RowLayout {
-                        width: parent.width
-                        spacing: Theme.spacingS
-
-                        DIcon {
-                            name: "science"
-                            size: 20
-                            color: Theme.primary
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: "Experimental Features"
-                            font.pixelSize: Theme.fontSizeLarge
-                            font.weight: Font.Medium
-                            color: Theme.surfaceText
-                        }
-                    }
-
-                    StyledText {
-                        width: parent.width
-                        text: "These features may be unstable and cause crashes. Off by default."
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.surfaceVariantText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    DButton {
-                        width: parent.width
-                        text: tab.experimentalOn ? "Experimental features: on" : "Experimental features: off"
-                        iconName: tab.experimentalOn ? "toggle_on" : "toggle_off"
-                        variant: tab.experimentalOn ? "tonal" : "filled"
-                        buttonHeight: 38
-                        enabled: tab.online
-                        onClicked: tab.popout.setExperimental(!tab.experimentalOn)
-                    }
-
-                    Repeater {
-                        model: tab.experimentalOn ? tab.experimentItems : []
-
-                        delegate: Column {
-                            id: expItem
-                            property var exp: modelData
-
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            StyledRect {
-                                width: parent.width
-                                height: 1
-                                color: Theme.chipSurface
-                            }
-
-                            StyledText {
-                                width: parent.width
-                                text: expItem.exp.name + (expItem.exp.remote_disabled === true ? " (turned off remotely)" : "")
-                                font.pixelSize: Theme.fontSizeMedium
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                                wrapMode: Text.WordWrap
-                            }
-
-                            StyledText {
-                                width: parent.width
-                                text: expItem.exp.remote_disabled === true
-                                    ? "Turned off remotely for now."
-                                    : (expItem.exp.description || "")
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.surfaceVariantText
-                                wrapMode: Text.WordWrap
-                            }
-
-                            DButton {
-                                width: parent.width
-                                text: (expItem.exp.enabled === true ? "Enable " + expItem.exp.name + ": on" : "Enable " + expItem.exp.name + ": off")
-                                iconName: expItem.exp.enabled === true ? "toggle_on" : "toggle_off"
-                                variant: "tonal"
-                                buttonHeight: 34
-                                enabled: tab.online && expItem.exp.remote_disabled !== true
-                                onClicked: tab.popout.setExperiment(expItem.exp.id, expItem.exp.enabled !== true)
-                            }
-
-                            StyledText {
-                                width: parent.width
-                                visible: (expItem.exp.known_bugs || []).length > 0
-                                text: "Known bugs"
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Font.DemiBold
-                                color: Theme.surfaceVariantText
-                            }
-
-                            Repeater {
-                                model: expItem.exp.known_bugs || []
-
-                                delegate: StyledText {
-                                    width: parent.width
-                                    text: "• " + modelData
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-
-                            DButton {
-                                width: parent.width
-                                text: "Report a bug"
-                                iconName: "bug_report"
-                                variant: "outlined"
-                                buttonHeight: 34
-                                enabled: tab.online
-                                onClicked: tab.popout.reportExperiment(expItem.exp.id)
-                            }
-                        }
-                    }
-                }
+                text: "Sharing & trust"
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.DemiBold
+                color: Theme.surfaceVariantText
             }
 
-            // ----------------------------------------------------------
-            // 3. Trusted devices (whitelist)
-            // ----------------------------------------------------------
             DCard {
+                visible: tab.showTrusted
                 width: parent.width
                 pad: Theme.spacingL
                 height: trustedBody.implicitHeight + pad * 2
@@ -559,6 +483,15 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    StyledText {
+                        visible: tab.trustList.length > 0
+                        width: parent.width
+                        text: "Trusted devices can send files to this PC without asking. Block stops a device completely."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
                     Column {
                         visible: tab.trustList.length > 0
                         width: parent.width
@@ -570,6 +503,7 @@ Item {
                             delegate: StyledRect {
                                 id: trustedRow
                                 property var dev: modelData
+                                readonly property bool confirming: tab.confirmBlockId === String(dev.id || "")
 
                                 width: parent.width
                                 height: trustedLayout.implicitHeight + Theme.spacingM * 2
@@ -591,7 +525,7 @@ Item {
 
                                         DIcon {
                                             anchors.centerIn: parent
-                                            name: tab.popout.kindIcon(trustedRow.dev.kind)
+                                            name: tab.popout ? tab.popout.kindIcon(trustedRow.dev.kind) : "phone_android"
                                             size: 18
                                             color: Theme.onSecondaryContainer
                                         }
@@ -611,7 +545,7 @@ Item {
                                         }
                                         StyledText {
                                             width: parent.width
-                                            text: tab.popout.trustDetail(trustedRow.dev)
+                                            text: tab.popout ? tab.popout.trustDetail(trustedRow.dev) : ""
                                             font.pixelSize: Theme.fontSizeSmall
                                             color: Theme.surfaceVariantText
                                             elide: Text.ElideRight
@@ -619,17 +553,33 @@ Item {
                                         }
                                     }
                                     DButton {
-                                        text: "Untrust"
+                                        text: trustedRow.confirming ? "Cancel" : "Untrust"
                                         variant: "tonal"
                                         buttonHeight: 32
-                                        onClicked: tab.popout.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "untrust")
+                                        enabled: tab.online
+                                        onClicked: {
+                                            if (trustedRow.confirming) {
+                                                tab.confirmBlockId = "";
+                                            } else if (tab.popout) {
+                                                tab.popout.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "untrust");
+                                            }
+                                        }
                                     }
                                     DButton {
-                                        text: "Block"
+                                        text: trustedRow.confirming ? "Confirm block" : "Block"
                                         variant: "outlined"
                                         danger: true
                                         buttonHeight: 32
-                                        onClicked: tab.popout.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "block")
+                                        enabled: tab.online
+                                        onClicked: {
+                                            if (trustedRow.confirming) {
+                                                tab.confirmBlockId = "";
+                                                if (tab.popout)
+                                                    tab.popout.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "block");
+                                            } else {
+                                                tab.confirmBlockId = String(trustedRow.dev.id || "");
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -638,10 +588,8 @@ Item {
                 }
             }
 
-            // ----------------------------------------------------------
-            // 4. Blocked devices (blacklist)
-            // ----------------------------------------------------------
             DCard {
+                visible: tab.showBlocked
                 width: parent.width
                 pad: Theme.spacingL
                 height: blockedBody.implicitHeight + pad * 2
@@ -716,7 +664,7 @@ Item {
 
                                         DIcon {
                                             anchors.centerIn: parent
-                                            name: tab.popout.kindIcon(blockedRow.dev.kind)
+                                            name: tab.popout ? tab.popout.kindIcon(blockedRow.dev.kind) : "phone_android"
                                             size: 18
                                             color: Theme.onErrorContainer
                                         }
@@ -736,7 +684,7 @@ Item {
                                         }
                                         StyledText {
                                             width: parent.width
-                                            text: tab.popout.kindLabel(blockedRow.dev.kind) + (Number(blockedRow.dev.blocked_at) > 0 ? " · blocked " + tab.popout.relTime(blockedRow.dev.blocked_at) : "")
+                                            text: (tab.popout ? tab.popout.kindLabel(blockedRow.dev.kind) : "") + (Number(blockedRow.dev.blocked_at) > 0 && tab.popout ? " · blocked " + tab.popout.relTime(blockedRow.dev.blocked_at) : "")
                                             font.pixelSize: Theme.fontSizeSmall
                                             color: Theme.surfaceVariantText
                                             elide: Text.ElideRight
@@ -747,11 +695,376 @@ Item {
                                         text: "Unblock"
                                         variant: "tonal"
                                         buttonHeight: 32
-                                        onClicked: tab.popout.trustDevice(blockedRow.dev.id, blockedRow.dev.name || "", blockedRow.dev.kind || "android", "unblock")
+                                        enabled: tab.online
+                                        onClicked: {
+                                            if (tab.popout)
+                                                tab.popout.trustDevice(blockedRow.dev.id, blockedRow.dev.name || "", blockedRow.dev.kind || "android", "unblock");
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // ----------------------------------------------------------
+            // Experimental features (Labs): off by default
+            // ----------------------------------------------------------
+            StyledText {
+                visible: tab.showExperiments
+                width: parent.width
+                text: "Experimental"
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.DemiBold
+                color: Theme.surfaceVariantText
+            }
+
+            DCard {
+                visible: tab.showExperiments
+                width: parent.width
+                pad: Theme.spacingL
+                height: experimentsBody.implicitHeight + pad * 2
+
+                Column {
+                    id: experimentsBody
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        DIcon {
+                            name: "science"
+                            size: 20
+                            color: Theme.primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Experimental Features"
+                            font.pixelSize: Theme.fontSizeLarge
+                            font.weight: Font.Medium
+                            color: Theme.surfaceText
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "These features may be unstable and cause crashes. Off by default."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    DButton {
+                        width: parent.width
+                        text: tab.experimentalOn ? "Experimental features: on" : "Experimental features: off"
+                        iconName: tab.experimentalOn ? "toggle_on" : "toggle_off"
+                        variant: tab.experimentalOn ? "tonal" : "filled"
+                        buttonHeight: 38
+                        enabled: tab.online
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.setExperimental(!tab.experimentalOn);
+                        }
+                    }
+
+                    Repeater {
+                        model: tab.experimentalOn ? tab.experimentItems : []
+
+                        delegate: Column {
+                            id: expItem
+                            property var exp: modelData
+
+                            width: parent.width
+                            spacing: Theme.spacingS
+
+                            StyledRect {
+                                width: parent.width
+                                height: 1
+                                color: Theme.chipSurface
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: expItem.exp.name + (expItem.exp.remote_disabled === true ? " (turned off remotely)" : "")
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Font.Medium
+                                color: Theme.surfaceText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                text: expItem.exp.remote_disabled === true
+                                    ? "Turned off remotely for now."
+                                    : (expItem.exp.description || "")
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                            }
+
+                            DButton {
+                                width: parent.width
+                                text: (expItem.exp.enabled === true ? "Enable " + expItem.exp.name + ": on" : "Enable " + expItem.exp.name + ": off")
+                                iconName: expItem.exp.enabled === true ? "toggle_on" : "toggle_off"
+                                variant: "tonal"
+                                buttonHeight: 34
+                                enabled: tab.online && expItem.exp.remote_disabled !== true
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.setExperiment(expItem.exp.id, expItem.exp.enabled !== true);
+                                }
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                visible: (expItem.exp.known_bugs || []).length > 0
+                                text: "Known bugs"
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Font.DemiBold
+                                color: Theme.surfaceVariantText
+                            }
+
+                            Repeater {
+                                model: expItem.exp.known_bugs || []
+
+                                delegate: StyledText {
+                                    width: parent.width
+                                    text: "• " + modelData
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.surfaceVariantText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            DButton {
+                                width: parent.width
+                                text: "Report a bug"
+                                iconName: "bug_report"
+                                variant: "outlined"
+                                buttonHeight: 34
+                                enabled: tab.popout !== null
+                                onClicked: {
+                                    if (tab.popout)
+                                        tab.popout.reportExperiment(expItem.exp.id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacingXS
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Dedicated Updates screen: mark, version, big Check updates, beta toggle
+    // ------------------------------------------------------------------
+
+    DFlickable {
+        id: updatesScroller
+        visible: tab.updatesView
+        anchors.fill: parent
+        clip: true
+        contentWidth: width
+        contentHeight: updatesCol.implicitHeight + Theme.spacingS
+        showScrollBar: true
+
+        Column {
+            id: updatesCol
+            width: updatesScroller.width - Theme.spacingS
+            spacing: Theme.spacingM
+
+            RowLayout {
+                width: parent.width
+                spacing: Theme.spacingS
+
+                DButton {
+                    text: "Back"
+                    iconName: "arrow_back"
+                    variant: "text"
+                    buttonHeight: 34
+                    onClicked: tab.updatesView = false
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    text: "Updates"
+                    font.pixelSize: Theme.fontSizeXL
+                    font.weight: Font.DemiBold
+                    color: Theme.surfaceText
+                }
+            }
+
+            DCard {
+                width: parent.width
+                pad: Theme.spacingL
+                height: updateHero.implicitHeight + pad * 2
+
+                Column {
+                    id: updateHero
+                    width: parent.width
+                    spacing: Theme.spacingM
+
+                    // NearDrop mark: round badge with the paper-plane ring arrow
+                    Item {
+                        width: parent.width
+                        height: 84
+
+                        StyledRect {
+                            anchors.centerIn: parent
+                            width: 76
+                            height: 76
+                            radius: 38
+                            color: Theme.primaryContainer
+
+                            DIcon {
+                                anchors.centerIn: parent
+                                name: "send"
+                                size: 38
+                                color: Theme.onPrimaryContainer
+                                filled: true
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "NearDrop"
+                        font.pixelSize: Theme.fontSizeXL
+                        font.weight: Font.DemiBold
+                        color: Theme.surfaceText
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "Version " + (tab.versionText.length > 0 ? tab.versionText : "unknown")
+                        font.pixelSize: Theme.fontSizeMedium
+                        color: Theme.surfaceVariantText
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: tab.updateInfo.beta === true ? "Beta channel" : "Stable channel"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Font.Medium
+                        color: Theme.primary
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: tab.updateSummary
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: tab.updateHasError ? Theme.error : Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // Big primary button: check for a new release right now.
+                    DButton {
+                        width: parent.width
+                        text: tab.updateBusy ? (tab.updatePhase === "checking" ? "Checking…" : "Updating…") : "Check updates"
+                        iconName: "refresh"
+                        variant: "filled"
+                        buttonHeight: 46
+                        busy: tab.updateBusy
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.checkUpdate();
+                        }
+                    }
+
+                    // One-click update: download, install service + plugin files, reload widget.
+                    DButton {
+                        visible: tab.updateInfo.available === true
+                        width: parent.width
+                        text: tab.updateBusy
+                            ? (tab.updatePhase === "reloading" ? "Reloading widget…" : "Updating…")
+                            : "Update to v" + (tab.updateInfo.latest || "")
+                        iconName: "system_update_alt"
+                        variant: "filled"
+                        buttonHeight: 44
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.updateNow();
+                        }
+                    }
+
+                    StyledRect {
+                        width: parent.width
+                        height: 1
+                        color: Theme.chipSurface
+                    }
+
+                    // Beta channel: off = stable releases only. Beta releases are pre-releases
+                    // (or tags with a -beta / -rc suffix) and are ignored while this is off.
+                    DButton {
+                        width: parent.width
+                        text: tab.updateInfo.beta === true
+                            ? "Receive beta versions: on"
+                            : "Receive beta versions: off"
+                        iconName: "science"
+                        variant: tab.updateInfo.beta === true ? "tonal" : "outlined"
+                        buttonHeight: 40
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.setUpdateBeta(!(tab.updateInfo.beta === true));
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Beta versions may be unstable or crash (pre-release or -beta / -rc tags). Off: only stable releases."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    DButton {
+                        width: parent.width
+                        text: "Reload widget"
+                        iconName: "restart_alt"
+                        variant: "outlined"
+                        buttonHeight: 36
+                        enabled: tab.online && !tab.updateBusy
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.reloadPlugin();
+                        }
+                    }
+
+                    // Beta feedback: opens a prefilled GitHub issue. Nothing is sent without the user.
+                    DButton {
+                        width: parent.width
+                        visible: tab.betaVersion || tab.updateInfo.beta === true
+                        text: "Send beta feedback"
+                        iconName: "bug_report"
+                        variant: "tonal"
+                        buttonHeight: 36
+                        enabled: tab.popout !== null
+                        onClicked: {
+                            if (tab.popout)
+                                tab.popout.sendBetaFeedback();
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        visible: tab.feedbackNote.length > 0
+                        text: tab.feedbackNote
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.primary
+                        wrapMode: Text.WordWrap
                     }
                 }
             }

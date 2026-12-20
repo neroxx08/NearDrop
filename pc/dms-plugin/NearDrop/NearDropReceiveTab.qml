@@ -14,6 +14,13 @@ Item {
     readonly property var requests: popout ? popout.requests : []
     readonly property var recentList: popout ? popout.recentList : []
     readonly property var prepareInfo: popout ? popout.prepareInfo : ({})
+    readonly property var clipInfo: popout ? popout.clipInfo : ({})
+    readonly property string clipText: String(clipInfo.text || "")
+
+    function clipPreview() {
+        var t = clipText;
+        return t.length > 1200 ? t.substring(0, 1200) + "…" : t;
+    }
     readonly property bool online: popout ? popout.online : true
     readonly property bool receiving: popout ? popout.receiving : false
     readonly property bool active: popout ? popout.activeTab === "receive" : false
@@ -77,7 +84,7 @@ Item {
         case "prepare":
             return (prepareInfo.name || "Your phone") + " is getting ready to send.";
         default:
-            return popout.addressText();
+            return popout ? popout.addressText() : "";
         }
     }
 
@@ -370,6 +377,73 @@ Item {
                             danger: true
                             buttonHeight: 38
                             onClicked: tab.popout.resolveRequest(requestCard.req.id, "block")
+                        }
+                    }
+                }
+            }
+
+            // ----------------------------------------------------------
+            // 2b. Text shared from a phone (/v1/clip)
+            // ----------------------------------------------------------
+            DCard {
+                visible: tab.clipText.length > 0
+                width: parent.width
+                pad: Theme.spacingL
+                height: clipBody.implicitHeight + pad * 2
+
+                Column {
+                    id: clipBody
+                    width: parent.width
+                    spacing: Theme.spacingS
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        DIcon {
+                            name: "content_paste"
+                            size: 20
+                            color: Theme.primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: "Text from " + (tab.clipInfo.from || "phone")
+                            font.pixelSize: Theme.fontSizeLarge
+                            font.weight: Font.Medium
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: "Shared from your phone. Select the text to copy it, or use it straight from the PC clipboard."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledRect {
+                        width: parent.width
+                        height: clipEdit.contentHeight + Theme.spacingM * 2
+                        radius: Theme.cornerRadiusM
+                        color: Theme.chipSurface
+
+                        TextEdit {
+                            id: clipEdit
+                            x: Theme.spacingM
+                            y: Theme.spacingM
+                            width: parent.width - Theme.spacingM * 2
+                            text: tab.clipPreview()
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            color: Theme.surfaceText
+                            selectionColor: Theme.primaryContainer
+                            selectedTextColor: Theme.onPrimaryContainer
+                            font.pixelSize: Theme.fontSizeMedium
                         }
                     }
                 }

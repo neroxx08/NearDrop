@@ -42,6 +42,7 @@ object Experiments {
     private const val REMOTE_URL =
         "https://raw.githubusercontent.com/neroxx08/NearDrop/main/experiments.json"
     private const val REMOTE_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000L
     private const val MAX_STARTUP_CRASHES = 2
 
     val ALL: List<Experiment> = listOf(
@@ -157,44 +158,53 @@ object Experiments {
     suspend fun refreshRemote(context: Context) = withContext(Dispatchers.IO) {
         val p = prefs(context)
         val now = System.currentTimeMillis()
-        if (now - p.getLong(KEY_REMOTE_AT, 0L) < REMOTE_INTERVAL_MS) return@withContext
-        runCatching {
+        val lastAt = p.getLong(KEY_REMOTE_AT, 0L)
+        if (now - lastAt < REMOTE_INTERVAL_MS) return@withContext
+        val fetched: Set<String>? = runCatching {
             val connection = (URL(REMOTE_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 5000
                 setRequestProperty("User-Agent", "NearDrop-Android")
             }
             try {
-                if (connection.responseCode !in 200..299) return@runCatching
+                if (connection.responseCode !in 200..299) return@runCatching null
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
-                val disabled = mutableSetOf<String>()
+                val ids = mutableSetOf<String>()
                 val array: JSONArray = json.optJSONArray("disabled") ?: JSONArray()
                 for (index in 0 until array.length()) {
                     val id = array.optString(index).trim()
-                    if (id.isNotEmpty()) disabled.add(id)
+                    if (id.isNotEmpty()) ids.add(id)
                 }
-                val turnedOff = ALL.filter { flags[it.id] == true && it.id in disabled }
-                val edit = p.edit()
-                    .putLong(KEY_REMOTE_AT, now)
-                    .putStringSet(KEY_REMOTE_IDS, disabled)
-                if (turnedOff.isNotEmpty()) {
-                    ALL.forEach {
-                        if (it.id in disabled) {
-                            flags[it.id] = false
-                            edit.putBoolean(KEY_FLAG + it.id, false)
-                        }
-                    }
-                    val message = "An experimental feature was turned off remotely: " +
-                        turnedOff.joinToString { it.name } + "."
-                    notice = message
-                    edit.putString(KEY_NOTICE, message)
-                }
-                edit.apply()
-                remoteDisabled = disabled
+                ids as Set<String>
             } finally {
                 connection.disconnect()
             }
+        }.getOrNull()
+        if (fetched == null) {
+            // Offline or GitHub down: retry in 30 minutes instead of on every app open.
+            p.edit().putLong(KEY_REMOTE_AT, now - REMOTE_INTERVAL_MS + RETRY_AFTER_FAILURE_MS).apply()
+            return@withContext
+        }
+        val disabled = fetched
+        val turnedOff = ALL.filter { flags[it.id] == true && it.id in disabled }
+        val message = if (turnedOff.isNotEmpty()) {
+            "An experimental feature was turned off remotely: " +
+                turnedOff.joinToString { it.name } + "."
+        } else {
+            null
+        }
+        val edit = p.edit()
+            .putLong(KEY_REMOTE_AT, now)
+            .putStringSet(KEY_REMOTE_IDS, disabled)
+        turnedOff.forEach { edit.putBoolean(KEY_FLAG + it.id, false) }
+        if (message != null) edit.putString(KEY_NOTICE, message)
+        edit.apply()
+        // Compose state is only changed on the main thread.
+        withContext(Dispatchers.Main) {
+            turnedOff.forEach { flags[it.id] = false }
+            if (message != null) notice = message
+            remoteDisabled = disabled
         }
     }
 }
