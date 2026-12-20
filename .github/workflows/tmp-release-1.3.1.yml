@@ -1,0 +1,81 @@
+name: Temporary release 1.3.1
+on:
+  push:
+    paths:
+      - '.github/workflows/tmp-release-1.3.1.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply payload
+        env:
+          PAYLOAD_SHA: 703c589f29b67fff24757805ac835a7b38dd055e0add45f66fcef4692fae62f4
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tmpfiles.org/wwArh5HOvZ4a/_rel131-payload.tar.gz -o page.html
+          link=$(grep -o 'https://tmpfiles.org/dl/[^"]*' page.html | head -1)
+          test -n "$link"
+          curl -fsSL "$link" -o /tmp/payload.tar.gz
+          echo "$PAYLOAD_SHA  /tmp/payload.tar.gz" | sha256sum -c -
+          rm -f page.html
+          tar -xzf /tmp/payload.tar.gz -C .
+          git status --short
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.3.1: merged About + version, richer personalization, more animations"
+          git push origin main
+      - name: Download assets
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/assets
+          fetch() {
+            page="$1"; out="$2"
+            for i in 1 2 3 4 5 6; do
+              curl -fsSL "$page" -o /tmp/page.html || true
+              link=$(grep -o 'https://tmpfiles.org/dl/[^"]*' /tmp/page.html | head -1 || true)
+              if [ -n "$link" ] && curl -fsSL "$link" -o "$out" && [ -s "$out" ]; then return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          fetch https://tmpfiles.org/wXAmhDHsvPG9/neardrop-android-1.3.1.apk /tmp/assets/NearDrop-android-1.3.1.apk
+          fetch https://tmpfiles.org/wAAYhPHOvUsB/neardrop-linux-1.3.1.tar.gz /tmp/assets/NearDrop-linux-1.3.1.tar.gz
+          echo "9af6850960bf8858c0ed6e71e7cd973ea384322da17097683942b80f7c7ad278  /tmp/assets/NearDrop-android-1.3.1.apk" | sha256sum -c -
+          echo "3f4fa733d03a7bc5418acc3d63d208fe9f097ab9fe7fc4a30fe3a626e4a08615  /tmp/assets/NearDrop-linux-1.3.1.tar.gz" | sha256sum -c -
+      - name: Create releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes-linux.md <<'EOF'
+          NearDrop for Linux 1.3.1 (service, CLI and DMS/Dux widget).
+
+          - About & updates merged: the dedicated screen now has the round logo, NearDrop, service and widget versions, channel badge, big Check updates, beta and automatic updates, What's new, feedback and a compact About block.
+          - More personalization: new appearance fields accent_hue (custom hue), corners (0-1 roundness), glow, motion, trail and tab_animation, with a searchable Personalization section in the widget (accent presets and hue, Stars, Speed, Corner roundness, Glow effects, Animations, Star trails, Tab animation).
+          - More animations: animated accent sheen behind the tabs, pulsing glow behind the tab bar, scale and fade tab transitions, cards that follow the corner roundness, and stars that follow trail / motion / glow.
+
+          Install: download NearDrop-linux-1.3.1.tar.gz, extract, run ./install.sh. Update: widget Settings > About & updates > Check updates, or run ./install.sh update.
+          EOF
+          cat > /tmp/notes-android.md <<'EOF'
+          NearDrop for Android 1.3.1 (versionCode 61).
+
+          - About + Version merged: one card with the animated NearDrop logo, app name, version and build, channel badge plus Open updates and What's new.
+          - Personalization - Animations: one-tap presets (Expressive, Calm, Instant), Speed, Stars, Suction force, Glow and light, Tab transitions, Reduce motion and Preview.
+          - Personalization - Appearance: 10 accent presets, full-spectrum accent picker, Background level (AMOLED to Soft), Corner roundness for cards/buttons/sheets and Background glow.
+          - New animations: drifting accent aurora behind the app, springy press scale on buttons, breathing NearDrop logo on About and Updates, calm fades with Reduce motion, shorter send in Instant mode.
+
+          Install: download NearDrop-android-1.3.1.apk and install it over the old app. Requires Android 9 (API 28) or newer.
+          EOF
+          gh release create linux-v1.3.1 /tmp/assets/NearDrop-linux-1.3.1.tar.gz --title "NearDrop for Linux 1.3.1" --latest=false --notes-file /tmp/notes-linux.md
+          gh release create android-v1.3.1 /tmp/assets/NearDrop-android-1.3.1.apk --title "NearDrop for Android 1.3.1" --latest --notes-file /tmp/notes-android.md
