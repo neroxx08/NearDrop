@@ -22,6 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="neardropd"
 PORT_TCP=8787
 PORT_UDP=8787
+PLUGIN_FILES="plugin.json qmldir NearDropShared.qml NearDropSparkles.qml NearDropPill.qml NearDropHyperIsland.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropSettingsTab.qml NearDropSettings.qml"
 
 BIN_DIR="${NEARDROP_BIN_DIR:-$HOME/.local/bin}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -137,18 +138,19 @@ plugin_targets() {
 }
 
 require_sources() {
-    local missing=0 f
+    local missing=0 f name
     for f in \
         "$SCRIPT_DIR/neardropd" \
         "$SCRIPT_DIR/neardropctl" \
-        "$SCRIPT_DIR/systemd/neardropd.service" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropPill.qml" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropPopout.qml" \
-        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml"; do
+        "$SCRIPT_DIR/systemd/neardropd.service"; do
         if [ ! -f "$f" ]; then
             fail "Missing file: $f"
+            missing=1
+        fi
+    done
+    for name in $PLUGIN_FILES; do
+        if [ ! -f "$SCRIPT_DIR/dms-plugin/NearDrop/$name" ]; then
+            fail "Missing file: $SCRIPT_DIR/dms-plugin/NearDrop/$name"
             missing=1
         fi
     done
@@ -259,14 +261,48 @@ remove_file_manager_menus() {
 }
 
 install_plugin() {
-    local dir
+    local dir parent tmp name src
     while IFS= read -r dir; do
         [ -n "$dir" ] || continue
-        install -d -m 0755 "$dir"
-        rm -f "$dir"/*.qml
-        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" "$dir/plugin.json"
-        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/"*.qml "$dir/"
-        ok "DMS plugin installed in $dir"
+        parent="$(dirname "$dir")"
+        install -d -m 0755 "$parent"
+        tmp="$parent/.NearDrop.new.$$"
+        rm -rf "$tmp"
+        install -d -m 0755 "$tmp"
+        for name in $PLUGIN_FILES; do
+            src="$SCRIPT_DIR/dms-plugin/NearDrop/$name"
+            if [ ! -f "$src" ]; then
+                fail "Missing plugin file: $src"
+                rm -rf "$tmp"
+                return 1
+            fi
+            if ! install -m 0644 "$src" "$tmp/$name"; then
+                fail "Could not copy $name"
+                rm -rf "$tmp"
+                return 1
+            fi
+        done
+        # Verify the complete new plugin before swapping it in.
+        for name in $PLUGIN_FILES; do
+            if ! cmp -s "$SCRIPT_DIR/dms-plugin/NearDrop/$name" "$tmp/$name"; then
+                fail "Plugin copy check failed for $name"
+                rm -rf "$tmp"
+                return 1
+            fi
+        done
+        if [ "$(plugin_version "$tmp")" != "$(source_version)" ]; then
+            fail "Plugin version check failed (expected $(source_version))"
+            rm -rf "$tmp"
+            return 1
+        fi
+        # Replace the whole folder so no stale QML file from an older version remains.
+        rm -rf "$dir"
+        if ! mv "$tmp" "$dir"; then
+            fail "Could not move the new plugin into $dir"
+            rm -rf "$tmp"
+            return 1
+        fi
+        ok "DMS plugin $(source_version) installed in $dir"
     done < <(plugin_targets)
 }
 
@@ -274,11 +310,20 @@ reload_dms_plugin() {
     if ! command -v dms >/dev/null 2>&1; then
         return 0
     fi
-    # Best effort: command names depend on the DMS version.
-    dms ipc call plugins reload nearDrop >/dev/null 2>&1 \
-        || dms ipc call plugin-scan reload nearDrop >/dev/null 2>&1 \
-        || dms ipc call plugins scan >/dev/null 2>&1 \
-        || true
+    # Reload the plugin in the running shell. Command names differ between DMS versions.
+    local args
+    for args in \
+        "ipc call plugins reload nearDrop" \
+        "ipc plugin-scan reload nearDrop" \
+        "ipc call plugin-scan reload nearDrop" \
+        "ipc plugin-scan rescan nearDrop"; do
+        if dms $args >/dev/null 2>&1; then
+            info "DMS plugin reloaded"
+            return 0
+        fi
+    done
+    warn "Could not reload the DMS plugin automatically. Run: dms ipc call plugins reload nearDrop"
+    return 0
 }
 
 setup_firewall() {
@@ -326,14 +371,17 @@ restart_service() {
     done
     if [ -n "$seen" ] && [ "$seen" = "$expected" ]; then
         ok "Service running: NearDrop $seen"
+        return 0
     elif [ -n "$seen" ]; then
         warn "The service answers with version $seen but the installed files are $expected."
         warn "An older neardropd is probably still running. Check:"
         warn "  ps -eo pid,args | grep '[s]impledropd'"
         warn "  systemctl --user status $SERVICE_NAME"
+        return 1
     else
         warn "The service did not answer yet on port $(config_port). Check the logs:"
         warn "  journalctl --user -u $SERVICE_NAME -n 40 --no-pager"
+        return 1
     fi
 }
 
@@ -360,9 +408,9 @@ action_install() {
     install_binaries || return 1
     install_ui
     install_file_manager_menus
-    install_plugin
+    install_plugin || return 1
     setup_firewall
-    restart_service
+    restart_service || return 1
     reload_dms_plugin
     print_after_install
 }
@@ -376,9 +424,9 @@ action_update() {
     install_binaries || return 1
     install_ui
     install_file_manager_menus
-    install_plugin
+    install_plugin || return 1
     setup_firewall
-    restart_service
+    restart_service || return 1
     reload_dms_plugin
     ok "Your settings and received files were kept."
     print_after_install
@@ -392,7 +440,7 @@ action_restart() {
 action_plugin() {
     require_sources || return 1
     step "Reinstalling the DMS plugin"
-    install_plugin
+    install_plugin || return 1
     reload_dms_plugin
     ok "If DMS does not show NearDrop: DMS Settings -> Plugins -> Scan for Plugins."
 }
@@ -518,8 +566,11 @@ action_doctor() {
             fail "DMS plugin missing in $dir -> ./install.sh plugin"
             problems=$((problems + 1))
         elif [ "$pv" = "$src" ]; then
-            if [ -f "$dir/NearDropSettings.qml" ] && [ -f "$dir/NearDropWidget.qml" ] \
-                && [ -f "$dir/NearDropPill.qml" ] && [ -f "$dir/NearDropPopout.qml" ]; then
+            local incomplete=0 fname
+            for fname in $PLUGIN_FILES; do
+                [ -f "$dir/$fname" ] || incomplete=1
+            done
+            if [ "$incomplete" -eq 0 ]; then
                 ok "DMS plugin $pv in $dir"
             else
                 warn "DMS plugin $pv in $dir is incomplete -> ./install.sh plugin"

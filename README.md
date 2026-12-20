@@ -3,17 +3,24 @@
 Share files, photos and folders between Android and your PC, like AirDrop — over your local Wi-Fi. No account, no cloud, no cable.
 
 [![Android](https://img.shields.io/badge/Android-1.2.0-3ddc84?style=flat-square&logo=android&logoColor=white)](#current-versions)
-[![Linux](https://img.shields.io/badge/Linux-1.2.0-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
+[![Linux](https://img.shields.io/badge/Linux-1.2.1-fcc624?style=flat-square&logo=linux&logoColor=black)](#current-versions)
 
 ## Current versions
 
-NearDrop is available as an **Android 1.2.0** release (`android-v1.2.0`) and a **Linux (PC) 1.2.0** release (`linux-v1.2.0`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
+NearDrop is available as an **Android 1.2.0** release (`android-v1.2.0`) and a **Linux (PC) 1.2.1** release (`linux-v1.2.1`). A Windows build is not available yet; when it exists it will use its own `pc-windows-v` release.
 
-**New in 1.2.0 — trusted devices and one clean widget:**
+**New in Linux 1.2.1 — Hyper Island, three tabs and one-click update:**
+
+- **Hyper Island pill on request.** When a phone (or PC) asks to send files, a dark Hyper Island capsule pops at the top of the screen, expands into a card with the device, the first file and three actions (**Allow once / Always trust / Block**), and is surrounded by soft glow and drifting stars. Toggle in plugin settings (**Hyper Island pill**).
+- **Three tabs in the widget.** The popout is split into **Send**, **Receive** and **Settings** with a Material 3 Expressive animated tab indicator. **Send** holds the send hero, staged files/folders and nearby phones; **Receive** holds the request card, incoming progress and received files; **Settings** holds This PC, trusted and blocked devices and Updates.
+- **One-click update that reloads everything.** **Update now** checks, downloads and runs the installer, then the widget reloads itself automatically. Plugin files are replaced atomically (old stale `.qml` files are removed and every file is verified), the installer returns a real exit code, and the service exposes the installer log and result. If the service was updated but the widget files are not complete, the widget warns you instead of reloading a broken mix.
+- **Star animations.** Small stars drift up with short trails and twinkle around the Hyper Island pill and on the Send / Receive hero cards, with sparkle bursts on arrival and actions. Density and speed follow the appearance settings; toggle in plugin settings (**Star animations**).
+
+**Also in 1.2.0 — trusted devices:**
 
 - **Trusted replaces paired.** Pairing codes are gone. Each side has an incoming **whitelist** (**Always trust**) and **blacklist** (**Block**). Blocked devices are refused for every incoming transfer; trusted devices send without asking. Old `paired` entries are reset once on upgrade (no migration): the trusted list starts empty and devices ask again.
 - **Allow once / Always trust / Block.** An unknown PC or phone asks with a simple card: **Allow once**, **Always trust**, **Block** — in the DMS widget, in the Android Receive tab, and as three actions in the Android background notification. **Always trust** returns a trust token so the next sends go straight through; if a receiver forgets the sender, the sender asks again once automatically.
-- **Linux widget rewritten for DMS / Dux 2.x (Material 3 Expressive).** A compact animated pill (icon + short state, width capped and never overflowing the bar) and a single stacked-card popout — no tabs — where everything is done: requests, staged files, nearby phones with Send/Trust/Block, receiving progress and history, Trusted devices, Blocked devices, This PC and Updates.
+- **Linux widget rewritten for DMS / Dux 2.x (Material 3 Expressive).** A compact animated pill (icon + short state, width capped and never overflowing the bar) and a single popout where everything is done (split into **Send / Receive / Settings** tabs since 1.2.1): requests, staged files, nearby phones with Send/Trust/Block, receiving progress and history, Trusted devices, Blocked devices, This PC and Updates.
 - **Quick send.** Right-click **Send with NearDrop** in Dolphin, Nautilus or Nemo, or drag & drop files/folders onto the pill or Send card. A single tap sends to a nearby phone.
 - **Folders.** Folders are zipped on send and extracted safely into their own folder on the receiver (PC or Android); if extraction fails the zip is kept.
 - **Android aligned.** The app uses the same trusted/blocked vocabulary, shows the 3-button request card, has Trusted (whitelist) and Blocked (blacklist) sections, adds Trust/Block from nearby devices, and no longer uses pair codes.
@@ -21,7 +28,7 @@ NearDrop is available as an **Android 1.2.0** release (`android-v1.2.0`) and a *
 | Platform | Version | Release | Download | Requirements |
 | --- | --- | --- | --- | --- |
 | **Android** | **1.2.0** | [Android release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.2.0) | [`NearDrop-android-1.2.0.apk`](https://github.com/neroxx08/NearDrop/releases/download/android-v1.2.0/NearDrop-android-1.2.0.apk) | Android 9 (API 28) or newer |
-| **Linux (PC)** | **1.2.0** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.0) | [`NearDrop-linux-1.2.0.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.0/NearDrop-linux-1.2.0.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
+| **Linux (PC)** | **1.2.1** | [Linux release](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.2.1) | [`NearDrop-linux-1.2.1.tar.gz`](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.2.1/NearDrop-linux-1.2.1.tar.gz) | Python 3, systemd user services, DMS / Dux 2.x |
 
 Both versions speak the same protocol and work together. All releases are on the [Releases](https://github.com/neroxx08/NearDrop/releases) page.
 
@@ -29,7 +36,7 @@ Both versions speak the same protocol and work together. All releases are on the
 
 - **NearDrop for Android** — a full **Material 3 Expressive** app with three tabs: **Send**, **Receive** and **Settings**. Send to nearby PCs and Android phones over Wi-Fi, trust or block devices, and follow transfers live.
 - **NearDrop Lite mode** — a mode of the same Android app with the same features on a lighter interface with fewer animations. Switch in one tap from **Settings → About**; nothing is installed or removed, your devices and settings stay.
-- **NearDrop for Linux (PC)** — a background service (`neardropd`), a CLI fallback (`neardropctl`) and a **DMS/Dux 2.x bar widget** that is the whole control surface: a compact animated pill and a single stacked-card popout. No separate PC app, no web UI, no full-screen overlay.
+- **NearDrop for Linux (PC)** — a background service (`neardropd`), a CLI fallback (`neardropctl`) and a **DMS/Dux 2.x bar widget** that is the whole control surface: a compact animated pill, a popout with **Send / Receive / Settings** tabs and a **Hyper Island** pill for incoming requests. No separate PC app, no web UI.
 
 ## Features
 
@@ -46,9 +53,11 @@ Both versions speak the same protocol and work together. All releases are on the
 ### Linux (PC)
 
 - **Service and CLI** — UDP discovery, trusted/blocked model, Allow once / Always trust / Block requests, HTTP uploads on port 8787, PC → phone and phone → PC sending, folder zip/extraction, and `neardropctl` fallback (`send`, `trusted`, `blocked`, `trust`, `block`, `requests`, `allow`, `always`, `folder`, `check-update`, …).
-- **DMS / Dux 2.x widget** — Material 3 Expressive pill: icon + short state, hard-capped width (128 px horizontal / 58 px vertical), animated state pop, busy rotation, attention halo and drop highlight. Click to open the single stacked-card popout: hero/progress/notice, requests with **Allow once / Always trust / Block**, **Send** (staged files/folder + nearby devices with Send/Trust/Block/Untrust/Unblock), **Receive** (live progress + recent files), **Trusted devices**, **Blocked devices**, **This PC** (name, address, save folder) and **Updates**.
-- **Quick actions** — **Send with NearDrop** in Dolphin, Nautilus and Nemo; drag & drop files/folders on the pill or Send card; popout opens automatically when files are staged.
-- **In-app updates** — automatic check at service start (cache 24 h), **Check for updates**, **Install vX.Y.Z** downloads the latest stable `linux-v` archive, validates paths, runs `install.sh update` and restarts.
+- **DMS / Dux 2.x widget** — Material 3 Expressive pill: icon + short state, hard-capped width (128 px horizontal / 58 px vertical), animated state pop, busy rotation, attention halo and drop highlight. Click to open the popout with three tabs (**Send**, **Receive**, **Settings**) and an animated tab indicator.
+- **Hyper Island pill** — appears at the top of the screen for every pending request: app icon, device, file chip, **Allow once / Always trust / Block**, collapse button, soft glow and drifting stars. Clicking the capsule expands it; it opens the NearDrop popout when you click the app icon or file chip.
+- **Star animations** — small rising stars with trails and twinkle plus sparkle bursts on the request card and the Hyper Island, adjustable from the service appearance (`stars`, `speed`) and the plugin settings.
+- **Quick actions** — **Send with NearDrop** in Dolphin, Nautilus and Nemo; drag & drop files/folders on the pill or Send tab; popout opens automatically when files are staged.
+- **One-click updates** — automatic check at service start (cache 24 h); **Update now** in Settings checks, downloads the latest stable `linux-v` archive, replaces the plugin folder atomically, runs `install.sh update`, restarts the service and reloads the widget automatically. The installer log and result are shown in the widget.
 
 ## Install
 
@@ -66,19 +75,19 @@ Both versions speak the same protocol and work together. All releases are on the
 **Requirements:** Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when active; open them yourself with other firewalls (e.g. `sudo ufw allow 8787`).
 
 ```bash
-tar -xzf NearDrop-linux-1.2.0.tar.gz
-cd NearDrop-linux-1.2.0
+tar -xzf NearDrop-linux-1.2.1.tar.gz
+cd NearDrop-linux-1.2.1
 ./install.sh
 ```
 
 With no argument, `./install.sh` opens a menu. Commands: `install`, `update`, `plugin`, `status`, `doctor`, `restart`, `logs`, `firewall`, `uninstall`.
 
-Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pill and use the stacked cards. After installing the plugin: DMS Settings → Plugins → Scan for Plugins, enable **NearDrop**. `neardropctl` remains the CLI fallback. More details are in `pc/README.md`, inside the release archive.
+Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pill and use the **Send**, **Receive** and **Settings** tabs. After installing the plugin: DMS Settings → Plugins → Scan for Plugins, enable **NearDrop**. `neardropctl` remains the CLI fallback. More details are in `pc/README.md`, inside the release archive.
 
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network. Avoid guest networks with client isolation.
-2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?`; the popout shows **Allow once**, **Always trust**, **Block**.
+2. **Phone → PC:** on the phone pick files, choose the PC in **Known devices** / nearby devices, and send. The PC pill shows `?`, a Hyper Island capsule (if enabled) pops at the top of the screen, and the popout **Receive** tab shows **Allow once**, **Always trust**, **Block**.
    - **Allow once**: this request only.
    - **Always trust**: whitelist the device and return a trust token; future sends go directly.
    - **Block**: blacklist the device; its incoming transfers are refused.
@@ -92,7 +101,7 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 - **Requests** — `POST /v1/request` returns blocked (`{ok:false,status:"blocked",error:"blocked"}`), allowed + trust token for trusted devices, or pending with an id. `GET /v1/request?id=…&device=…` returns the decision and token when allowed. Receivers show **Allow once**, **Always trust**, **Block**.
 - **Transfers** — `POST /v1/transfer` authenticates with the trust token issued by the receiver, or with `X-NearDrop-Request` for an approved request. Blocked devices get HTTP 403 `blocked`. `X-NearDrop-Archive: folder` marks a zipped folder.
 - **Pairing removed** — `POST /v1/pair` and the old admin code endpoint answer HTTP 410 `pairing_removed`.
-- **PC widget / admin API** — loopback endpoints under `/v1/admin/` (`status`, `nearby`, `queue`, `send`, `request`, `trust`, `pick_files`, `pick_send_folder`, `pick_folder`, `open`, `name`, `receive_dir`, `update/check`, `update/install`, `pill`, `file`, `hold`). The widget polls status every 650 ms.
+- **PC widget / admin API** — loopback endpoints under `/v1/admin/` (`status`, `nearby`, `queue`, `send`, `request`, `trust`, `pick_files`, `pick_send_folder`, `pick_folder`, `open`, `name`, `receive_dir`, `update/check`, `update/install`, `plugin/reload`, `appearance`, `pill`, `file`, `hold`). The widget polls status every 650 ms (faster while a request or update is active).
 - **Android receiver** — local HTTP server on a random port plus NFC HCE for tap-to-share; checks the incoming blacklist first, then trust tokens, then approved requests; extracts folder archives into `Download/NearDrop/<folder>`.
 - **Updates** — GitHub `android-v` (Android app) and `linux-v` (PC daemon) releases.
 
@@ -106,13 +115,14 @@ Everything is configured from the **NearDrop DMS/Dux bar widget**: click the pil
 
 ## Versioning
 
-Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **1.2.0** is the current release on both platforms.
+Versions use `X.Y.Z`; Android `versionCode` increments each release. Releases are split by platform: `android-vX.Y.Z` and `linux-vX.Y.Z` (future Windows: `pc-windows-vX.Y.Z`). The Android updater reads `android-v` tags; the Linux updater reads `linux-v` tags. **Android 1.2.0** and **Linux 1.2.1** are the current releases.
 
 ## Roadmap
 
 - [x] Android app, Linux service and DMS widget
 - [x] 1.0.0–1.0.4: clean platform releases, widget-only PC controls, Allow / Deny, Material 3 Expressive Android app, draggable tabs
 - [x] 1.2.0: trusted/blocked model (whitelist/blacklist), Allow once / Always trust / Block, reset old paired list, rewritten DMS/Dux 2.x widget with bounded animated pill and stacked-card popout, quick send menus + drag & drop, folder zip/extraction, Android alignment
+- [x] 1.2.1 (Linux): Hyper Island request pill, Send/Receive/Settings tabs, one-click update with automatic reload and atomic plugin install, star animations
 - [ ] Windows companion (not started)
 - [ ] Linux packages for all distros
 - [ ] Next platforms (to be decided)

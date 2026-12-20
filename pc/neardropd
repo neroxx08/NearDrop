@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -77,6 +77,27 @@ UPDATE_STATE = {
     "error": "",
     "installing_until": 0.0,
 }
+UPDATE_LAST = {"at": 0.0, "ok": False, "running": False, "error": "", "log": ""}
+_UPDATE_LAST_KEY = {"value": ""}
+
+# DMS plugin install check and hot reload (used by the widget after an update).
+PLUGIN_ID = "nearDrop"
+PLUGIN_FILES = (
+    "plugin.json",
+    "qmldir",
+    "NearDropShared.qml",
+    "NearDropSparkles.qml",
+    "NearDropPill.qml",
+    "NearDropHyperIsland.qml",
+    "NearDropWidget.qml",
+    "NearDropPopout.qml",
+    "NearDropSendTab.qml",
+    "NearDropReceiveTab.qml",
+    "NearDropSettingsTab.qml",
+    "NearDropSettings.qml",
+)
+PLUGIN_RELOAD_LOCK = threading.Lock()
+PLUGIN_RELOAD_STATE = {"at": 0.0, "ok": False, "output": ""}
 
 # "Ready to receive…" presence announced by Android when this PC is picked.
 PREPARE_LOCK = threading.Lock()
@@ -1120,10 +1141,58 @@ def fetch_latest_linux_release(timeout=12.0):
     return best
 
 
+def update_log_path():
+    return os.path.join(CONFIG_DIR, "update.log")
+
+
+def update_last_result():
+    """Read the result of the last installer run (written by the update wrapper)."""
+    path = update_log_path()
+    try:
+        st = os.stat(path)
+    except OSError:
+        return {"at": 0.0, "ok": False, "running": False, "error": "", "log": ""}
+    key = f"{st.st_mtime_ns}:{st.st_size}"
+    if key == _UPDATE_LAST_KEY.get("value"):
+        return dict(UPDATE_LAST)
+    result = {"at": float(st.st_mtime), "ok": False, "running": True, "error": "", "log": ""}
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        text = ""
+    marker = "__NEARDROP_UPDATE_RC__="
+    rc = None
+    for line in text.splitlines():
+        if marker in line:
+            try:
+                rc = int(line.split(marker, 1)[1].strip())
+            except ValueError:
+                rc = None
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and marker not in ln]
+    result["log"] = "\n".join(lines[-12:])[:1500]
+    if rc is not None:
+        result["running"] = False
+        result["ok"] = rc == 0
+        if rc != 0:
+            err = ""
+            for ln in reversed(lines):
+                low = ln.lower()
+                if "[fail]" in low or "[warn]" in low or "error" in low or "missing" in low:
+                    err = ln
+                    break
+            err = err or (lines[-1] if lines else "")
+            result["error"] = re.sub(r"^\s*(?:==>|\[[ A-Za-z]+\])\s*", "", err)[:240]
+    UPDATE_LAST.clear()
+    UPDATE_LAST.update(result)
+    _UPDATE_LAST_KEY["value"] = key
+    return dict(result)
+
+
 def update_public_state():
     now = time.time()
     with UPDATE_LOCK:
-        return {
+        state = {
             "current": VERSION,
             "available": bool(UPDATE_STATE["available"]),
             "latest": UPDATE_STATE["latest"],
@@ -1133,6 +1202,79 @@ def update_public_state():
             "installing": now < float(UPDATE_STATE["installing_until"] or 0),
             "error": UPDATE_STATE["error"],
         }
+    state["last"] = update_last_result()
+    return state
+
+
+def plugin_dir():
+    override = os.environ.get("NEARDROP_PLUGIN_DIR")
+    if override:
+        return override
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(config_home, "dms", "plugins", "NearDrop")
+
+
+def plugin_public_state():
+    folder = plugin_dir()
+    version = ""
+    missing = []
+    for name in PLUGIN_FILES:
+        if not os.path.isfile(os.path.join(folder, name)):
+            missing.append(name)
+    try:
+        with open(os.path.join(folder, "plugin.json"), "r", encoding="utf-8") as handle:
+            version = str(json.load(handle).get("version") or "")
+    except Exception:
+        version = ""
+    return {
+        "dir": folder,
+        "version": version,
+        "complete": bool(version) and not missing,
+        "missing": missing,
+        "matches": bool(version) and version == VERSION,
+    }
+
+
+def reload_dms_plugin(force=False):
+    """Ask the running DMS shell to reload the NearDrop plugin from disk."""
+    now = time.time()
+    with PLUGIN_RELOAD_LOCK:
+        if not force and now - float(PLUGIN_RELOAD_STATE.get("at") or 0) < 4.0:
+            return dict(PLUGIN_RELOAD_STATE)
+        PLUGIN_RELOAD_STATE.update({"at": now, "ok": False, "output": ""})
+    exe = shutil.which("dms")
+    if not exe:
+        with PLUGIN_RELOAD_LOCK:
+            PLUGIN_RELOAD_STATE.update({"at": time.time(), "ok": False, "output": "dms command not found"})
+            return dict(PLUGIN_RELOAD_STATE)
+    attempts = (
+        [exe, "ipc", "call", "plugins", "reload", PLUGIN_ID],
+        [exe, "ipc", "plugin-scan", "reload", PLUGIN_ID],
+        [exe, "ipc", "call", "plugin-scan", "reload", PLUGIN_ID],
+        [exe, "ipc", "plugin-scan", "rescan", PLUGIN_ID],
+    )
+    ok = False
+    output = ""
+    for cmd in attempts:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+        except Exception as exc:
+            output = str(exc)
+            continue
+        text = ((proc.stdout or "") + " " + (proc.stderr or "")).strip()
+        low = text.lower()
+        bad = any(word in low for word in ("error", "failed", "not found", "unknown", "invalid"))
+        if proc.returncode == 0 and not bad:
+            ok = True
+            output = text
+            break
+        if text:
+            output = text
+    with PLUGIN_RELOAD_LOCK:
+        PLUGIN_RELOAD_STATE.update({"at": time.time(), "ok": ok, "output": output[:400]})
+        snap = dict(PLUGIN_RELOAD_STATE)
+    log(f"plugin reload: {'ok' if ok else 'failed'}{(' (' + output[:120] + ')') if output else ''}")
+    return snap
 
 
 def check_update(force=False):
@@ -1726,6 +1868,8 @@ def admin_status():
         "requests": pending_requests(),
         "request": pending_request(),
         "send": send_public(),
+        "appearance": appearance(),
+        "plugin": plugin_public_state(),
     }
 
 
@@ -1825,6 +1969,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             refresh = (parse_qs(query).get("refresh") or ["0"])[0] in ("1", "true", "yes")
             return self._send_json(200, {"ok": True, "devices": nearby_devices(refresh=refresh)})
+        if path == "/v1/admin/appearance":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            return self._send_json(200, {"ok": True, "appearance": appearance()})
         return self._send_json(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
@@ -2591,6 +2739,12 @@ class Handler(BaseHTTPRequestHandler):
                     STAGED.clear()
             threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
             return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
+        if path == "/v1/admin/plugin/reload":
+            result = reload_dms_plugin(force=True)
+            return self._send_json(
+                200,
+                {"ok": bool(result.get("ok")), "reload": result, "plugin": plugin_public_state()},
+            )
         if path == "/v1/admin/update/check":
             state = check_update(True)
             return self._send_json(200, {"ok": True, "update": state})
@@ -2616,13 +2770,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(500, {"ok": False, "error": str(exc)})
             env = os.environ.copy()
             env.setdefault("NEARDROP_PORT", str(listening_port()))
+            env.setdefault("NEARDROP_CONFIG_DIR", CONFIG_DIR)
+            log_path = update_log_path()
+            try:
+                with open(log_path, "w", encoding="utf-8") as handle:
+                    handle.write("")
+            except OSError:
+                log_path = os.path.join(tmp_dir, "update.log")
+            _UPDATE_LAST_KEY["value"] = ""
             try:
                 subprocess.Popen(
                     [
                         "/bin/bash",
                         "-c",
-                        '"/bin/bash" install.sh update; rc=$?; cd /; [ -n "$1" ] && rm -rf -- "$1"; exit $rc',
+                        '"/bin/bash" install.sh update > "$1" 2>&1; rc=$?; '
+                        'printf "\\n__NEARDROP_UPDATE_RC__=%s\\n" "$rc" >> "$1"; '
+                        'cd /; [ -n "$2" ] && rm -rf -- "$2"; exit $rc',
                         "neardrop-update",
+                        log_path,
                         tmp_dir,
                     ],
                     cwd=os.path.dirname(installer),

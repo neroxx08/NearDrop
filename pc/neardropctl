@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def config_port():
@@ -310,12 +310,32 @@ def main():
             sys.exit(1)
         else:
             print(f"NearDrop {VERSION} is up to date")
+    elif cmd in ("update", "install-update"):
+        result = request("/update/install", {})
+        if result.get("ok"):
+            print(f"Installing NearDrop {result.get('version') or ''}; the service restarts and the DMS plugin reloads.")
+        else:
+            print(f"Update failed: {result.get('error') or 'unknown error'}", file=sys.stderr)
+            sys.exit(1)
+    elif cmd in ("reload-plugin", "plugin-reload"):
+        result = request("/plugin/reload", {})
+        state = result.get("reload") or {}
+        plugin = result.get("plugin") or {}
+        if result.get("ok"):
+            print("DMS plugin reloaded")
+        else:
+            print(f"Plugin reload failed: {state.get('output') or 'unknown error'}", file=sys.stderr)
+            sys.exit(1)
+        print(
+            f"Installed plugin: {plugin.get('version') or 'missing'}"
+            f"{' (complete)' if plugin.get('complete') else ' (incomplete: run ./install.sh plugin)'}"
+        )
     else:
         print(
             "usage: neardropctl [status|version|send <paths>...|clear|requests|"
             "allow <req>|deny <req>|always <req>|trust <device>|untrust <device>|"
             "block <device>|unblock <device>|trusted|blocked|folder [path]|"
-            "name <new name>|check-update]"
+            "name <new name>|check-update|update|reload-plugin]"
         )
         sys.exit(2)
 

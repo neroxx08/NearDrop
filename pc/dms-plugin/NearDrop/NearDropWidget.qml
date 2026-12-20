@@ -2,6 +2,7 @@ import QtQuick
 import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
+import "." as NearDropLocal
 
 PluginComponent {
     id: root
@@ -9,11 +10,29 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
+    readonly property string pluginVersion: "1.2.1"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
     }
     readonly property string apiBase: "http://127.0.0.1:" + servicePort + "/v1/admin"
+
+    // Hyper Island overlay: only one widget instance owns the window.
+    property bool islandOwned: false
+    readonly property string instanceKey: "nd-" + Math.random().toString(36).slice(2, 10) + Date.now()
+    readonly property bool islandEnabled: pluginData.hyperIsland !== false
+    readonly property bool starsEnabled: pluginData.islandStars !== false
+    readonly property var appearanceInfo: status.appearance || ({})
+    readonly property real starDensity: Math.max(0.2, Math.min(1.8, Number(appearanceInfo.stars) || 1.0))
+    readonly property real starSpeed: Math.max(0.4, Math.min(2.0, Number(appearanceInfo.speed) || 1.0))
+
+    // One-click self update state
+    property string updatePhase: "idle"
+    property real updateStartedAt: 0
+    property string reloadSig: ""
+    readonly property bool updateInProgress: updatePhase === "checking" || updatePhase === "installing" || updatePhase === "reloading"
+    readonly property var pluginInfo: status.plugin || ({})
+    readonly property bool pluginMismatch: hasStatus && online && ((String(pluginInfo.version || "").length > 0 && String(pluginInfo.version) !== String(pluginVersion)) || pluginInfo.complete === false)
 
     // State from neardropd (/v1/admin/status and /v1/admin/nearby)
     property var status: ({})
@@ -167,10 +186,22 @@ PluginComponent {
 
     Timer {
         id: pollTimer
-        interval: 650
+        interval: (root.surfaceLive || root.interactionActive || root.updateInProgress || root.requestList.length > 0) ? 650 : 1100
         repeat: true
-        running: root.surfaceLive || root.interactionActive
+        running: root.surfaceLive || root.interactionActive || root.islandOwned || root.updateInProgress || root.requestList.length > 0
         onTriggered: root.refreshStatus()
+    }
+
+    Timer {
+        id: reloadFallbackTimer
+        interval: 2600
+        repeat: false
+        onTriggered: {
+            if (root.updatePhase === "reloading") {
+                root.updatePhase = "done";
+                root.setNotice("Reload requested. If the widget did not refresh, run: dms ipc call plugins reload nearDrop");
+            }
+        }
     }
 
     Timer {
@@ -226,7 +257,19 @@ PluginComponent {
     onPluginDataChanged: refreshStatus()
 
     Component.onCompleted: {
+        if (!NearDropLocal.NearDropShared.islandClaimed) {
+            NearDropLocal.NearDropShared.islandClaimed = true;
+            NearDropLocal.NearDropShared.islandOwner = root.instanceKey;
+            root.islandOwned = true;
+        }
         refreshStatus();
+    }
+
+    Component.onDestruction: {
+        if (NearDropLocal.NearDropShared.islandOwner === root.instanceKey) {
+            NearDropLocal.NearDropShared.islandClaimed = false;
+            NearDropLocal.NearDropShared.islandOwner = "";
+        }
     }
 
     // ------------------------------------------------------------------
@@ -310,11 +353,59 @@ PluginComponent {
                 hasStatus = true;
                 status = data;
                 applyStagedAutoOpen(data.staged || []);
+                handleAfterStatus(data);
             } else {
                 online = false;
                 hasStatus = true;
             }
         }, 3000);
+    }
+
+    // Keeps the widget, the service and the plugin files in sync after updates.
+    function handleAfterStatus(data) {
+        var ver = String(data.version || "");
+        var plugin = data.plugin || ({});
+        var pluginVer = String(plugin.version || "");
+        var pluginOk = plugin.complete === true;
+        var last = (data.update && data.update.last) || {};
+        if (updatePhase === "checking")
+            return;
+        if (updatePhase === "installing") {
+            if (last.running === false && Number(last.at || 0) >= updateStartedAt - 3) {
+                if (last.ok) {
+                    if (ver !== pluginVersion && pluginOk && pluginVer === ver) {
+                        requestPluginReload("updated");
+                    } else if (ver !== pluginVersion) {
+                        updatePhase = "done";
+                        setNotice("NearDrop " + ver + " is installed, but the widget files are " + (pluginVer || "missing") + ". Run ./install.sh plugin, then Reload widget.");
+                    } else {
+                        updatePhase = "done";
+                        setNotice("NearDrop " + ver + " is installed.");
+                    }
+                } else {
+                    updatePhase = "error";
+                    setNotice("Update failed: " + (last.error || "check the service logs."));
+                }
+                return;
+            }
+            if (ver !== pluginVersion && pluginOk && pluginVer === ver && last.ok !== false)
+                requestPluginReload("updated");
+            return;
+        }
+        if (updatePhase === "reloading")
+            return;
+        // The files on disk already match the service but this widget is older:
+        // reload it automatically (once per version).
+        if (ver && ver !== pluginVersion && pluginOk && pluginVer === ver && updatePhase === "idle" && reloadSig !== ("auto-" + ver)) {
+            reloadSig = "auto-" + ver;
+            requestPluginReload("auto");
+            return;
+        }
+        // Half-updated or outdated plugin folder: never reload blindly, tell the user.
+        if (ver && ver !== pluginVersion && !(pluginOk && pluginVer === ver) && reloadSig !== ("warn-" + ver)) {
+            reloadSig = "warn-" + ver;
+            setNotice("Widget files (" + (pluginVer || "missing") + ") do not match NearDrop " + ver + ". Run ./install.sh plugin in the NearDrop folder.");
+        }
     }
 
     function applyStagedAutoOpen(list) {
@@ -515,7 +606,11 @@ PluginComponent {
     }
 
     function checkUpdate() {
+        if (updateInProgress)
+            return;
+        updatePhase = "checking";
         requestJson("POST", "/update/check", {}, function(code, data) {
+            updatePhase = "idle";
             if (code === 200 && data && data.ok) {
                 var next = JSON.parse(JSON.stringify(root.status || {}));
                 next.update = data.update || {};
@@ -523,7 +618,7 @@ PluginComponent {
                 if (data.update && data.update.error)
                     setNotice("Update check failed: " + data.update.error);
                 else if (data.update && data.update.available)
-                    setNotice("NearDrop " + data.update.latest + " is available.");
+                    setNotice("NearDrop " + data.update.latest + " is available. Tap Update now.");
                 else
                     setNotice("NearDrop is up to date.");
             } else {
@@ -532,18 +627,72 @@ PluginComponent {
         }, 20000);
     }
 
-    function installUpdate() {
+    // One click: check if needed, download, install service + plugin files, reload widget.
+    function updateNow() {
+        if (updateInProgress)
+            return;
+        if (!online) {
+            setNotice(friendlyError(null, 0));
+            return;
+        }
+        var info = status.update || {};
+        if (info.available === true && info.installing !== true) {
+            installUpdateInternal();
+            return;
+        }
+        updatePhase = "checking";
+        requestJson("POST", "/update/check", {}, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                var next = JSON.parse(JSON.stringify(root.status || {}));
+                next.update = data.update || {};
+                root.status = next;
+                if (data.update && data.update.available === true) {
+                    installUpdateInternal();
+                } else if (data.update && data.update.error) {
+                    updatePhase = "error";
+                    setNotice("Update check failed: " + data.update.error);
+                } else {
+                    updatePhase = "idle";
+                    setNotice("NearDrop is up to date.");
+                }
+            } else {
+                updatePhase = "error";
+                setNotice(friendlyError(data, code));
+            }
+        }, 20000);
+    }
+
+    function installUpdateInternal() {
+        updatePhase = "installing";
+        updateStartedAt = Date.now() / 1000;
         requestJson("POST", "/update/install", {}, function(code, data) {
             if (code === 200 && data && data.ok) {
                 var next = JSON.parse(JSON.stringify(root.status || {}));
                 next.update = next.update || {};
                 next.update.installing_until = Date.now() / 1000 + 180;
                 root.status = next;
-                setNotice("Installing NearDrop " + (data.version || "") + "… The service will restart.");
+                setNotice("Updating NearDrop " + (data.version || "") + "… The service restarts and the widget reloads.");
+                refreshStatus();
             } else {
+                updatePhase = "error";
                 setNotice(friendlyError(data, code));
             }
         }, 120000);
+    }
+
+    function requestPluginReload(reason) {
+        if (updatePhase === "reloading")
+            return;
+        updatePhase = "reloading";
+        requestJson("POST", "/plugin/reload", {}, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                setNotice("NearDrop widget reloaded.");
+                reloadFallbackTimer.restart();
+            } else {
+                updatePhase = "done";
+                setNotice("Files are updated. Reload the widget with: dms ipc call plugins reload nearDrop");
+            }
+        }, 15000);
     }
 
     // ------------------------------------------------------------------
@@ -603,7 +752,11 @@ PluginComponent {
             nearbyBusy: root.nearbyBusy
             online: root.online
             notice: root.notice
-            viewportHeight: 470
+            updatePhase: root.updatePhase
+            starsEnabled: root.starsEnabled
+            starDensity: root.starDensity
+            starSpeed: root.starSpeed
+            viewportHeight: 500
 
             onResolveRequest: (id, decision) => root.resolveRequest(id, decision)
             onTrustDevice: (deviceId, name, kind, decision) => root.setTrust(deviceId, name, kind, decision)
@@ -621,11 +774,29 @@ PluginComponent {
             onRenamePc: name => root.renamePc(name)
             onPickReceiveFolder: root.pickReceiveFolder()
             onCheckUpdate: root.checkUpdate()
-            onInstallUpdate: root.installUpdate()
+            onUpdateNow: root.updateNow()
+            onReloadPlugin: root.requestPluginReload("manual")
             onDismissNotice: root.setNotice("")
         }
     }
 
     popoutWidth: 420
-    popoutHeight: 560
+    popoutHeight: 596
+
+    // ------------------------------------------------------------------
+    // Hyper Island pill (top of the screen) for pending transfer requests
+    // ------------------------------------------------------------------
+
+    NearDropHyperIsland {
+        id: hyperIsland
+        active: root.islandOwned && root.islandEnabled
+        requests: root.requestList
+        starsEnabled: root.starsEnabled
+        starDensity: root.starDensity
+        starSpeed: root.starSpeed
+        accentColor: Theme.primary
+
+        onResolveRequest: (id, decision) => root.resolveRequest(id, decision)
+        onOpenNearDrop: root.triggerPopout()
+    }
 }

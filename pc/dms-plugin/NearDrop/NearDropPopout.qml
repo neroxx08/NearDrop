@@ -4,7 +4,8 @@ import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
-// Single scrollable view made of stacked Material 3 Expressive cards (no tabs).
+// NearDrop popout: three Material 3 Expressive tabs (Send, Receive, Settings)
+// with a sliding pill indicator and a live notice strip.
 PopoutComponent {
     id: pop
 
@@ -13,7 +14,14 @@ PopoutComponent {
     property bool nearbyBusy: false
     property bool online: true
     property string notice: ""
-    property real viewportHeight: 470
+    property string updatePhase: "idle"
+    property bool starsEnabled: true
+    property real starDensity: 1.0
+    property real starSpeed: 1.0
+    property real viewportHeight: 500
+
+    property string activeTab: "send"
+    property string starsBurstKey: ""
 
     property string nameDraft: ""
     property bool nameDirty: false
@@ -31,7 +39,8 @@ PopoutComponent {
     signal renamePc(string name)
     signal pickReceiveFolder()
     signal checkUpdate()
-    signal installUpdate()
+    signal updateNow()
+    signal reloadPlugin()
     signal dismissNotice()
 
     readonly property var safeStatus: status || ({})
@@ -49,7 +58,9 @@ PopoutComponent {
     readonly property var blockedList: safeStatus.blocked || []
     readonly property var recentList: safeStatus.recent || []
     readonly property var updateInfo: safeStatus.update || ({})
+    readonly property var updateLast: updateInfo.last || ({})
     readonly property var prepareInfo: safeStatus.prepare || ({})
+    readonly property var pluginInfo: safeStatus.plugin || ({})
     readonly property string deviceName: safeStatus.name || "NearDrop PC"
     readonly property var addresses: safeStatus.addresses || []
     readonly property string version: safeStatus.version || ""
@@ -59,9 +70,17 @@ PopoutComponent {
     readonly property bool sending: sendJob.active === true
     readonly property bool sendWaiting: sendJob.waiting === true
     readonly property bool hasSendResult: !sending && (sendJob.error || sendJob.done === true)
-    readonly property bool updateInstalling: Number(updateInfo.installing_until || 0) > Date.now() / 1000
+    readonly property bool updateInstalling: Number(updateInfo.installing_until || 0) > Date.now() / 1000 || updateLast.running === true
     readonly property bool updateChecking: updateInfo.checking === true
+    readonly property bool updateBusy: updateChecking || updateInstalling || updatePhase === "checking" || updatePhase === "installing" || updatePhase === "reloading"
+    readonly property bool pluginMismatch: online && ((pluginInfo.version && pluginInfo.version !== version) || pluginInfo.complete === false)
     readonly property bool canSaveName: nameDirty && nameDraft.trim().length > 0 && nameDraft.trim() !== deviceName
+    readonly property string requestsSig: {
+        var parts = [];
+        for (var i = 0; i < requests.length; i++)
+            parts.push(String(requests[i].id || i));
+        return parts.join("|");
+    }
 
     headerText: "NearDrop"
     detailsText: online
@@ -83,6 +102,8 @@ PopoutComponent {
 
     Component.onCompleted: {
         nameDraft = deviceName;
+        if (requests.length > 0)
+            activeTab = "receive";
     }
 
     onDeviceNameChanged: {
@@ -91,6 +112,23 @@ PopoutComponent {
         } else if (!nameDirty) {
             nameDraft = deviceName;
         }
+    }
+
+    onRequestsSigChanged: {
+        if (requestsSig.length > 0) {
+            activeTab = "receive";
+            starsBurstKey = "req-" + requestsSig + "-" + Date.now();
+        }
+    }
+
+    onActiveTabChanged: {
+        if (activeTab === "receive")
+            starsBurstKey = "tab-" + Date.now();
+    }
+
+    function changeTab(id) {
+        if (activeTab !== id)
+            activeTab = id;
     }
 
     // ------------------------------------------------------------------
@@ -245,102 +283,6 @@ PopoutComponent {
         return parts.join(" · ");
     }
 
-    function heroState() {
-        if (!online)
-            return "offline";
-        if (receiving)
-            return "receiving";
-        if (sending)
-            return "sending";
-        if (requests.length > 0)
-            return "request";
-        if (staged.length > 0)
-            return "ready";
-        if (prepareInfo.active === true)
-            return "prepare";
-        return "idle";
-    }
-
-    function heroIcon() {
-        switch (heroState()) {
-        case "offline":
-            return "cloud_off";
-        case "receiving":
-            return "download";
-        case "sending":
-            return "upload";
-        case "request":
-            return "help";
-        case "ready":
-            return "inbox";
-        case "prepare":
-            return "phone_android";
-        default:
-            return "send";
-        }
-    }
-
-    function heroTitle() {
-        switch (heroState()) {
-        case "offline":
-            return "Service offline";
-        case "receiving":
-            return "Receiving from " + (transfer.from || "device");
-        case "sending":
-            return sendWaiting ? "Waiting for " + (sendJob.to || "phone") : "Sending to " + (sendJob.to || "phone");
-        case "request":
-            return requests.length === 1 ? "Transfer request" : requests.length + " transfer requests";
-        case "ready":
-            return staged.length + (staged.length === 1 ? " item ready to send" : " items ready to send");
-        case "prepare":
-            return "Ready to receive";
-        default:
-            return "Ready to transfer";
-        }
-    }
-
-    function heroSubtitle() {
-        switch (heroState()) {
-        case "offline":
-            return "Start the NearDrop service, then tap Refresh. Old paired devices were reset in 1.2.";
-        case "receiving":
-            return (transfer.file || "Incoming file") + (Number(transfer.total) > 1 ? " · " + (Number(transfer.index) || 1) + " of " + transfer.total : "");
-        case "sending":
-            return sendWaiting ? "Accept the request on the phone to start the transfer." : (sendJob.file || "Sending file");
-        case "request":
-            return "An unknown device wants to send files to this PC.";
-        case "ready":
-            return "Choose a nearby device below, or drop more files on the pill.";
-        case "prepare":
-            return (prepareInfo.name || "Your phone") + " is getting ready to send.";
-        default:
-            return addressText();
-        }
-    }
-
-    function heroIconBg() {
-        switch (heroState()) {
-        case "offline":
-            return Theme.surfaceContainerHigh;
-        case "ready":
-            return Theme.secondaryContainer;
-        default:
-            return Theme.primaryContainer;
-        }
-    }
-
-    function heroIconColor() {
-        switch (heroState()) {
-        case "offline":
-            return Theme.onSurfaceVariant;
-        case "receiving":
-        case "sending":
-            return Theme.primary;
-        default:
-            return Theme.onPrimaryContainer;
-        }
-    }
-
     function addressText() {
         if (addresses.length > 0)
             return deviceName + " · " + addresses.join(", ") + ":" + port;
@@ -385,19 +327,25 @@ PopoutComponent {
     }
 
     function updateText() {
-        if (updateInstalling)
-            return "Installing update… NearDrop will restart.";
-        if (updateChecking)
-            return "Checking for updates…";
+        if (updatePhase === "reloading")
+            return "Files updated. Reloading the NearDrop widget…";
+        if (updatePhase === "installing" || updateInstalling)
+            return "Updating NearDrop… The service restarts and the widget reloads by itself.";
+        if (updatePhase === "checking" || updateChecking)
+            return "Looking for the latest NearDrop release…";
+        if (pluginMismatch)
+            return "Widget files " + (pluginInfo.version ? "v" + pluginInfo.version : "missing") + " do not match the service v" + (version || "?") + ". Tap Reload plugin (or run ./install.sh plugin).";
+        if (updateLast && updateLast.running === false && updateLast.ok === false && updateLast.error)
+            return "Last update failed: " + updateLast.error;
         if (updateInfo.available === true) {
             var size = Number(updateInfo.size) > 0 ? " (" + fmtBytes(updateInfo.size) + ")" : "";
-            return "NearDrop " + (updateInfo.latest || "update") + " is available" + size + ".";
+            return "NearDrop " + (updateInfo.latest || "update") + " is available" + size + ". One click updates the service, the plugin files and reloads the widget.";
         }
         if (updateInfo.error)
             return "Update check failed: " + updateInfo.error;
         if (Number(updateInfo.checked_at) > 0)
             return "NearDrop " + (version || "") + " is up to date.";
-        return "NearDrop checks for Linux updates automatically once a day.";
+        return "NearDrop updates itself in one click: service, plugin files and widget reload.";
     }
 
     function saveName() {
@@ -407,1351 +355,223 @@ PopoutComponent {
     }
 
     // ------------------------------------------------------------------
-    // Layout: header (from PopoutComponent) + one scrollable stack of cards
+    // Layout: tab bar + notice + the three tab pages
     // ------------------------------------------------------------------
 
     Item {
+        id: rootArea
         width: parent.width
         height: pop.viewportHeight
 
-        DFlickable {
-            id: scroller
-            anchors.fill: parent
-            clip: true
-            contentWidth: width
-            contentHeight: cards.implicitHeight + Theme.spacingS
-            showScrollBar: true
+        // Material 3 Expressive tab bar with sliding pill indicator
+        StyledRect {
+            id: tabBar
+            x: 0
+            y: 0
+            width: parent.width
+            height: 48
+            radius: 24
+            color: Theme.surfaceContainerHigh
 
-            Column {
-                id: cards
-                width: scroller.width - Theme.spacingS
-                spacing: Theme.spacingM
+            readonly property var tabs: [
+                { id: "send", label: "Send", icon: "send" },
+                { id: "receive", label: "Receive", icon: "download" },
+                { id: "settings", label: "Settings", icon: "settings" }
+            ]
+            readonly property int currentIndex: {
+                for (var i = 0; i < tabs.length; i++) {
+                    if (tabs[i].id === pop.activeTab)
+                        return i;
+                }
+                return 0;
+            }
+            readonly property real tabWidth: width / 3
 
-                // ----------------------------------------------------------
-                // 1. Status hero card
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: heroBody.implicitHeight + pad * 2
+            StyledRect {
+                id: indicator
+                x: tabBar.currentIndex * tabBar.tabWidth + 3
+                y: 4
+                width: tabBar.tabWidth - 6
+                height: tabBar.height - 8
+                radius: height / 2
+                color: Theme.primaryContainer
 
-                    Column {
-                        id: heroBody
-                        width: parent.width
-                        spacing: Theme.spacingM
+                Behavior on x {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: Theme.expressiveDurations.expressiveFastSpatial
+                        easing.type: Easing.OutBack
+                        easing.overshoot: 1.1
+                    }
+                }
+                Behavior on width {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: Theme.expressiveDurations.expressiveFastSpatial
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
 
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingM
+            Item {
+                anchors.fill: parent
 
-                            StyledRect {
-                                Layout.preferredWidth: 44
-                                Layout.preferredHeight: 44
-                                radius: Theme.cornerRadiusL
-                                color: pop.heroIconBg()
+                Row {
+                    anchors.fill: parent
 
-                                DIcon {
-                                    anchors.centerIn: parent
-                                    name: pop.heroIcon()
-                                    size: 22
-                                    color: pop.heroIconColor()
-                                    filled: pop.receiving || pop.sending || pop.requests.length > 0
-                                }
-                            }
+                    Repeater {
+                        model: tabBar.tabs
 
-                            Column {
-                                Layout.fillWidth: true
-                                spacing: 2
+                        delegate: Item {
+                            id: tabButton
+                            property var tab: modelData
+                            readonly property bool selected: pop.activeTab === tab.id
 
-                                StyledText {
-                                    width: parent.width
-                                    text: pop.heroTitle()
-                                    font.pixelSize: Theme.fontSizeLarge
-                                    font.weight: Font.Medium
-                                    color: Theme.surfaceText
-                                    elide: Text.ElideRight
-                                    wrapMode: Text.NoWrap
-                                }
-                                StyledText {
-                                    width: parent.width
-                                    text: pop.heroSubtitle()
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
+                            width: tabBar.tabWidth
+                            height: tabBar.height
 
-                        // Live incoming progress
-                        StyledRect {
-                            visible: pop.receiving
-                            width: parent.width
-                            height: heroProgress.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
-                            color: Theme.primaryContainer
-
-                            Column {
-                                id: heroProgress
-                                x: Theme.spacingM
-                                y: Theme.spacingM
-                                width: parent.width - Theme.spacingM * 2
-                                spacing: Theme.spacingS
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Theme.spacingS
-
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: "Receiving"
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                    StyledText {
-                                        text: pop.percentText(pop.receivePercent())
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                }
-                                DLinearProgress {
-                                    width: parent.width
-                                    value: Math.max(0, Math.min(1, pop.receivePercent() / 100))
-                                    thickness: 6
-                                    color: Theme.primary
-                                    trackColor: Theme.withAlpha(Theme.onPrimaryContainer, 0.18)
-                                }
-                                StyledText {
-                                    width: parent.width
-                                    text: pop.receiveDetail()
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.onPrimaryContainer
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
-
-                        // Live outgoing progress in the hero while sending
-                        StyledRect {
-                            visible: pop.sending
-                            width: parent.width
-                            height: heroSend.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
-                            color: Theme.primaryContainer
-
-                            Column {
-                                id: heroSend
-                                x: Theme.spacingM
-                                y: Theme.spacingM
-                                width: parent.width - Theme.spacingM * 2
-                                spacing: Theme.spacingS
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Theme.spacingS
-
-                                    DLoadingIndicator {
-                                        visible: pop.sendWaiting
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
-                                        size: 20
-                                        running: visible
-                                        color: Theme.primary
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: pop.sendWaiting ? "Waiting for approval on the phone" : (pop.sendJob.file || "Sending file")
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                        elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
-                                    }
-                                    StyledText {
-                                        visible: !pop.sendWaiting
-                                        text: pop.percentText(pop.sendPercent())
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                }
-                                DLinearProgress {
-                                    visible: !pop.sendWaiting
-                                    width: parent.width
-                                    value: Math.max(0, Math.min(1, pop.sendPercent() / 100))
-                                    thickness: 6
-                                    color: Theme.primary
-                                    trackColor: Theme.withAlpha(Theme.onPrimaryContainer, 0.18)
-                                }
-                                StyledText {
-                                    width: parent.width
-                                    text: pop.sendJobDetail()
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.onPrimaryContainer
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
-
-                        // Action notice
-                        StyledRect {
-                            visible: pop.notice.length > 0
-                            width: parent.width
-                            height: noticeRow.implicitHeight + Theme.spacingS * 2
-                            radius: Theme.cornerRadiusM
-                            color: Theme.secondaryContainer
-
-                            RowLayout {
-                                id: noticeRow
-                                x: Theme.spacingM
-                                y: Theme.spacingS
-                                width: parent.width - Theme.spacingM * 2
-                                spacing: Theme.spacingS
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
 
                                 DIcon {
-                                    name: "info"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: tabButton.tab.icon
                                     size: 18
-                                    color: Theme.onSecondaryContainer
+                                    color: tabButton.selected ? Theme.onPrimaryContainer : Theme.surfaceVariantText
+                                    filled: tabButton.selected
                                 }
                                 StyledText {
-                                    Layout.fillWidth: true
-                                    text: pop.notice
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: tabButton.tab.label
                                     font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.onSecondaryContainer
-                                    wrapMode: Text.WordWrap
+                                    font.weight: tabButton.selected ? Font.DemiBold : Font.Medium
+                                    color: tabButton.selected ? Theme.onPrimaryContainer : Theme.surfaceVariantText
+                                    textFormat: Text.PlainText
                                 }
-                                DButton {
-                                    text: "Dismiss"
-                                    variant: "text"
-                                    buttonHeight: 28
-                                    minimumWidth: 30
-                                    onClicked: pop.dismissNotice()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ----------------------------------------------------------
-                // 2. Pending requests (Allow once / Always trust / Block)
-                // ----------------------------------------------------------
-                Repeater {
-                    model: pop.requests
-
-                    delegate: DCard {
-                        id: requestCard
-                        property var req: modelData
-
-                        width: cards.width
-                        pad: Theme.spacingL
-                        height: reqBody.implicitHeight + pad * 2
-
-                        Column {
-                            id: reqBody
-                            width: parent.width
-                            spacing: Theme.spacingM
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: Theme.spacingM
-
                                 StyledRect {
-                                    Layout.preferredWidth: 40
-                                    Layout.preferredHeight: 40
-                                    radius: Theme.cornerRadiusM
-                                    color: Theme.primaryContainer
+                                    visible: tabButton.tab.id === "receive" && pop.requests.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: badgeLabel.implicitWidth + 10
+                                    height: 16
+                                    radius: 8
+                                    color: Theme.error
 
-                                    DIcon {
+                                    StyledText {
+                                        id: badgeLabel
                                         anchors.centerIn: parent
-                                        name: pop.kindIcon(requestCard.req.kind)
-                                        size: 20
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                }
-
-                                Column {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    StyledText {
-                                        width: parent.width
-                                        text: requestCard.req.name || "Unknown device"
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.surfaceText
-                                        elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
-                                    }
-                                    StyledText {
-                                        width: parent.width
-                                        text: "Wants to send " + (Number(requestCard.req.files || 1) === 1 ? "1 file" : Number(requestCard.req.files || 1) + " files") + " from " + pop.kindLabel(requestCard.req.kind)
-                                        font.pixelSize: Theme.fontSizeSmall
-                                        color: Theme.surfaceVariantText
-                                        wrapMode: Text.WordWrap
+                                        text: String(pop.requests.length)
+                                        font.pixelSize: 10
+                                        font.weight: Font.Bold
+                                        color: Theme.onError
                                     }
                                 }
                             }
 
-                            StyledText {
-                                width: parent.width
-                                visible: text.length > 0
-                                text: pop.requestDetail(requestCard.req)
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.surfaceVariantText
-                                wrapMode: Text.WrapAnywhere
-                            }
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: Theme.spacingS
-
-                                DButton {
-                                    Layout.fillWidth: true
-                                    text: "Allow once"
-                                    iconName: "check"
-                                    variant: "filled"
-                                    buttonHeight: 38
-                                    onClicked: pop.resolveRequest(requestCard.req.id, "once")
-                                }
-                                DButton {
-                                    text: "Block"
-                                    iconName: "block"
-                                    variant: "outlined"
-                                    danger: true
-                                    buttonHeight: 38
-                                    onClicked: pop.resolveRequest(requestCard.req.id, "block")
-                                }
-                            }
-
-                            DButton {
-                                width: parent.width
-                                text: "Always trust"
-                                iconName: "verified_user"
-                                variant: "tonal"
-                                buttonHeight: 38
-                                onClicked: pop.resolveRequest(requestCard.req.id, "trust")
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: pop.changeTab(tabButton.tab.id)
                             }
                         }
                     }
                 }
+            }
+        }
 
-                // ----------------------------------------------------------
-                // 3. Send card: staged items + nearby devices
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: sendBody.implicitHeight + pad * 2
+        // Action notice (shared by all tabs)
+        StyledRect {
+            id: noticeBar
+            visible: pop.notice.length > 0
+            x: 0
+            y: tabBar.height + Theme.spacingS
+            width: parent.width
+            height: noticeRow.implicitHeight + Theme.spacingS * 2
+            radius: Theme.cornerRadiusM
+            color: Theme.secondaryContainer
 
-                    Column {
-                        id: sendBody
-                        width: parent.width
-                        spacing: Theme.spacingM
+            RowLayout {
+                id: noticeRow
+                x: Theme.spacingM
+                y: Theme.spacingS
+                width: parent.width - Theme.spacingM * 2
+                spacing: Theme.spacingS
 
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
+                DIcon {
+                    name: "info"
+                    size: 18
+                    color: Theme.onSecondaryContainer
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    text: pop.notice
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.onSecondaryContainer
+                    wrapMode: Text.WordWrap
+                }
+                DButton {
+                    text: "Dismiss"
+                    variant: "text"
+                    buttonHeight: 28
+                    minimumWidth: 30
+                    onClicked: pop.dismissNotice()
+                }
+            }
+        }
 
-                            DIcon {
-                                name: "upload"
-                                size: 20
-                                color: Theme.primary
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Send"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            DButton {
-                                text: "Refresh"
-                                iconName: "refresh"
-                                variant: "tonal"
-                                buttonHeight: 32
-                                busy: pop.nearbyBusy
-                                onClicked: pop.refreshNearby()
-                            }
-                        }
+        // Tab pages
+        Item {
+            id: tabHost
+            x: 0
+            y: noticeBar.visible ? noticeBar.y + noticeBar.height + Theme.spacingS : tabBar.height + Theme.spacingS
+            width: parent.width
+            height: parent.height - y
 
-                        // Last / current outgoing transfer summary
-                        StyledRect {
-                            visible: pop.sending || pop.hasSendResult
-                            width: parent.width
-                            height: sendStatusBody.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
-                            color: pop.sendJob.error && !pop.sending ? Theme.errorContainer : (pop.sending ? Theme.primaryContainer : Theme.secondaryContainer)
+            NearDropSendTab {
+                anchors.fill: parent
+                popout: pop
+                opacity: pop.activeTab === "send" ? 1 : 0
+                visible: opacity > 0.01
+                enabled: pop.activeTab === "send"
 
-                            Column {
-                                id: sendStatusBody
-                                x: Theme.spacingM
-                                y: Theme.spacingM
-                                width: parent.width - Theme.spacingM * 2
-                                spacing: Theme.spacingS
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Theme.spacingS
-
-                                    DIcon {
-                                        name: pop.sendJob.error && !pop.sending ? "error" : (pop.sending ? "upload" : "check_circle")
-                                        size: 18
-                                        color: pop.sendJob.error && !pop.sending ? Theme.error : (pop.sending ? Theme.primary : Theme.onSecondaryContainer)
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: pop.sendJobTitle()
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: pop.sendJob.error && !pop.sending ? Theme.onErrorContainer : (pop.sending ? Theme.onPrimaryContainer : Theme.onSecondaryContainer)
-                                        elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
-                                    }
-                                    StyledText {
-                                        visible: pop.sending && !pop.sendWaiting
-                                        text: pop.percentText(pop.sendPercent())
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                }
-                                DLinearProgress {
-                                    visible: pop.sending && !pop.sendWaiting
-                                    width: parent.width
-                                    value: Math.max(0, Math.min(1, pop.sendPercent() / 100))
-                                    thickness: 6
-                                    color: Theme.primary
-                                    trackColor: Theme.withAlpha(Theme.onPrimaryContainer, 0.18)
-                                }
-                                StyledText {
-                                    width: parent.width
-                                    visible: text.length > 0
-                                    text: pop.sendJobDetail()
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: pop.sendJob.error && !pop.sending ? Theme.onErrorContainer : (pop.sending ? Theme.onPrimaryContainer : Theme.onSecondaryContainer)
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
-
-                        // Staged files and folders
-                        StyledText {
-                            width: parent.width
-                            visible: pop.staged.length > 0
-                            text: "Files to send (" + pop.staged.length + ")"
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.weight: Font.Medium
-                            color: Theme.surfaceVariantText
-                        }
-
-                        Column {
-                            visible: pop.staged.length > 0
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.staged
-
-                                delegate: StyledRect {
-                                    id: stagedRow
-                                    property var item: modelData
-
-                                    width: parent.width
-                                    height: 46
-                                    radius: Theme.cornerRadiusM
-                                    color: Theme.chipSurface
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: Theme.spacingM
-                                        anchors.rightMargin: Theme.spacingXS
-                                        spacing: Theme.spacingS
-
-                                        DIcon {
-                                            name: stagedRow.item.is_dir ? "folder" : "description"
-                                            size: 18
-                                            color: Theme.onSurfaceVariant
-                                        }
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            text: stagedRow.item.name || stagedRow.item.path
-                                            font.pixelSize: Theme.fontSizeMedium
-                                            color: Theme.surfaceText
-                                            elide: Text.ElideRight
-                                            wrapMode: Text.NoWrap
-                                        }
-                                        StyledText {
-                                            visible: !stagedRow.item.is_dir && Number(stagedRow.item.size) > 0
-                                            text: pop.fmtBytes(stagedRow.item.size)
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            color: Theme.surfaceVariantText
-                                        }
-                                        DButton {
-                                            text: ""
-                                            iconName: "close"
-                                            variant: "text"
-                                            buttonHeight: 32
-                                            minimumWidth: 36
-                                            maximumWidth: 44
-                                            tooltipText: "Remove"
-                                            onClicked: pop.removeStaged(stagedRow.item.path)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        StyledText {
-                            visible: pop.staged.length === 0
-                            width: parent.width
-                            text: "No files selected. Drop files or folders on the NearDrop pill, use Send with NearDrop in your file manager, or add them here."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DButton {
-                                Layout.fillWidth: true
-                                text: "Add files"
-                                iconName: "note_add"
-                                variant: "tonal"
-                                buttonHeight: 36
-                                onClicked: pop.pickFiles()
-                            }
-                            DButton {
-                                Layout.fillWidth: true
-                                text: "Add folder"
-                                iconName: "create_new_folder"
-                                variant: "tonal"
-                                buttonHeight: 36
-                                onClicked: pop.pickSendFolder()
-                            }
-                        }
-
-                        DButton {
-                            visible: pop.staged.length > 0
-                            width: parent.width
-                            text: "Clear list"
-                            iconName: "delete_sweep"
-                            variant: "text"
-                            buttonHeight: 32
-                            onClicked: pop.clearStaged()
-                        }
-
-                        // Nearby devices
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Nearby devices"
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Font.Medium
-                                color: Theme.surfaceVariantText
-                            }
-                            DLoadingIndicator {
-                                visible: pop.nearbyBusy
-                                Layout.preferredWidth: 18
-                                Layout.preferredHeight: 18
-                                size: 18
-                                running: visible
-                            }
-                            StyledText {
-                                visible: pop.nearbyBusy
-                                text: "Scanning…"
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.surfaceVariantText
-                            }
-                        }
-
-                        StyledText {
-                            visible: !pop.nearbyBusy && pop.nearby.length === 0
-                            width: parent.width
-                            text: pop.online
-                                ? "No phones nearby. Open NearDrop on Android, keep both devices on the same Wi-Fi, then tap Refresh."
-                                : "NearDrop service is offline."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Column {
-                            visible: pop.nearby.length > 0
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.nearby
-
-                                delegate: StyledRect {
-                                    id: deviceRow
-                                    property var dev: modelData
-
-                                    width: parent.width
-                                    height: devCol.implicitHeight + Theme.spacingM * 2
-                                    radius: Theme.cornerRadiusL
-                                    color: Theme.chipSurface
-
-                                    Column {
-                                        id: devCol
-                                        x: Theme.spacingM
-                                        y: Theme.spacingM
-                                        width: parent.width - Theme.spacingM * 2
-                                        spacing: Theme.spacingS
-
-                                        RowLayout {
-                                            width: parent.width
-                                            spacing: Theme.spacingS
-
-                                            DIcon {
-                                                name: pop.kindIcon(deviceRow.dev.kind)
-                                                size: 20
-                                                color: Theme.onSurfaceVariant
-                                            }
-                                            Column {
-                                                Layout.fillWidth: true
-                                                spacing: 1
-
-                                                StyledText {
-                                                    width: parent.width
-                                                    text: deviceRow.dev.name || "Device"
-                                                    font.pixelSize: Theme.fontSizeMedium
-                                                    font.weight: Font.Medium
-                                                    color: Theme.surfaceText
-                                                    elide: Text.ElideRight
-                                                    wrapMode: Text.NoWrap
-                                                }
-                                                StyledText {
-                                                    width: parent.width
-                                                    text: (deviceRow.dev.host || "") + ":" + (deviceRow.dev.port || "")
-                                                    font.pixelSize: Theme.fontSizeSmall
-                                                    color: Theme.surfaceVariantText
-                                                    elide: Text.ElideRight
-                                                    wrapMode: Text.NoWrap
-                                                }
-                                            }
-                                            DBadge {
-                                                visible: deviceRow.dev.trusted === true
-                                                text: "Trusted"
-                                                color: Theme.secondaryContainer
-                                                textColor: Theme.onSecondaryContainer
-                                            }
-                                            DBadge {
-                                                visible: deviceRow.dev.blocked === true
-                                                text: "Blocked"
-                                                color: Theme.errorContainer
-                                                textColor: Theme.onErrorContainer
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            width: parent.width
-                                            spacing: Theme.spacingS
-
-                                            DButton {
-                                                Layout.fillWidth: true
-                                                text: "Send"
-                                                iconName: "send"
-                                                variant: "filled"
-                                                buttonHeight: 34
-                                                enabled: pop.staged.length > 0 && !pop.sending
-                                                tooltipText: pop.staged.length === 0 ? "Add files or folders first" : ""
-                                                onClicked: pop.sendTo(deviceRow.dev.id)
-                                            }
-                                            DButton {
-                                                visible: deviceRow.dev.trusted === true
-                                                text: "Untrust"
-                                                variant: "tonal"
-                                                buttonHeight: 34
-                                                onClicked: pop.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "untrust")
-                                            }
-                                            DButton {
-                                                visible: deviceRow.dev.blocked === true
-                                                text: "Unblock"
-                                                variant: "tonal"
-                                                buttonHeight: 34
-                                                onClicked: pop.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "unblock")
-                                            }
-                                            DButton {
-                                                visible: deviceRow.dev.trusted !== true && deviceRow.dev.blocked !== true
-                                                text: "Trust"
-                                                iconName: "verified_user"
-                                                variant: "tonal"
-                                                buttonHeight: 34
-                                                onClicked: pop.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "trust")
-                                            }
-                                            DButton {
-                                                visible: deviceRow.dev.trusted !== true && deviceRow.dev.blocked !== true
-                                                text: "Block"
-                                                iconName: "block"
-                                                variant: "outlined"
-                                                danger: true
-                                                buttonHeight: 34
-                                                onClicked: pop.trustDevice(deviceRow.dev.id, deviceRow.dev.name || "", deviceRow.dev.kind || "android", "block")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: 170
+                        easing.type: Easing.OutCubic
                     }
                 }
+            }
 
-                // ----------------------------------------------------------
-                // 4. Receive card: live progress + recent files
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: recvBody.implicitHeight + pad * 2
+            NearDropReceiveTab {
+                anchors.fill: parent
+                popout: pop
+                opacity: pop.activeTab === "receive" ? 1 : 0
+                visible: opacity > 0.01
+                enabled: pop.activeTab === "receive"
 
-                    Column {
-                        id: recvBody
-                        width: parent.width
-                        spacing: Theme.spacingM
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DIcon {
-                                name: "download"
-                                size: 20
-                                color: Theme.primary
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Receive"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            DButton {
-                                text: "Open folder"
-                                iconName: "folder_open"
-                                variant: "tonal"
-                                buttonHeight: 32
-                                onClicked: pop.openPath("")
-                            }
-                        }
-
-                        StyledRect {
-                            visible: pop.receiving
-                            width: parent.width
-                            height: recvLive.implicitHeight + Theme.spacingM * 2
-                            radius: Theme.cornerRadiusL
-                            color: Theme.primaryContainer
-
-                            Column {
-                                id: recvLive
-                                x: Theme.spacingM
-                                y: Theme.spacingM
-                                width: parent.width - Theme.spacingM * 2
-                                spacing: Theme.spacingS
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Theme.spacingS
-
-                                    DIcon {
-                                        name: "download"
-                                        size: 18
-                                        color: Theme.primary
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: pop.transfer.file || "Incoming file"
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                        elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
-                                    }
-                                    StyledText {
-                                        text: pop.percentText(pop.receivePercent())
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Font.Medium
-                                        color: Theme.onPrimaryContainer
-                                    }
-                                }
-                                DLinearProgress {
-                                    width: parent.width
-                                    value: Math.max(0, Math.min(1, pop.receivePercent() / 100))
-                                    thickness: 6
-                                    color: Theme.primary
-                                    trackColor: Theme.withAlpha(Theme.onPrimaryContainer, 0.18)
-                                }
-                                StyledText {
-                                    width: parent.width
-                                    text: pop.receiveDetail()
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.onPrimaryContainer
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                        }
-
-                        StyledText {
-                            visible: !pop.receiving && pop.recentList.length === 0
-                            width: parent.width
-                            text: "Nothing received yet. Files and folders sent to this PC appear here."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Column {
-                            visible: pop.recentList.length > 0
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.recentList.slice(0, 6)
-
-                                delegate: StyledRect {
-                                    id: recentRow
-                                    property var item: modelData
-
-                                    width: parent.width
-                                    height: 50
-                                    radius: Theme.cornerRadiusM
-                                    color: Theme.chipSurface
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: Theme.spacingM
-                                        anchors.rightMargin: Theme.spacingXS
-                                        spacing: Theme.spacingS
-
-                                        StyledRect {
-                                            Layout.preferredWidth: 32
-                                            Layout.preferredHeight: 32
-                                            radius: Theme.cornerRadiusS
-                                            color: Theme.chipSurfaceNested
-
-                                            DIcon {
-                                                anchors.centerIn: parent
-                                                name: pop.fileIcon(recentRow.item)
-                                                size: 18
-                                                color: Theme.onSurfaceVariant
-                                            }
-                                        }
-                                        Column {
-                                            Layout.fillWidth: true
-                                            spacing: 1
-
-                                            StyledText {
-                                                width: parent.width
-                                                text: recentRow.item.name || "File"
-                                                font.pixelSize: Theme.fontSizeMedium
-                                                color: Theme.surfaceText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                            StyledText {
-                                                width: parent.width
-                                                text: pop.recentDetail(recentRow.item)
-                                                font.pixelSize: Theme.fontSizeSmall
-                                                color: Theme.surfaceVariantText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        DButton {
-                                            text: ""
-                                            iconName: "chevron_right"
-                                            variant: "text"
-                                            buttonHeight: 32
-                                            minimumWidth: 36
-                                            maximumWidth: 44
-                                            tooltipText: "Open"
-                                            onClicked: pop.openPath(recentRow.item.path || "")
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: 170
+                        easing.type: Easing.OutCubic
                     }
                 }
+            }
 
-                // ----------------------------------------------------------
-                // 5. Trusted devices (whitelist)
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: trustedBody.implicitHeight + pad * 2
+            NearDropSettingsTab {
+                anchors.fill: parent
+                popout: pop
+                opacity: pop.activeTab === "settings" ? 1 : 0
+                visible: opacity > 0.01
+                enabled: pop.activeTab === "settings"
 
-                    Column {
-                        id: trustedBody
-                        width: parent.width
-                        spacing: Theme.spacingM
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DIcon {
-                                name: "verified_user"
-                                size: 20
-                                color: Theme.success
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Trusted devices"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            DBadge {
-                                visible: pop.trustList.length > 0
-                                text: String(pop.trustList.length)
-                                color: Theme.secondaryContainer
-                                textColor: Theme.onSecondaryContainer
-                            }
-                        }
-
-                        StyledText {
-                            visible: pop.trustList.length === 0
-                            width: parent.width
-                            text: "No trusted devices yet. Always trust a request or trust a nearby device to let it send without asking."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Column {
-                            visible: pop.trustList.length > 0
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.trustList
-
-                                delegate: StyledRect {
-                                    id: trustedRow
-                                    property var dev: modelData
-
-                                    width: parent.width
-                                    height: trustedLayout.implicitHeight + Theme.spacingM * 2
-                                    radius: Theme.cornerRadiusL
-                                    color: Theme.chipSurface
-
-                                    RowLayout {
-                                        id: trustedLayout
-                                        x: Theme.spacingM
-                                        y: Theme.spacingM
-                                        width: parent.width - Theme.spacingM * 2
-                                        spacing: Theme.spacingS
-
-                                        StyledRect {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 34
-                                            radius: Theme.cornerRadiusM
-                                            color: Theme.secondaryContainer
-
-                                            DIcon {
-                                                anchors.centerIn: parent
-                                                name: pop.kindIcon(trustedRow.dev.kind)
-                                                size: 18
-                                                color: Theme.onSecondaryContainer
-                                            }
-                                        }
-                                        Column {
-                                            Layout.fillWidth: true
-                                            spacing: 1
-
-                                            StyledText {
-                                                width: parent.width
-                                                text: trustedRow.dev.name || "Device"
-                                                font.pixelSize: Theme.fontSizeMedium
-                                                font.weight: Font.Medium
-                                                color: Theme.surfaceText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                            StyledText {
-                                                width: parent.width
-                                                text: pop.trustDetail(trustedRow.dev)
-                                                font.pixelSize: Theme.fontSizeSmall
-                                                color: Theme.surfaceVariantText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        DButton {
-                                            text: "Untrust"
-                                            variant: "tonal"
-                                            buttonHeight: 32
-                                            onClicked: pop.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "untrust")
-                                        }
-                                        DButton {
-                                            text: "Block"
-                                            variant: "outlined"
-                                            danger: true
-                                            buttonHeight: 32
-                                            onClicked: pop.trustDevice(trustedRow.dev.id, trustedRow.dev.name || "", trustedRow.dev.kind || "android", "block")
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                Behavior on opacity {
+                    enabled: !Theme.reduceMotion
+                    NumberAnimation {
+                        duration: 170
+                        easing.type: Easing.OutCubic
                     }
-                }
-
-                // ----------------------------------------------------------
-                // 6. Blocked devices (blacklist)
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: blockedBody.implicitHeight + pad * 2
-
-                    Column {
-                        id: blockedBody
-                        width: parent.width
-                        spacing: Theme.spacingM
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DIcon {
-                                name: "block"
-                                size: 20
-                                color: Theme.error
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Blocked devices"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            DBadge {
-                                visible: pop.blockedList.length > 0
-                                text: String(pop.blockedList.length)
-                                color: Theme.errorContainer
-                                textColor: Theme.onErrorContainer
-                            }
-                        }
-
-                        StyledText {
-                            visible: pop.blockedList.length === 0
-                            width: parent.width
-                            text: "No blocked devices. Blocked devices cannot send anything to this PC."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Column {
-                            visible: pop.blockedList.length > 0
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.blockedList
-
-                                delegate: StyledRect {
-                                    id: blockedRow
-                                    property var dev: modelData
-
-                                    width: parent.width
-                                    height: blockedLayout.implicitHeight + Theme.spacingM * 2
-                                    radius: Theme.cornerRadiusL
-                                    color: Theme.chipSurface
-
-                                    RowLayout {
-                                        id: blockedLayout
-                                        x: Theme.spacingM
-                                        y: Theme.spacingM
-                                        width: parent.width - Theme.spacingM * 2
-                                        spacing: Theme.spacingS
-
-                                        StyledRect {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 34
-                                            radius: Theme.cornerRadiusM
-                                            color: Theme.errorContainer
-
-                                            DIcon {
-                                                anchors.centerIn: parent
-                                                name: pop.kindIcon(blockedRow.dev.kind)
-                                                size: 18
-                                                color: Theme.onErrorContainer
-                                            }
-                                        }
-                                        Column {
-                                            Layout.fillWidth: true
-                                            spacing: 1
-
-                                            StyledText {
-                                                width: parent.width
-                                                text: blockedRow.dev.name || "Device"
-                                                font.pixelSize: Theme.fontSizeMedium
-                                                font.weight: Font.Medium
-                                                color: Theme.surfaceText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                            StyledText {
-                                                width: parent.width
-                                                text: pop.kindLabel(blockedRow.dev.kind) + (Number(blockedRow.dev.blocked_at) > 0 ? " · blocked " + pop.relTime(blockedRow.dev.blocked_at) : "")
-                                                font.pixelSize: Theme.fontSizeSmall
-                                                color: Theme.surfaceVariantText
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
-                                            }
-                                        }
-                                        DButton {
-                                            text: "Unblock"
-                                            variant: "tonal"
-                                            buttonHeight: 32
-                                            onClicked: pop.trustDevice(blockedRow.dev.id, blockedRow.dev.name || "", blockedRow.dev.kind || "android", "unblock")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ----------------------------------------------------------
-                // 7. This PC: name, address, save folder
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: thisPcBody.implicitHeight + pad * 2
-
-                    Column {
-                        id: thisPcBody
-                        width: parent.width
-                        spacing: Theme.spacingM
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DIcon {
-                                name: "computer"
-                                size: 20
-                                color: Theme.primary
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "This PC"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            DBadge {
-                                text: pop.online ? "Online" : "Offline"
-                                color: pop.online ? Theme.secondaryContainer : Theme.errorContainer
-                                textColor: pop.online ? Theme.onSecondaryContainer : Theme.onErrorContainer
-                            }
-                        }
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DTextField {
-                                Layout.fillWidth: true
-                                text: pop.nameDraft
-                                placeholderText: "PC name"
-                                maximumLength: 48
-                                onTextEdited: {
-                                    if (text !== pop.nameDraft) {
-                                        pop.nameDraft = text;
-                                        pop.nameDirty = true;
-                                    }
-                                }
-                                onEditingFinished: pop.saveName()
-                            }
-                            DButton {
-                                text: "Save"
-                                iconName: "check"
-                                variant: "filled"
-                                buttonHeight: 42
-                                enabled: pop.canSaveName
-                                onClicked: pop.saveName()
-                            }
-                        }
-                        StyledText {
-                            width: parent.width
-                            text: "Name shown on phones and in transfer requests."
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Column {
-                            width: parent.width
-                            spacing: Theme.spacingXS
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: Theme.spacingS
-
-                                StyledText {
-                                    Layout.preferredWidth: 76
-                                    text: "Address"
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                }
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    text: pop.addresses.length > 0 ? pop.addresses.join(", ") + ":" + pop.port : "No Wi-Fi address (port " + pop.port + ")"
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceText
-                                    wrapMode: Text.WrapAnywhere
-                                }
-                            }
-                            RowLayout {
-                                width: parent.width
-                                spacing: Theme.spacingS
-
-                                StyledText {
-                                    Layout.preferredWidth: 76
-                                    text: "Version"
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceVariantText
-                                }
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    text: pop.version ? "NearDrop " + pop.version : "Unknown"
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.surfaceText
-                                }
-                            }
-                        }
-
-                        Column {
-                            width: parent.width
-                            spacing: Theme.spacingXS
-
-                            StyledText {
-                                text: "Save folder"
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Font.Medium
-                                color: Theme.surfaceVariantText
-                            }
-                            StyledText {
-                                width: parent.width
-                                text: pop.receiveDir || "—"
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.surfaceText
-                                wrapMode: Text.WrapAnywhere
-                            }
-                        }
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DButton {
-                                Layout.fillWidth: true
-                                text: "Change folder"
-                                iconName: "folder"
-                                variant: "tonal"
-                                buttonHeight: 36
-                                onClicked: pop.pickReceiveFolder()
-                            }
-                            DButton {
-                                Layout.fillWidth: true
-                                text: "Open folder"
-                                iconName: "folder_open"
-                                variant: "outlined"
-                                buttonHeight: 36
-                                onClicked: pop.openPath("")
-                            }
-                        }
-                    }
-                }
-
-                // ----------------------------------------------------------
-                // 8. Updates
-                // ----------------------------------------------------------
-                DCard {
-                    width: parent.width
-                    pad: Theme.spacingL
-                    height: updatesBody.implicitHeight + pad * 2
-
-                    Column {
-                        id: updatesBody
-                        width: parent.width
-                        spacing: Theme.spacingM
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DIcon {
-                                name: "system_update"
-                                size: 20
-                                color: Theme.primary
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Updates"
-                                font.pixelSize: Theme.fontSizeLarge
-                                font.weight: Font.Medium
-                                color: Theme.surfaceText
-                            }
-                            StyledText {
-                                visible: pop.version.length > 0
-                                text: pop.version ? "v" + pop.version : ""
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.surfaceVariantText
-                            }
-                        }
-
-                        StyledText {
-                            width: parent.width
-                            text: pop.updateText()
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: pop.updateInfo.error ? Theme.error : Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.spacingS
-
-                            DButton {
-                                Layout.fillWidth: true
-                                text: "Check for updates"
-                                iconName: "refresh"
-                                variant: "tonal"
-                                buttonHeight: 36
-                                busy: pop.updateChecking
-                                enabled: !pop.updateChecking && !pop.updateInstalling
-                                onClicked: pop.checkUpdate()
-                            }
-                            DButton {
-                                visible: pop.updateInfo.available === true && !pop.updateInstalling
-                                Layout.fillWidth: true
-                                text: "Install " + (pop.updateInfo.latest ? "v" + pop.updateInfo.latest : "update")
-                                iconName: "download"
-                                variant: "filled"
-                                buttonHeight: 36
-                                onClicked: pop.installUpdate()
-                            }
-                        }
-                    }
-                }
-
-                Item {
-                    width: 1
-                    height: Theme.spacingXS
                 }
             }
         }
