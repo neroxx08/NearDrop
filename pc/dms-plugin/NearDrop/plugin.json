@@ -1,8 +1,8 @@
 {
     "id": "nearDrop",
     "name": "NearDrop",
-    "description": "Send files between Android and this PC over Wi-Fi. The DMS widget shows live transfer progress, Allow / Deny for unpaired transfer requests, pairing code, paired phones, nearby Android phones for PC \u2192 phone sending with drag & drop, all PC settings and appearance, and in-app updates.",
-    "version": "1.0.3",
+    "description": "AirDrop-like file and folder transfer between this PC and Android over Wi-Fi. Material 3 Expressive bar pill with live states, drag & drop, nearby devices, trusted (whitelist) and blocked (blacklist) devices, Allow once / Always trust / Block requests, received history, PC settings and updates.",
+    "version": "1.2.0",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": [
@@ -11,6 +11,7 @@
     "component": "./NearDropWidget.qml",
     "settings": "./NearDropSettings.qml",
     "icon": "send",
+    "requires_dms": ">=1.7.0",
     "permissions": [
         "settings_read",
         "settings_write",

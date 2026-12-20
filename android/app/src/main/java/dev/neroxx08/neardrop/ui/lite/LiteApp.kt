@@ -83,6 +83,7 @@ import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
+import dev.neroxx08.neardrop.ui.AddDeviceSheet
 import dev.neroxx08.neardrop.ui.displayName
 import dev.neroxx08.neardrop.ui.fileSize
 import dev.neroxx08.neardrop.ui.m3.BrandMark
@@ -129,7 +130,7 @@ private const val LITE_TAB_SETTINGS = 2
 
 /**
  * NearDrop Lite: every NearDrop feature (send to PC or Android, receive,
- * pairing, NFC tap, background mode, updates, share sheet) in a lighter
+ * trusted devices, NFC tap, background mode, updates, share sheet) in a lighter
  * Material 3 Expressive interface with fewer animations, for low-end phones.
  */
 @Composable
@@ -143,7 +144,7 @@ fun LiteApp(
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(LITE_TAB_SEND) }
-    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
+    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.destinations()) } }
     val transfer = remember { HttpTransferService(context.applicationContext) }
     val received = AndroidReceiver.received
     val pendingRequests = AndroidReceiver.pendingRequests
@@ -268,7 +269,7 @@ fun LiteApp(
         scope.launch {
             sending = true
             resultText = null
-            progressText = if (target.token.isNullOrBlank()) "Waiting for approval on the PC…" else null
+            progressText = if (target.token.isNullOrBlank()) "Waiting for approval on the other device…" else null
             try {
                 transfer.send(files, target) { p ->
                     val percent = if (p.fileSize > 0) ((p.fileSent * 100) / p.fileSize).toInt() else -1
@@ -411,10 +412,9 @@ fun LiteApp(
                         context = context,
                         store = store,
                         devices = devices,
-                        onDevicesChanged = { updated ->
+                        onDevicesChanged = {
                             devices.clear()
-                            devices.addAll(updated)
-                            store.saveDevices(updated)
+                            devices.addAll(store.destinations())
                         },
                     )
                 }
@@ -503,15 +503,7 @@ private fun LiteSendTab(
     }
     val nearbyPcs = discovered
         .filter { !it.isAndroid && devices.none { device -> device.id == it.id } }
-        .map { pc ->
-            Device(
-                id = pc.id,
-                name = pc.name,
-                host = pc.host,
-                port = pc.port,
-                token = null,
-            )
-        }
+        .map { pc -> pc.toDevice() }
     val total = fileInfos.sumOf { it.second.coerceAtLeast(0L) }
 
     Column(
@@ -731,7 +723,7 @@ private fun LiteSendTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        "No device found yet. Pair your PC in Settings, open NearDrop on the PC, or open Receive on the other phone.",
+                        "No device found yet. Add your PC in Settings, open NearDrop on the PC, or open Receive on the other phone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -741,7 +733,7 @@ private fun LiteSendTab(
                 LiteTargetRow(
                     title = device.name,
                     subtitle = "PC · ${device.host}:${device.port}",
-                    badge = "Allow on PC",
+                    badge = "Ask on PC",
                     iconKind = 0,
                     label = "Send files",
                     enabled = !sending && pickedFiles.isNotEmpty(),
@@ -756,9 +748,9 @@ private fun LiteSendTab(
                 val textReady = !sharedText.isNullOrBlank()
                 LiteTargetRow(
                     title = device.name,
-                    subtitle = "Paired PC · ${device.host}:${device.port}",
-                    badge = "Paired",
-                    iconKind = 0,
+                    subtitle = (if (device.kind == "android") "Android phone · " else "Known PC · ") + "${device.host}:${device.port}",
+                    badge = if (device.kind == "android") "Known" else "Known PC",
+                    iconKind = if (device.kind == "android") 1 else 0,
                     label = if (filesReady) "Send files" else "Send text to PC clipboard",
                     enabled = !sending && (filesReady || textReady),
                     onClick = {
@@ -777,7 +769,7 @@ private fun LiteSendTab(
                 LiteTargetRow(
                     title = device.name,
                     subtitle = "Nearby Android phone",
-                    badge = "Android",
+                    badge = "Ask on phone",
                     iconKind = 1,
                     label = if (pickedFiles.isNotEmpty()) "Send files" else "Pick files first",
                     enabled = !sending && pickedFiles.isNotEmpty(),
@@ -869,8 +861,8 @@ private fun LiteTargetRow(
                     Spacer(Modifier.width(8.dp))
                     NdTag(
                         text = badge,
-                        containerColor = if (badge == "Paired") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (badge == "Paired") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = if (badge == "Known PC" || badge == "Known") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = if (badge == "Known PC" || badge == "Known") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
@@ -956,7 +948,7 @@ private fun LiteReceiveTab(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Transfer request",
+                            "NearDrop request",
                             style = MaterialTheme.typography.titleMediumEmphasized,
                         )
                         Text(
@@ -976,26 +968,41 @@ private fun LiteReceiveTab(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     NdButton(
-                        onClick = { AndroidReceiver.resolveRequest(request.id, false) },
-                        style = NdButtonStyle.Outlined,
-                        height = 46.dp,
+                        onClick = { AndroidReceiver.resolveRequest(request.id, "once") },
+                        style = NdButtonStyle.Primary,
+                        height = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Deny", style = MaterialTheme.typography.labelMediumEmphasized)
+                        Text("Allow once", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                     NdButton(
-                        onClick = { AndroidReceiver.resolveRequest(request.id, true) },
-                        style = NdButtonStyle.Primary,
-                        height = 46.dp,
+                        onClick = { AndroidReceiver.resolveRequest(request.id, "trust") },
+                        style = NdButtonStyle.Tonal,
+                        height = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Allow", style = MaterialTheme.typography.labelMediumEmphasized)
+                        Text("Always trust", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
+                    }
+                    NdButton(
+                        onClick = { AndroidReceiver.resolveRequest(request.id, "block") },
+                        style = NdButtonStyle.Outlined,
+                        height = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            "Block",
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                        )
                     }
                 }
             }
@@ -1180,25 +1187,11 @@ private fun LiteSettingsTab(
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(store.thisDeviceName) }
     var nameStatus by remember { mutableStateOf<String?>(null) }
-    var showPair by remember { mutableStateOf(false) }
-    var pairScanRound by remember { mutableIntStateOf(0) }
-    var pairScanning by remember { mutableStateOf(false) }
-    var pcs by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
-    var manualAddress by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf<DiscoveredPc?>(null) }
-    var code by remember { mutableStateOf("") }
-    var pairing by remember { mutableStateOf(false) }
-    var pairError by remember { mutableStateOf<String?>(null) }
+    var showAddDevice by remember { mutableStateOf(false) }
+    var deviceTick by remember { mutableIntStateOf(0) }
     var confirmSwitch by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pairScanRound) {
-        if (pairScanRound == 0) return@LaunchedEffect
-        pairScanning = true
-        pcs = withContext(Dispatchers.IO) {
-            runCatching { NearDropClient.discover(4000).filter { !it.isAndroid } }.getOrDefault(emptyList())
-        }
-        pairScanning = false
-    }
+    val trustedList = remember(deviceTick) { store.trusted() }
+    val blockedList = remember(deviceTick) { store.blocked() }
 
     // Background mode + update state refreshes when the user comes back.
     val owner = LocalLifecycleOwner.current
@@ -1307,10 +1300,10 @@ private fun LiteSettingsTab(
             }
         }
 
-        LiteSection("Paired PCs") {
+        LiteSection("Known devices") {
             if (devices.isEmpty()) {
                 Text(
-                    "No PC paired yet. Pair NearDrop for Linux under the same Wi-Fi.",
+                    "No known device yet. Add a nearby PC or phone to send files without scanning again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1328,7 +1321,11 @@ private fun LiteSettingsTab(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
-                        Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(20.dp))
+                        DeviceKindGlyph(
+                            kind = if (device.kind == "android") 1 else 0,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1338,13 +1335,17 @@ private fun LiteSettingsTab(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            "${device.host}:${device.port}",
+                            (if (device.kind == "android") "Android phone · " else "PC · ") + "${device.host}:${device.port}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     NdButton(
-                        onClick = { onDevicesChanged(devices.filterNot { it.id == device.id }) },
+                        onClick = {
+                            store.removeDevice(device.id)
+                            onDevicesChanged(store.destinations())
+                            deviceTick++
+                        },
                         style = NdButtonStyle.Text,
                         height = 40.dp,
                         contentPadding = PaddingValues(horizontal = 10.dp),
@@ -1354,212 +1355,128 @@ private fun LiteSettingsTab(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            if (!showPair) {
+            if (!showAddDevice) {
                 NdButton(
-                    onClick = {
-                        showPair = true
-                        pairError = null
-                        target = null
-                        code = ""
-                        pairScanRound += 1
-                    },
+                    onClick = { showAddDevice = true },
                     style = NdButtonStyle.Outlined,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Pair a PC", style = MaterialTheme.typography.labelLargeEmphasized)
+                    Text("Add device", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
-            } else {
+            }
+        }
+
+        LiteSection("Trusted devices · Whitelist") {
+            Text(
+                "Trusted devices can send files to this phone without asking.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (trustedList.isEmpty()) {
                 Text(
-                    "Pair a PC",
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Start pairing on the PC widget so it shows its 6-digit code. Pick the PC below or type its address.",
-                    style = MaterialTheme.typography.bodySmall,
+                    "No trusted device yet. Tap Always trust on a request, or Trust in Add device.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (pairScanning) {
-                            NdLoadingIndicator(modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                        }
+            }
+            trustedList.forEach { device ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (pairScanning) "Scanning…" else "Nearby PCs",
+                            device.name,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            (if (device.kind == "android") "Android phone" else "PC") + " · Trusted",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     NdButton(
-                        onClick = { if (!pairScanning) pairScanRound += 1 },
-                        enabled = !pairScanning,
-                        style = NdButtonStyle.Text,
-                        height = 40.dp,
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Scan again")
-                    }
-                }
-                pcs.forEach { pc ->
-                    val selected = target?.host == pc.host && target?.port == pc.port
-                    NdCard(
                         onClick = {
-                            target = pc
-                            pairError = null
+                            store.untrust(device.id)
+                            deviceTick++
                         },
-                        containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                        shape = MaterialTheme.shapes.largeIncreased,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
+                        style = NdButtonStyle.Tonal,
+                        height = 38.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DeviceKindGlyph(
-                                kind = 0,
-                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                "${pc.name} · ${pc.host}:${pc.port}",
-                                style = MaterialTheme.typography.bodyMediumEmphasized,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selected) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", modifier = Modifier.size(18.dp))
-                            }
-                        }
+                        Text("Untrust", style = MaterialTheme.typography.labelMediumEmphasized)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    NdButton(
+                        onClick = {
+                            store.block(device)
+                            onDevicesChanged(store.destinations())
+                            deviceTick++
+                        },
+                        style = NdButtonStyle.Outlined,
+                        height = 38.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Text("Block", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMediumEmphasized)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                NdTextField(
-                    value = manualAddress,
-                    onValueChange = { manualAddress = it.trim() },
-                    label = "PC address",
-                    placeholder = "192.168.1.20 or host:port",
-                    modifier = Modifier.fillMaxWidth(),
+            }
+        }
+
+        LiteSection("Blocked devices · Blacklist") {
+            Text(
+                "Incoming transfers from blocked devices are refused.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (blockedList.isEmpty()) {
+                Text(
+                    "No blocked device. Use Block on a request or in Add device to refuse a device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                NdButton(
-                    onClick = {
-                        val raw = manualAddress.trim()
-                        val host = raw.substringBefore(':').trim()
-                        val portPart = raw.substringAfter(':', "").trim()
-                        val port = portPart.toIntOrNull() ?: NearDropClient.DEFAULT_PORT
-                        if (host.isBlank()) {
-                            pairError = "Type the PC address."
-                        } else {
-                            target = DiscoveredPc(
-                                id = "manual:$host:$port",
-                                name = "NearDrop PC",
-                                host = host,
-                                port = port,
-                            )
-                            pairError = null
-                        }
-                    },
-                    enabled = manualAddress.isNotBlank(),
-                    style = NdButtonStyle.Outlined,
-                    height = 46.dp,
-                    modifier = Modifier.fillMaxWidth(),
+            }
+            blockedList.forEach { device ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Use this address", style = MaterialTheme.typography.labelMediumEmphasized)
-                }
-                val currentTarget = target
-                if (currentTarget != null) {
-                    Spacer(Modifier.height(12.dp))
-                    NdCard(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Pairing with ${currentTarget.name} (${currentTarget.host}:${currentTarget.port})",
-                            style = MaterialTheme.typography.bodyMediumEmphasized,
+                            device.name,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(8.dp))
-                        NdTextField(
-                            value = code,
-                            onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) },
-                            label = "6-digit code from the PC",
-                            modifier = Modifier.fillMaxWidth(),
+                        Text(
+                            (if (device.kind == "android") "Android phone" else "PC") + " · Blocked",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(10.dp))
-                        NdButton(
-                            onClick = {
-                                if (pairing) return@NdButton
-                                if (code.length != 6) {
-                                    pairError = "Type the 6-digit code shown on the PC."
-                                    return@NdButton
-                                }
-                                pairing = true
-                                pairError = null
-                                scope.launch {
-                                    try {
-                                        val device = withContext(Dispatchers.IO) {
-                                            NearDropClient.pair(
-                                                host = currentTarget.host,
-                                                port = currentTarget.port,
-                                                code = code,
-                                                deviceName = store.thisDeviceName,
-                                                deviceId = store.phoneId,
-                                            )
-                                        }
-                                        val updated = devices.filterNot { it.id == device.id } + device
-                                        onDevicesChanged(updated)
-                                        showPair = false
-                                        target = null
-                                        code = ""
-                                        manualAddress = ""
-                                    } catch (t: Throwable) {
-                                        pairError = t.message?.takeIf { it.isNotBlank() } ?: "Pairing failed."
-                                    } finally {
-                                        pairing = false
-                                    }
-                                }
-                            },
-                            enabled = !pairing && code.length == 6,
-                            style = NdButtonStyle.Primary,
-                            height = 46.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (pairing) {
-                                NdLoadingIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(if (pairing) "Pairing…" else "Pair", style = MaterialTheme.typography.labelMediumEmphasized)
-                        }
                     }
-                }
-                if (pairError != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        pairError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                NdButton(
-                    onClick = { showPair = false; pairError = null },
-                    style = NdButtonStyle.Text,
-                    height = 42.dp,
-                ) {
-                    Text("Cancel")
+                    NdButton(
+                        onClick = {
+                            store.unblock(device.id)
+                            deviceTick++
+                        },
+                        style = NdButtonStyle.Tonal,
+                        height = 38.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Text("Unblock", style = MaterialTheme.typography.labelMediumEmphasized)
+                    }
                 }
             }
         }
@@ -1875,12 +1792,33 @@ private fun LiteSettingsTab(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "NearDrop switches to the full Material 3 Expressive interface with animations. Your phone name, paired PCs and settings stay on this phone.",
+                "NearDrop switches to the full Material 3 Expressive interface with animations. Your phone name, trusted devices and settings stay on this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showAddDevice) {
+        AddDeviceSheet(
+            knownDevices = remember(deviceTick, showAddDevice) { store.devices() },
+            onDismiss = { showAddDevice = false },
+            onAdd = { device ->
+                store.saveDestination(device)
+                onDevicesChanged(store.destinations())
+                deviceTick++
+            },
+            onTrust = { device ->
+                store.trust(device)
+                deviceTick++
+            },
+            onBlock = { device ->
+                store.block(device)
+                onDevicesChanged(store.destinations())
+                deviceTick++
+            },
+        )
     }
 
     if (confirmSwitch) {
@@ -1905,7 +1843,7 @@ private fun LiteSettingsTab(
             },
             text = {
                 Text(
-                    "The whole app switches to the full Material 3 Expressive interface with animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Settings → About.",
+                    "The whole app switches to the full Material 3 Expressive interface with animations. Your phone name, trusted devices and settings stay on this phone. You can switch back from Settings → About.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },

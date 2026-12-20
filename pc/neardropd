@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""NearDrop service for Fedora.
+"""NearDrop service for Linux (DMS / Dux 2.x).
 
 Runs on the PC, on the local Wi-Fi network:
-  * answers discovery requests from the Android app (UDP 8787)
-  * pairs phones with a 6-digit code (HTTP 8787)
-  * receives photos and files into the chosen save folder (~/Pictures/NearDrop
-    by default), directly when the phone is paired or after Allow on the PC
-    when it is not paired
-  * feeds the DMS widget: live receive/send progress, bar capsule state and
-    pending transfer requests
+  * answers discovery requests from Android and PC clients (UDP 8787)
+  * receives files and folders into the chosen save folder (~/Pictures/NearDrop
+    by default) from trusted devices directly, or after Allow once / Always
+    trust / Block on the PC when the device is unknown
+  * sends files and folders to nearby Android phones, directly when the phone
+    trusts this PC, or after Allow on the phone otherwise
+  * feeds the DMS widget: live receive/send progress, bar capsule state,
+    pending transfer requests and the trusted / blocked lists
 
 Only the Python standard library is used. No root needed.
 """
@@ -33,15 +34,20 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.0.3"
+VERSION = "1.2.0"
+STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
 UDP_HELLO_PREFIX = "NEARDROP_HELLO_V1 "
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+MAX_ARCHIVE_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 5000
 RECENT_KEEP = 20
+STAGED_MAX = 50
 # After the done animation the bar pill collapses again.
 DONE_PILL_HOLD = 4.5
 
@@ -77,10 +83,13 @@ PREPARE_LOCK = threading.Lock()
 PREPARE = {"active": False, "device_id": "", "name": "", "since": 0.0, "until": 0.0}
 PREPARE_TIMEOUT = 6.0
 
-# Transfer requests from unpaired devices (allow / deny in the widget or phone).
+# Transfer requests from unknown devices (Allow once / Always trust / Block).
 REQUEST_TIMEOUT = 60.0
 REQUEST_ALLOW_TTL = 180.0
 REQUESTS = {}  # id -> request record
+
+# Files staged from the file manager ("Send with NearDrop") or the widget.
+STAGED = []  # list of absolute paths (files or folders)
 
 # Nearby Android receivers and PC -> phone send job.
 NEARBY_CACHE = {"at": 0.0, "devices": []}
@@ -151,10 +160,68 @@ def load_state():
     state.setdefault("name", default_name())
     state.setdefault("id", "sd_" + secrets.token_hex(8))
     state.setdefault("port", DEFAULT_PORT)
-    state.setdefault("code", new_code())
     state.setdefault("receive_dir", default_receive_dir())
-    state.setdefault("devices", [])
     state.setdefault("recent", [])
+    # 1.2 "reset": old "paired" devices are dropped. Trust starts empty.
+    if state.get("schema") != STATE_SCHEMA:
+        state.pop("devices", None)
+        state.pop("code", None)
+        state["schema"] = STATE_SCHEMA
+        state["trusted"] = []
+        state["blocked"] = []
+        state["peer_tokens"] = {}
+    trusted = []
+    for entry in state.get("trusted") or []:
+        if not isinstance(entry, dict):
+            continue
+        device_id = str(entry.get("id") or "").strip()
+        if not device_id:
+            continue
+        token = str(entry.get("token") or "").strip()
+        if not token:
+            token = secrets.token_hex(24)
+        trusted.append(
+            {
+                "id": device_id,
+                "name": str(entry.get("name") or "Device")[:48],
+                "kind": str(entry.get("kind") or "android")[:16],
+                "token": token,
+                "added_at": int(entry.get("added_at") or time.time()),
+                "last_seen": int(entry.get("last_seen") or 0),
+            }
+        )
+    state["trusted"] = trusted
+    blocked = []
+    for entry in state.get("blocked") or []:
+        if not isinstance(entry, dict):
+            continue
+        device_id = str(entry.get("id") or "").strip()
+        if not device_id or any(t["id"] == device_id for t in trusted):
+            continue
+        blocked.append(
+            {
+                "id": device_id,
+                "name": str(entry.get("name") or "Device")[:48],
+                "kind": str(entry.get("kind") or "android")[:16],
+                "blocked_at": int(entry.get("blocked_at") or time.time()),
+            }
+        )
+    state["blocked"] = blocked
+    peers = {}
+    raw_peers = state.get("peer_tokens")
+    if isinstance(raw_peers, dict):
+        for device_id, entry in raw_peers.items():
+            if not isinstance(entry, dict):
+                continue
+            token = str(entry.get("token") or "").strip()
+            if not str(device_id).strip() or not token:
+                continue
+            peers[str(device_id)] = {
+                "token": token,
+                "name": str(entry.get("name") or "Device")[:48],
+                "added_at": int(entry.get("added_at") or time.time()),
+            }
+    state["peer_tokens"] = peers
     appearance = state.get("appearance")
     if not isinstance(appearance, dict):
         appearance = {}
@@ -296,6 +363,157 @@ def unique_path(directory, filename):
         candidate = os.path.join(directory, f"{base} ({index}){ext}")
         index += 1
     return candidate
+
+
+def normalize_local_path(raw):
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if text.startswith("file://"):
+        try:
+            text = unquote(urlparse(text).path)
+        except Exception:
+            return ""
+    return expand_path(text)
+
+
+def _dir_size(path):
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def _zip_directory(folder):
+    """Zip a folder (contents at the archive root). Returns (zip name, zip path, size, temp dir)."""
+    base = sanitize_filename(os.path.basename(os.path.normpath(folder)) or "folder")
+    zip_name = base + ".zip"
+    temp_dir = tempfile.mkdtemp(prefix="neardrop-send-")
+    zip_path = os.path.join(temp_dir, zip_name)
+    try:
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+            for root, dirs, files in os.walk(folder):
+                dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(root, d)))
+                files.sort()
+                rel_dir = os.path.relpath(root, folder)
+                for name in files:
+                    full = os.path.join(root, name)
+                    if os.path.islink(full) or not os.path.isfile(full):
+                        continue
+                    rel = name if rel_dir == "." else os.path.join(rel_dir, name)
+                    archive.write(full, rel.replace(os.sep, "/"))
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return zip_name, zip_path, os.path.getsize(zip_path), temp_dir
+
+
+def _extract_folder_archive(zip_path, target_dir, raw_name):
+    """Safely extract a folder archive into a new folder. Returns (path, bytes, files) or None."""
+    stem = os.path.splitext(os.path.basename(raw_name or ""))[0]
+    folder_name = sanitize_filename(stem or "Folder")
+    final_dir = unique_path(target_dir, folder_name)
+    temp_dir = tempfile.mkdtemp(prefix=".neardrop-extract-", dir=target_dir)
+    root_real = os.path.realpath(temp_dir)
+    total = 0
+    count = 0
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ARCHIVE_ENTRIES:
+                raise ValueError("too_many_entries")
+            for info in infos:
+                if info.is_dir():
+                    continue
+                name = info.filename.replace("\\", "/")
+                parts = [part for part in name.split("/") if part not in ("", ".")]
+                if not parts or name.startswith("/") or ".." in parts or ":" in parts[0]:
+                    raise ValueError("unsafe_path")
+                mode = (info.external_attr >> 16) & 0o170000
+                if mode == 0o120000:
+                    continue
+                dest = os.path.realpath(os.path.join(temp_dir, *parts))
+                if not dest.startswith(root_real + os.sep):
+                    raise ValueError("unsafe_path")
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with archive.open(info) as src, open(dest, "wb") as out:
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > MAX_ARCHIVE_UNCOMPRESSED:
+                            raise ValueError("too_large")
+                        out.write(chunk)
+                count += 1
+        os.replace(temp_dir, final_dir)
+        return final_dir, total, count
+    except Exception as exc:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        log(f"folder archive extraction failed for {raw_name!r}: {exc}")
+        return None
+
+
+def _prepare_send_items(paths):
+    """Turn local paths into upload items; folders become temporary zip archives."""
+    items = []
+    temp_dirs = []
+    try:
+        for path in paths:
+            if os.path.isdir(path):
+                zip_name, zip_path, size, temp_dir = _zip_directory(path)
+                temp_dirs.append(temp_dir)
+                items.append(
+                    {
+                        "path": zip_path,
+                        "name": zip_name,
+                        "size": size,
+                        "mime": "application/zip",
+                        "archive": True,
+                    }
+                )
+            elif os.path.isfile(path):
+                items.append(
+                    {
+                        "path": path,
+                        "name": os.path.basename(path),
+                        "size": os.path.getsize(path),
+                        "mime": mimetypes.guess_type(path)[0] or "application/octet-stream",
+                        "archive": False,
+                    }
+                )
+    except Exception:
+        for temp_dir in temp_dirs:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return items, temp_dirs
+
+
+def staged_public():
+    with LOCK:
+        paths = list(STAGED)
+    result = []
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        is_dir = os.path.isdir(path)
+        try:
+            size = 0 if is_dir else os.path.getsize(path)
+        except OSError:
+            size = 0
+        result.append(
+            {
+                "path": path,
+                "name": os.path.basename(path) or path,
+                "is_dir": is_dir,
+                "size": size,
+            }
+        )
+    return result
 
 
 def cached_ipv4_addresses():
@@ -461,9 +679,10 @@ def pill_visible():
     with LOCK:
         active = bool(TRANSFERS) or pending
         waiting = bool(SEND_JOB.get("waiting"))
+        staged = bool(STAGED)
         last_at = float(LAST_DONE.get("at") or 0)
         ui_until = float(UI_HOLD.get("until") or 0)
-    return active or waiting or (now - last_at) < DONE_PILL_HOLD or ui_until > now
+    return active or waiting or staged or (now - last_at) < DONE_PILL_HOLD or ui_until > now
 
 
 # --------------------------------------------------------------------------
@@ -592,7 +811,140 @@ def pill_presence_loop(stop_event):
 # --------------------------------------------------------------------------
 
 # --------------------------------------------------------------------------
-# Unpaired transfer requests (allow / deny)
+# Trusted (whitelist) and blocked (blacklist) devices
+# --------------------------------------------------------------------------
+
+def _public_trusted(entry):
+    return {
+        "id": entry.get("id", ""),
+        "name": entry.get("name", "Device"),
+        "kind": entry.get("kind", "android"),
+        "added_at": int(entry.get("added_at") or 0),
+        "last_seen": int(entry.get("last_seen") or 0),
+    }
+
+
+def _public_blocked(entry):
+    return {
+        "id": entry.get("id", ""),
+        "name": entry.get("name", "Device"),
+        "kind": entry.get("kind", "android"),
+        "blocked_at": int(entry.get("blocked_at") or 0),
+    }
+
+
+def trusted_public():
+    with LOCK:
+        return [_public_trusted(entry) for entry in STATE.get("trusted") or []]
+
+
+def blocked_public():
+    with LOCK:
+        return [_public_blocked(entry) for entry in STATE.get("blocked") or []]
+
+
+def _trusted_entry_locked(device_id):
+    for entry in STATE.get("trusted") or []:
+        if entry.get("id") == device_id:
+            return entry
+    return None
+
+
+def _add_trusted_locked(device_id, name, kind, now):
+    STATE["blocked"] = [b for b in STATE.get("blocked") or [] if b.get("id") != device_id]
+    entry = _trusted_entry_locked(device_id)
+    if entry is None:
+        entry = {
+            "id": device_id,
+            "name": str(name or "Device")[:48],
+            "kind": str(kind or "android")[:16],
+            "token": secrets.token_hex(24),
+            "added_at": int(now),
+            "last_seen": int(now),
+        }
+        STATE.setdefault("trusted", []).append(entry)
+    else:
+        if name:
+            entry["name"] = str(name)[:48]
+        if kind:
+            entry["kind"] = str(kind)[:16]
+        if not entry.get("token"):
+            entry["token"] = secrets.token_hex(24)
+        entry["last_seen"] = int(now)
+    return entry
+
+
+def _remove_trusted_locked(device_id):
+    trusted = STATE.get("trusted") or []
+    kept = [entry for entry in trusted if entry.get("id") != device_id]
+    STATE["trusted"] = kept
+    return len(trusted) - len(kept)
+
+
+def _add_blocked_locked(device_id, name, kind, now):
+    _remove_trusted_locked(device_id)
+    blocked = STATE.setdefault("blocked", [])
+    existing = next((entry for entry in blocked if entry.get("id") == device_id), None)
+    if existing is None:
+        existing = {
+            "id": device_id,
+            "name": str(name or "Device")[:48],
+            "kind": str(kind or "android")[:16],
+            "blocked_at": int(now),
+        }
+        blocked.append(existing)
+    else:
+        if name:
+            existing["name"] = str(name)[:48]
+        if kind:
+            existing["kind"] = str(kind)[:16]
+    # Tokens this PC gave the device are useless once blocked.
+    peers = STATE.setdefault("peer_tokens", {})
+    peers.pop(device_id, None)
+    return existing
+
+
+def _remove_blocked_locked(device_id):
+    blocked = STATE.get("blocked") or []
+    kept = [entry for entry in blocked if entry.get("id") != device_id]
+    STATE["blocked"] = kept
+    return len(blocked) - len(kept)
+
+
+def _is_blocked_locked(device_id):
+    return any(entry.get("id") == device_id for entry in STATE.get("blocked") or [])
+
+
+def _save_peer_token(device_id, token, name=""):
+    if not device_id or not token:
+        return
+    with LOCK:
+        peers = STATE.setdefault("peer_tokens", {})
+        entry = peers.get(device_id) or {"added_at": int(time.time())}
+        entry["token"] = token
+        if name:
+            entry["name"] = str(name)[:48]
+        entry.setdefault("name", "Device")
+        peers[device_id] = entry
+        save_state()
+
+
+def _peer_token(device_id):
+    with LOCK:
+        entry = (STATE.get("peer_tokens") or {}).get(device_id)
+        return str(entry.get("token") or "") if entry else ""
+
+
+def _clear_peer_token(device_id):
+    with LOCK:
+        peers = STATE.setdefault("peer_tokens", {})
+        if device_id in peers:
+            peers.pop(device_id, None)
+            save_state()
+
+
+# --------------------------------------------------------------------------
+# Transfer requests (Allow once / Always trust / Block)
 # --------------------------------------------------------------------------
 
 def _prune_requests_locked(now):
@@ -603,7 +955,7 @@ def _prune_requests_locked(now):
         if req["status"] == "allowed" and req.get("allow_until") and now > float(req["allow_until"]):
             req["status"] = "expired"
             req["updated"] = now
-        if req["status"] in ("denied", "expired"):
+        if req["status"] in ("denied", "expired", "blocked"):
             if now - float(req.get("updated") or req.get("created_at") or now) > 300:
                 REQUESTS.pop(rid, None)
 
@@ -616,6 +968,7 @@ def request_public(req):
         "status": req.get("status", "pending"),
         "device_id": req.get("device_id", ""),
         "name": req.get("name", "Phone"),
+        "kind": req.get("kind", "android"),
         "files": int(req.get("files") or 1),
         "bytes": int(req.get("bytes") or 0),
         "first_file": req.get("first_file", ""),
@@ -623,13 +976,18 @@ def request_public(req):
     }
 
 
-def pending_request():
+def pending_requests():
     now = time.time()
     with LOCK:
         _prune_requests_locked(now)
         pending = [r for r in REQUESTS.values() if r["status"] == "pending"]
         pending.sort(key=lambda r: r.get("created_at", 0.0))
-        return request_public(pending[0]) if pending else None
+        return [request_public(req) for req in pending]
+
+
+def pending_request():
+    pending = pending_requests()
+    return pending[0] if pending else None
 
 
 def _approved_request_for_upload(req_id, device_id):
@@ -974,14 +1332,15 @@ def _discover_android(timeout=1.1):
                 "host": host,
                 "port": phone_port,
                 "token": token,
-                "paired": False,
             }
     finally:
         sock.close()
     with LOCK:
-        paired_ids = {str(d.get("id") or "") for d in STATE.get("devices") or []}
+        trusted_ids = {str(d.get("id") or "") for d in STATE.get("trusted") or []}
+        blocked_ids = {str(d.get("id") or "") for d in STATE.get("blocked") or []}
     for item in found.values():
-        item["paired"] = item["id"] in paired_ids
+        item["trusted"] = item["id"] in trusted_ids
+        item["blocked"] = item["id"] in blocked_ids
     return sorted(found.values(), key=lambda item: item["name"].lower())
 
 
@@ -1031,16 +1390,20 @@ def _phone_request_call(device, method, path, body=None, timeout=8):
             pass
 
 
-def _phone_request_access(device, paths, total_bytes):
-    """Ask an unpaired Android phone for permission to send this batch."""
+def _phone_request_access(device, items, total_bytes):
+    """Ask an Android phone for permission to send this batch.
+
+    Returns (request_id, trust_token). trust_token is non-empty when the phone
+    trusts this PC (Always trust), so next sends go straight through.
+    """
     body = {
         "device_id": str(STATE.get("id") or "pc"),
         "device_name": str(STATE.get("name") or "PC"),
         "kind": "pc",
-        "files": len(paths),
+        "files": len(items),
         "bytes": total_bytes,
-        "first_file": os.path.basename(paths[0]) if paths else "",
-        "names": [os.path.basename(p) for p in paths[:8]],
+        "first_file": items[0]["name"] if items else "",
+        "names": [item["name"] for item in items[:8]],
     }
     try:
         status, data = _phone_request_call(device, "POST", "/v1/request", body)
@@ -1048,12 +1411,15 @@ def _phone_request_access(device, paths, total_bytes):
         raise RuntimeError(str(exc) or "could not reach the phone")
     if status == 404:
         raise RuntimeError("phone needs the new NearDrop update")
-    if status != 200 or not data.get("ok"):
+    state = str(data.get("status") or "")
+    if state == "blocked" or str(data.get("error") or "") == "blocked":
+        raise RuntimeError("blocked on the phone")
+    if status != 200 or (not data.get("ok") and state not in ("pending", "allowed")):
         raise RuntimeError(str(data.get("error") or f"phone answered {status}"))
     request_id = str(data.get("id") or "")
-    state = str(data.get("status") or "pending")
+    token = str(data.get("token") or "")
     if state == "allowed":
-        return request_id
+        return request_id, token
     if state != "pending" or not request_id:
         raise RuntimeError("declined on the phone")
     deadline = time.time() + REQUEST_TIMEOUT + 5
@@ -1068,8 +1434,11 @@ def _phone_request_access(device, paths, total_bytes):
         if status != 200:
             continue
         state = str(data.get("status") or "")
+        token = str(data.get("token") or "")
         if state == "allowed":
-            return request_id
+            return request_id, token
+        if state == "blocked":
+            raise RuntimeError("blocked on the phone")
         if state == "denied":
             raise RuntimeError("declined on the phone")
         if state == "expired":
@@ -1078,21 +1447,32 @@ def _phone_request_access(device, paths, total_bytes):
 
 
 def _send_worker(device, paths):
-    total_bytes = 0
-    for path in paths:
-        try:
-            total_bytes += os.path.getsize(path)
-        except OSError:
-            pass
+    try:
+        items, temp_dirs = _prepare_send_items(paths)
+    except Exception as exc:
+        with LOCK:
+            SEND_JOB.clear()
+            SEND_JOB.update(
+                {
+                    "active": False,
+                    "waiting": False,
+                    "done": False,
+                    "error": str(exc) or "could not read files",
+                    "total": len(paths),
+                    "finished_at": time.time(),
+                }
+            )
+        log(f"send to {device.get('name')} failed: {exc}")
+        return
+    total_bytes = sum(item["size"] for item in items)
     batch_id = "pc-" + secrets.token_hex(8)
     sent_total = 0
     last_t = time.time()
     last_b = 0
+    device_id = str(device.get("id") or "")
+    phone_name = str(device.get("name") or "Android")
+    pc_name = str(STATE.get("name") or "PC")
     with LOCK:
-        paired = any(
-            str(d.get("id") or "") == str(device.get("id") or "")
-            for d in STATE.get("devices") or []
-        )
         SEND_JOB.clear()
         SEND_JOB.update(
             {
@@ -1103,100 +1483,144 @@ def _send_worker(device, paths):
                 "request": "",
                 "file": "",
                 "index": 0,
-                "total": len(paths),
+                "total": len(items),
                 "sent": 0,
                 "total_bytes": total_bytes,
                 "percent": 0.0,
                 "speed": 0.0,
-                "from": STATE.get("name") or "PC",
-                "to": device.get("name") or "Android",
+                "from": pc_name,
+                "to": phone_name,
                 "started": time.time(),
                 "finished_at": 0.0,
+                "trusted": any(
+                    str(t.get("id") or "") == device_id for t in STATE.get("trusted") or []
+                ),
             }
         )
     error = ""
     request_id = ""
-    if not paired:
-        with LOCK:
-            SEND_JOB["waiting"] = True
-        try:
-            request_id = _phone_request_access(device, paths, total_bytes)
-            with LOCK:
-                SEND_JOB["request"] = request_id
-        except RuntimeError as exc:
-            error = str(exc) or "declined on the phone"
-        finally:
-            with LOCK:
-                SEND_JOB["waiting"] = False
+    trust_token = _peer_token(device_id)
+    from_token = bool(trust_token)
+    attempts = 0
     try:
-        for index, path in enumerate(paths, 1):
-            if error:
-                break
-            size = os.path.getsize(path)
-            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
-            name = os.path.basename(path)
-            with LOCK:
-                SEND_JOB.update({"file": name, "index": index, "file_bytes": size})
-            conn = http.client.HTTPConnection(device["host"], int(device["port"]), timeout=30)
-            try:
-                conn.putrequest("POST", "/v1/transfer")
-                conn.putheader("Content-Type", "application/octet-stream")
-                conn.putheader("Content-Length", str(size))
-                conn.putheader("X-NearDrop-Token", str(device.get("token") or ""))
-                conn.putheader("X-NearDrop-Device", str(STATE.get("id") or "pc"))
-                conn.putheader("X-NearDrop-Kind", "pc")
-                if request_id:
-                    conn.putheader("X-NearDrop-Request", request_id)
-                conn.putheader("X-NearDrop-Name", base64.b64encode(name.encode("utf-8")).decode("ascii"))
-                conn.putheader("X-NearDrop-Mime", mime)
-                conn.putheader(
-                    "X-NearDrop-From",
-                    base64.b64encode(str(STATE.get("name") or "PC").encode("utf-8")).decode("ascii"),
-                )
-                conn.putheader("X-NearDrop-Batch", batch_id)
-                conn.putheader("X-NearDrop-Batch-Index", str(index))
-                conn.putheader("X-NearDrop-Batch-Total", str(len(paths)))
-                if total_bytes > 0:
-                    conn.putheader("X-NearDrop-Batch-Bytes", str(total_bytes))
-                conn.endheaders()
-                with open(path, "rb") as handle:
-                    while True:
-                        chunk = handle.read(64 * 1024)
-                        if not chunk:
-                            break
-                        conn.send(chunk)
-                        sent_total += len(chunk)
-                        now = time.time()
-                        with LOCK:
-                            SEND_JOB["sent"] = sent_total
-                            if total_bytes > 0:
-                                SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / total_bytes))
-                            dt = now - last_t
-                            if dt >= 0.08:
-                                instant = (sent_total - last_b) / dt
-                                previous = float(SEND_JOB.get("speed") or 0)
-                                SEND_JOB["speed"] = instant if previous <= 0 else 0.35 * instant + 0.65 * previous
-                                last_t = now
-                                last_b = sent_total
-                response = conn.getresponse()
-                response.read()
-                if response.status != 200:
-                    if response.status == 403:
-                        error = "declined on the phone"
-                    elif response.status == 401:
-                        error = "pairing"
-                    else:
-                        error = f"phone answered {response.status}"
-                    break
-            finally:
+        while True:
+            if not trust_token:
+                with LOCK:
+                    SEND_JOB["waiting"] = True
                 try:
-                    conn.close()
-                except Exception:
-                    pass
-            with LOCK:
-                SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / max(1, total_bytes)))
+                    request_id, new_token = _phone_request_access(device, items, total_bytes)
+                    with LOCK:
+                        SEND_JOB["request"] = request_id or ""
+                    if new_token:
+                        _save_peer_token(device_id, new_token, phone_name)
+                        trust_token = new_token
+                except RuntimeError as exc:
+                    error = str(exc) or "declined on the phone"
+                finally:
+                    with LOCK:
+                        SEND_JOB["waiting"] = False
+                if error:
+                    break
+            upload_token = trust_token or str(device.get("token") or "")
+            retry = False
+            for index, item in enumerate(items, 1):
+                name = item["name"]
+                size = item["size"]
+                with LOCK:
+                    SEND_JOB.update({"file": name, "index": index, "file_bytes": size})
+                conn = http.client.HTTPConnection(device["host"], int(device["port"]), timeout=30)
+                status_code = 0
+                response_error = ""
+                try:
+                    conn.putrequest("POST", "/v1/transfer")
+                    conn.putheader("Content-Type", "application/octet-stream")
+                    conn.putheader("Content-Length", str(size))
+                    conn.putheader("X-NearDrop-Token", upload_token)
+                    conn.putheader("X-NearDrop-Device", str(STATE.get("id") or "pc"))
+                    conn.putheader("X-NearDrop-Kind", "pc")
+                    if request_id:
+                        conn.putheader("X-NearDrop-Request", request_id)
+                    if item.get("archive"):
+                        conn.putheader("X-NearDrop-Archive", "folder")
+                    conn.putheader("X-NearDrop-Name", base64.b64encode(name.encode("utf-8")).decode("ascii"))
+                    conn.putheader("X-NearDrop-Mime", item.get("mime") or "application/octet-stream")
+                    conn.putheader(
+                        "X-NearDrop-From",
+                        base64.b64encode(pc_name.encode("utf-8")).decode("ascii"),
+                    )
+                    conn.putheader("X-NearDrop-Batch", batch_id)
+                    conn.putheader("X-NearDrop-Batch-Index", str(index))
+                    conn.putheader("X-NearDrop-Batch-Total", str(len(items)))
+                    if total_bytes > 0:
+                        conn.putheader("X-NearDrop-Batch-Bytes", str(total_bytes))
+                    conn.endheaders()
+                    with open(item["path"], "rb") as handle:
+                        while True:
+                            chunk = handle.read(64 * 1024)
+                            if not chunk:
+                                break
+                            conn.send(chunk)
+                            sent_total += len(chunk)
+                            now = time.time()
+                            with LOCK:
+                                SEND_JOB["sent"] = sent_total
+                                if total_bytes > 0:
+                                    SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / total_bytes))
+                                dt = now - last_t
+                                if dt >= 0.08:
+                                    instant = (sent_total - last_b) / dt
+                                    previous = float(SEND_JOB.get("speed") or 0)
+                                    SEND_JOB["speed"] = instant if previous <= 0 else 0.35 * instant + 0.65 * previous
+                                    last_t = now
+                                    last_b = sent_total
+                    response = conn.getresponse()
+                    raw_body = response.read()
+                    status_code = response.status
+                    try:
+                        response_error = str(json.loads(raw_body.decode("utf-8")).get("error") or "") if raw_body else ""
+                    except Exception:
+                        response_error = ""
+                finally:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                if status_code == 200:
+                    with LOCK:
+                        SEND_JOB["percent"] = max(0.0, min(100.0, sent_total * 100.0 / max(1, total_bytes)))
+                    continue
+                if response_error == "blocked":
+                    error = "blocked on the phone"
+                elif status_code in (401, 403) and from_token and not request_id and attempts == 0:
+                    # The phone forgot this PC (untrusted): ask again once.
+                    _clear_peer_token(device_id)
+                    trust_token = ""
+                    from_token = False
+                    attempts = 1
+                    sent_total = 0
+                    last_b = 0
+                    request_id = ""
+                    with LOCK:
+                        SEND_JOB["sent"] = 0
+                        SEND_JOB["percent"] = 0.0
+                        SEND_JOB["request"] = ""
+                    retry = True
+                elif status_code == 403:
+                    error = "declined on the phone"
+                elif status_code == 401:
+                    error = "not trusted on the phone"
+                else:
+                    error = f"phone answered {status_code}"
+                break
+            if not error and not retry:
+                break
+            if not retry:
+                break
     except Exception as exc:
         error = str(exc) or "could not reach the phone"
+    finally:
+        for temp_dir in temp_dirs:
+            shutil.rmtree(temp_dir, ignore_errors=True)
     with LOCK:
         SEND_JOB["active"] = False
         SEND_JOB["waiting"] = False
@@ -1210,7 +1634,7 @@ def _send_worker(device, paths):
     if error:
         log(f"send to {device.get('name')} failed: {error}")
     else:
-        log(f"sent {len(paths)} file(s) to {device.get('name')}")
+        log(f"sent {len(items)} item(s) to {device.get('name')}")
 
 
 def _pick_paths(kind):
@@ -1275,33 +1699,31 @@ dialog.destroy()
 
 def admin_status():
     with LOCK:
-        devices = [
-            {"id": d.get("id"), "name": d.get("name"), "paired_at": d.get("paired_at", 0)}
-            for d in STATE.get("devices", [])
-        ]
+        trusted = [_public_trusted(entry) for entry in STATE.get("trusted") or []]
+        blocked = [_public_blocked(entry) for entry in STATE.get("blocked") or []]
         recent = list(STATE.get("recent", [])[:12])
         name = STATE.get("name")
         server_id = STATE.get("id")
         port = listening_port()
-        code = STATE.get("code")
     return {
         "ok": True,
         "version": VERSION,
+        "proto": 2,
         "name": name,
         "id": server_id,
         "port": port,
-        "code": code,
         "addresses": cached_ipv4_addresses(),
         "receive_dir": receive_dir(),
-        "devices": devices,
+        "trusted": trusted,
+        "blocked": blocked,
+        "staged": staged_public(),
         "recent": [entry for entry in recent if os.path.exists(entry.get("path", ""))],
         "transfer": transfer_status(),
         "last_done": dict(LAST_DONE),
         "ui_hold": float(UI_HOLD.get("until") or 0) > time.time(),
-        "recent_dir": receive_dir(),
-        "appearance": appearance(),
         "update": update_public_state(),
         "prepare": prepare_public(),
+        "requests": pending_requests(),
         "request": pending_request(),
         "send": send_public(),
     }
@@ -1379,7 +1801,9 @@ class Handler(BaseHTTPRequestHandler):
                     "name": STATE["name"],
                     "id": STATE["id"],
                     "port": listening_port(),
-                    "proto": 1,
+                    "kind": "pc",
+                    "proto": 2,
+                    "version": VERSION,
                 }
             return self._send_json(200, payload)
         if path == "/v1/admin/status":
@@ -1423,6 +1847,7 @@ class Handler(BaseHTTPRequestHandler):
         data = self._read_json()
         device_id = str(data.get("device_id") or data.get("from_id") or "").strip()[:64]
         name = str(data.get("device_name") or data.get("from_name") or "").strip()[:48] or "Phone"
+        kind = str(data.get("kind") or "android").strip().lower()[:16] or "android"
         if not device_id:
             return self._send_json(400, {"ok": False, "error": "bad_request"})
         try:
@@ -1436,66 +1861,94 @@ class Handler(BaseHTTPRequestHandler):
         first_file = str(data.get("first_file") or data.get("name") or "").strip()[:120]
         now = time.time()
         created = False
+        token = ""
         with LOCK:
             _prune_requests_locked(now)
-            paired = any(str(d.get("id") or "") == device_id for d in STATE.get("devices") or [])
-            if paired:
-                rid = "req_" + secrets.token_hex(12)
-                REQUESTS[rid] = {
-                    "id": rid,
-                    "device_id": device_id,
-                    "name": name,
-                    "files": files,
-                    "bytes": total_bytes,
-                    "first_file": first_file,
-                    "status": "allowed",
-                    "created_at": now,
-                    "updated": now,
-                    "expires_at": now + REQUEST_TIMEOUT,
-                    "allow_until": now + REQUEST_ALLOW_TTL,
-                }
-                status = "allowed"
+            if _is_blocked_locked(device_id):
+                status = "blocked"
+                rid = ""
+                # Drop any pending request from this device.
+                for req in REQUESTS.values():
+                    if req.get("device_id") == device_id and req.get("status") == "pending":
+                        req["status"] = "denied"
+                        req["updated"] = now
+                log(f"blocked transfer request from {name!r} ({device_id})")
             else:
-                existing = next(
-                    (
-                        r
-                        for r in REQUESTS.values()
-                        if r.get("device_id") == device_id and r.get("status") == "pending"
-                    ),
-                    None,
-                )
-                if existing is not None:
-                    rid = existing["id"]
-                    existing.update(
-                        {
-                            "name": name,
-                            "files": files,
-                            "bytes": total_bytes,
-                            "first_file": first_file,
-                            "updated": now,
-                            "expires_at": now + REQUEST_TIMEOUT,
-                        }
-                    )
-                else:
+                trusted_entry = _trusted_entry_locked(device_id)
+                if trusted_entry is not None:
+                    if not trusted_entry.get("token"):
+                        trusted_entry["token"] = secrets.token_hex(24)
+                    trusted_entry["name"] = name or trusted_entry.get("name") or "Device"
+                    if kind:
+                        trusted_entry["kind"] = kind
+                    trusted_entry["last_seen"] = int(now)
+                    token = str(trusted_entry["token"])
                     rid = "req_" + secrets.token_hex(12)
                     REQUESTS[rid] = {
                         "id": rid,
                         "device_id": device_id,
                         "name": name,
+                        "kind": kind,
                         "files": files,
                         "bytes": total_bytes,
                         "first_file": first_file,
-                        "status": "pending",
+                        "status": "allowed",
                         "created_at": now,
                         "updated": now,
                         "expires_at": now + REQUEST_TIMEOUT,
-                        "allow_until": 0.0,
+                        "allow_until": now + REQUEST_ALLOW_TTL,
+                        "token": token,
                     }
-                    created = True
-                status = "pending"
+                    save_state()
+                    status = "allowed"
+                else:
+                    existing = next(
+                        (
+                            r
+                            for r in REQUESTS.values()
+                            if r.get("device_id") == device_id and r.get("status") == "pending"
+                        ),
+                        None,
+                    )
+                    if existing is not None:
+                        rid = existing["id"]
+                        existing.update(
+                            {
+                                "name": name,
+                                "kind": kind,
+                                "files": files,
+                                "bytes": total_bytes,
+                                "first_file": first_file,
+                                "updated": now,
+                                "expires_at": now + REQUEST_TIMEOUT,
+                            }
+                        )
+                    else:
+                        rid = "req_" + secrets.token_hex(12)
+                        REQUESTS[rid] = {
+                            "id": rid,
+                            "device_id": device_id,
+                            "name": name,
+                            "kind": kind,
+                            "files": files,
+                            "bytes": total_bytes,
+                            "first_file": first_file,
+                            "status": "pending",
+                            "created_at": now,
+                            "updated": now,
+                            "expires_at": now + REQUEST_TIMEOUT,
+                            "allow_until": 0.0,
+                        }
+                        created = True
+                    status = "pending"
         if created:
             log(f"transfer request {rid} from {name!r} ({device_id})")
-        return self._send_json(200, {"ok": True, "id": rid, "status": status})
+        if status == "blocked":
+            return self._send_json(200, {"ok": False, "status": "blocked", "error": "blocked"})
+        payload = {"ok": True, "id": rid, "status": status}
+        if token:
+            payload["token"] = token
+        return self._send_json(200, payload)
 
     def _handle_request_status(self, query):
         params = parse_qs(query)
@@ -1511,7 +1964,10 @@ class Handler(BaseHTTPRequestHandler):
             device_id = header_device or query_device
             if device_id and req.get("device_id") != device_id:
                 return self._send_json(403, {"ok": False, "error": "forbidden"})
-            return self._send_json(200, {"ok": True, "id": rid, "status": req["status"]})
+            payload = {"ok": True, "id": rid, "status": req["status"]}
+            if req["status"] == "allowed" and req.get("token"):
+                payload["token"] = req["token"]
+            return self._send_json(200, payload)
 
     def _handle_prepare(self):
         device = self._auth_device()
@@ -1546,40 +2002,17 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True, "active": active})
 
     def _handle_pair(self):
-        data = self._read_json()
-        code = str(data.get("code", "")).strip()
-        device_id = str(data.get("device_id", "")).strip()[:64]
-        device_name = str(data.get("device_name", "")).strip()[:64] or "Phone"
-        if not device_id:
-            return self._send_json(400, {"ok": False, "error": "bad_request"})
-        now = time.time()
-        with LOCK:
-            recent_failures = [t for t in FAILED_PAIR_ATTEMPTS if now - t < 60]
-            FAILED_PAIR_ATTEMPTS[:] = recent_failures
-            if len(recent_failures) >= 8:
-                return self._send_json(429, {"ok": False, "error": "too_many_attempts"})
-            expected = STATE.get("code", "")
-            if not code or not expected or not hmac.compare_digest(code, expected):
-                FAILED_PAIR_ATTEMPTS.append(now)
-                return self._send_json(403, {"ok": False, "error": "bad_code"})
-            token = secrets.token_hex(24)
-            devices = STATE.setdefault("devices", [])
-            devices[:] = [d for d in devices if d.get("id") != device_id]
-            devices.append(
-                {"id": device_id, "name": device_name, "token": token, "paired_at": int(now)}
-            )
-            STATE["code"] = new_code()
-            save_state()
-            response = {
-                "ok": True,
-                "token": token,
-                "server_id": STATE["id"],
-                "server_name": STATE["name"],
-                "port": listening_port(),
-                "proto": 1,
-            }
-        log(f"paired device {device_name!r} ({device_id})")
-        return self._send_json(200, response)
+        self._read_json()
+        # 1.2: pairing codes are replaced by trusted devices
+        # (Allow once / Always trust / Block). Old clients get a clear answer.
+        return self._send_json(
+            410,
+            {
+                "ok": False,
+                "error": "pairing_removed",
+                "message": "NearDrop now uses trusted devices. Send a file to ask for access.",
+            },
+        )
 
     def _auth_device(self):
         device_id = self.headers.get("X-NearDrop-Device", "").strip()
@@ -1587,12 +2020,26 @@ class Handler(BaseHTTPRequestHandler):
         if not device_id or not token:
             return None
         with LOCK:
-            for device in STATE.get("devices", []):
-                if device.get("id") == device_id and hmac.compare_digest(
-                    str(device.get("token", "")), token
-                ):
-                    return dict(device)
+            if _is_blocked_locked(device_id):
+                return None
+            entry = _trusted_entry_locked(device_id)
+            if entry is not None and entry.get("token") and hmac.compare_digest(
+                str(entry.get("token")), token
+            ):
+                return {
+                    "id": entry.get("id"),
+                    "name": entry.get("name") or "Device",
+                    "kind": entry.get("kind") or "android",
+                    "trusted": True,
+                }
         return None
+
+    def _is_blocked_request(self):
+        device_id = (self.headers.get("X-NearDrop-Device") or "").strip()
+        if not device_id:
+            return False
+        with LOCK:
+            return _is_blocked_locked(device_id)
 
     def _read_body(self, length, chunked):
         """Yield body chunks (fixed length or chunked), capped at MAX_UPLOAD_BYTES."""
@@ -1633,6 +2080,9 @@ class Handler(BaseHTTPRequestHandler):
                 yield chunk
 
     def _handle_transfer(self):
+        if self._is_blocked_request():
+            self.close_connection = True
+            return self._send_json(403, {"ok": False, "error": "blocked"})
         device = self._auth_device()
         if device is None:
             req_id = (self.headers.get("X-NearDrop-Request") or "").strip()
@@ -1646,6 +2096,7 @@ class Handler(BaseHTTPRequestHandler):
             device = {
                 "id": approved.get("device_id"),
                 "name": approved.get("name") or "Phone",
+                "kind": approved.get("kind") or "android",
                 "unpaired": True,
             }
         raw_name = decode_header_b64(self.headers.get("X-NearDrop-Name", ""))
@@ -1765,24 +2216,49 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(413, {"ok": False, "error": "too_large"})
             return self._send_json(500, {"ok": False, "error": "write_failed"})
 
-        entry = {
-            "name": os.path.basename(final_path),
-            "path": final_path,
-            "size": os.path.getsize(final_path),
-            "mime": mime,
-            "from": from_name,
-            "at": int(time.time()),
-            "is_image": mime.startswith("image/"),
-        }
+        archive_header = (self.headers.get("X-NearDrop-Archive") or "").strip().lower()
+        entry = None
+        if archive_header == "folder":
+            extracted = _extract_folder_archive(final_path, target_dir, raw_name)
+            if extracted is not None:
+                folder_path, folder_bytes, folder_files = extracted
+                try:
+                    os.unlink(final_path)
+                except OSError:
+                    pass
+                entry = {
+                    "name": os.path.basename(folder_path),
+                    "path": folder_path,
+                    "size": folder_bytes,
+                    "mime": "inode/directory",
+                    "from": from_name,
+                    "at": int(time.time()),
+                    "is_image": False,
+                    "files": folder_files,
+                }
+        if entry is None:
+            entry = {
+                "name": os.path.basename(final_path),
+                "path": final_path,
+                "size": os.path.getsize(final_path),
+                "mime": mime,
+                "from": from_name,
+                "at": int(time.time()),
+                "is_image": mime.startswith("image/"),
+            }
         complete = False
         with LOCK:
             recent = STATE.setdefault("recent", [])
             recent.insert(0, entry)
             del recent[RECENT_KEEP:]
-            if from_name and device.get("name") != from_name:
-                for paired in STATE.get("devices", []):
-                    if paired.get("id") == device.get("id"):
-                        paired["name"] = from_name
+            if from_name:
+                for trusted in STATE.get("trusted", []):
+                    if trusted.get("id") == device.get("id"):
+                        trusted["name"] = from_name
+                        trusted["last_seen"] = int(time.time())
+                for peer in (STATE.get("peer_tokens") or {}).values():
+                    if isinstance(peer, dict) and device.get("id") and peer.get("id") == device.get("id"):
+                        peer["name"] = from_name
             save_state()
             batch = BATCHES.get(batch_id)
             if batch is not None:
@@ -1800,8 +2276,9 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "ok": True,
                 "name": entry["name"],
-                "path": final_path,
+                "path": entry["path"],
                 "size": entry["size"],
+                "folder": entry.get("mime") == "inode/directory",
                 "server_name": STATE["name"],
             },
         )
@@ -1809,12 +2286,14 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_admin(self, path):
         if path == "/v1/admin/code":
             self._read_json()
-            with LOCK:
-                STATE["code"] = new_code()
-                save_state()
-                code = STATE["code"]
-            log("pairing code regenerated")
-            return self._send_json(200, {"ok": True, "code": code})
+            return self._send_json(
+                410,
+                {
+                    "ok": False,
+                    "error": "pairing_removed",
+                    "message": "Pairing codes were removed in 1.2. Use trusted devices instead.",
+                },
+            )
         data = self._read_json()
         if path == "/v1/admin/hold":
             try:
@@ -1826,20 +2305,83 @@ class Handler(BaseHTTPRequestHandler):
                 UI_HOLD["until"] = (time.time() + seconds) if seconds > 0 else 0.0
             return self._send_json(200, {"ok": True, "seconds": seconds})
         if path == "/v1/admin/unpair":
-            device_id = str(data.get("id", "")).strip()
+            device_id = str(data.get("id") or data.get("device_id") or "").strip()
             with LOCK:
-                devices = STATE.get("devices", [])
-                removed = [d for d in devices if d.get("id") == device_id]
-                STATE["devices"] = [d for d in devices if d.get("id") != device_id]
-                save_state()
-            log(f"unpaired device {device_id!r}")
-            return self._send_json(200, {"ok": True, "removed": len(removed)})
+                removed = _remove_trusted_locked(device_id)
+                _remove_blocked_locked(device_id)
+                if removed:
+                    save_state()
+            log(f"forgot device {device_id!r}")
+            return self._send_json(200, {"ok": True, "removed": removed})
+        if path == "/v1/admin/trust":
+            device_id = str(data.get("device_id") or data.get("id") or "").strip()[:64]
+            if not device_id:
+                return self._send_json(400, {"ok": False, "error": "bad_device"})
+            decision = str(data.get("decision") or "").strip().lower()
+            name = str(data.get("name") or "").strip()[:48]
+            kind = str(data.get("kind") or "").strip().lower()[:16]
+            if not name or not kind:
+                for item in nearby_devices(refresh=False):
+                    if item.get("id") == device_id:
+                        name = name or str(item.get("name") or "")
+                        kind = kind or "android"
+                        break
+            kind = kind or "android"
+            now = time.time()
+            changed = False
+            with LOCK:
+                if decision in ("trust", "allow", "whitelist"):
+                    if not name:
+                        existing = _trusted_entry_locked(device_id)
+                        name = (existing or {}).get("name") or "Device"
+                    entry = _add_trusted_locked(device_id, name, kind, now)
+                    for req in REQUESTS.values():
+                        if req.get("device_id") == device_id and req.get("status") == "pending":
+                            req["status"] = "allowed"
+                            req["updated"] = now
+                            req["decided_at"] = now
+                            req["allow_until"] = now + REQUEST_ALLOW_TTL
+                            req["token"] = entry["token"]
+                    changed = True
+                elif decision in ("block", "blacklist"):
+                    if not name:
+                        existing = next(
+                            (b for b in STATE.get("blocked") or [] if b.get("id") == device_id),
+                            None,
+                        )
+                        name = (existing or {}).get("name") or "Device"
+                    _add_blocked_locked(device_id, name, kind, now)
+                    for req in REQUESTS.values():
+                        if req.get("device_id") == device_id and req.get("status") == "pending":
+                            req["status"] = "blocked"
+                            req["updated"] = now
+                            req["decided_at"] = now
+                            req.pop("token", None)
+                    changed = True
+                elif decision in ("untrust", "remove", "forget"):
+                    changed = _remove_trusted_locked(device_id) > 0
+                elif decision == "unblock":
+                    changed = _remove_blocked_locked(device_id) > 0
+                else:
+                    return self._send_json(400, {"ok": False, "error": "bad_decision"})
+                if changed:
+                    save_state()
+                trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
+                blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
+            log(f"device {device_id!r}: {decision}")
+            return self._send_json(200, {"ok": True, "trusted": trusted, "blocked": blocked})
         if path == "/v1/admin/request":
             rid = str(data.get("id") or "").strip()
-            if "allow" in data:
-                allow = bool(data.get("allow"))
+            if "decision" in data:
+                decision = str(data.get("decision") or "").strip().lower()
+            elif "allow" in data:
+                decision = "once" if data.get("allow") else "deny"
             else:
-                allow = str(data.get("decision") or "").strip().lower() in ("allow", "allowed", "yes", "true", "1")
+                decision = ""
+            if decision in ("allow", "allowed", "yes", "true", "1"):
+                decision = "once"
+            if decision in ("deny", "denied", "no", "false", "0", "reject"):
+                decision = "deny"
             now = time.time()
             with LOCK:
                 _prune_requests_locked(now)
@@ -1847,17 +2389,39 @@ class Handler(BaseHTTPRequestHandler):
                 if req is None:
                     return self._send_json(404, {"ok": False, "error": "not_found"})
                 if req.get("status") == "pending":
-                    if allow:
+                    device_id = str(req.get("device_id") or "")
+                    name = str(req.get("name") or "Phone")
+                    kind = str(req.get("kind") or "android")
+                    if decision == "once":
                         req["status"] = "allowed"
                         req["allow_until"] = now + REQUEST_ALLOW_TTL
-                    else:
+                        req.pop("token", None)
+                    elif decision == "trust":
+                        entry = _add_trusted_locked(device_id, name, kind, now)
+                        req["status"] = "allowed"
+                        req["allow_until"] = now + REQUEST_ALLOW_TTL
+                        req["token"] = entry["token"]
+                    elif decision == "block":
+                        _add_blocked_locked(device_id, name, kind, now)
+                        req["status"] = "blocked"
+                        req["allow_until"] = 0.0
+                        req.pop("token", None)
+                    elif decision == "deny":
                         req["status"] = "denied"
+                    else:
+                        return self._send_json(400, {"ok": False, "error": "bad_decision"})
                     req["updated"] = now
                     req["decided_at"] = now
+                    save_state()
                 status = req.get("status")
                 name = req.get("name") or "Phone"
+                trusted = [_public_trusted(e) for e in STATE.get("trusted") or []]
+                blocked = [_public_blocked(e) for e in STATE.get("blocked") or []]
             log(f"transfer request {rid} from {name!r}: {status}")
-            return self._send_json(200, {"ok": True, "id": rid, "status": status})
+            return self._send_json(
+                200,
+                {"ok": True, "id": rid, "status": status, "trusted": trusted, "blocked": blocked},
+            )
         if path == "/v1/admin/name":
             name = str(data.get("name", "")).strip()[:48]
             if not name:
@@ -1909,6 +2473,38 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["appearance"] = current
                 save_state()
             return self._send_json(200, {"ok": True, "appearance": current})
+        if path == "/v1/admin/queue":
+            if data.get("clear"):
+                with LOCK:
+                    STAGED.clear()
+            remove = normalize_local_path(data.get("remove")) if data.get("remove") else ""
+            if remove:
+                with LOCK:
+                    STAGED[:] = [p for p in STAGED if p != remove]
+            raw_paths = data.get("paths") or data.get("files") or []
+            if isinstance(raw_paths, list):
+                with LOCK:
+                    for raw in raw_paths:
+                        item = normalize_local_path(raw)
+                        if not item or not os.path.exists(item):
+                            continue
+                        if item in STAGED:
+                            continue
+                        if len(STAGED) >= STAGED_MAX:
+                            break
+                        STAGED.append(item)
+            return self._send_json(200, {"ok": True, "staged": staged_public()})
+        if path == "/v1/admin/pick_send_folder":
+            try:
+                paths = _pick_paths("folder")
+            except RuntimeError as exc:
+                return self._send_json(500, {"ok": False, "error": str(exc)})
+            if not paths:
+                return self._send_json(200, {"ok": True, "cancelled": True})
+            target = expand_path(paths[0])
+            if not os.path.isdir(target):
+                return self._send_json(400, {"ok": False, "error": "folder_not_found"})
+            return self._send_json(200, {"ok": True, "cancelled": False, "paths": [target]})
         if path == "/v1/admin/pick_files":
             try:
                 paths = _pick_paths("files")
@@ -1938,15 +2534,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "cancelled": False, "receive_dir": target})
         if path == "/v1/admin/send":
             raw_files = data.get("files") or data.get("paths") or []
-            device = data.get("device") or {}
-            if not isinstance(raw_files, list) or not isinstance(device, dict):
+            device = data.get("device") if isinstance(data.get("device"), dict) else {}
+            if not isinstance(raw_files, list):
                 return self._send_json(400, {"ok": False, "error": "bad_request"})
-            paths = [expand_path(str(p)) for p in raw_files if str(p).strip()]
+            paths = []
+            for raw in raw_files:
+                item = normalize_local_path(raw)
+                if item and os.path.exists(item) and item not in paths:
+                    paths.append(item)
+            staged_used = bool(data.get("staged"))
+            if staged_used:
+                for staged_item in staged_public():
+                    if os.path.exists(staged_item["path"]) and staged_item["path"] not in paths:
+                        paths.append(staged_item["path"])
             if not paths or len(paths) > 100:
                 return self._send_json(400, {"ok": False, "error": "bad_files"})
             for item in paths:
-                if not os.path.isfile(item):
+                if not (os.path.isfile(item) or os.path.isdir(item)):
                     return self._send_json(400, {"ok": False, "error": "file_not_found"})
+            device_id = str(data.get("device_id") or device.get("id") or "").strip()
             host = str(device.get("host") or "").strip()
             token = str(device.get("token") or "").strip()
             try:
@@ -1954,21 +2560,35 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 phone_port = 0
             if not host or not token or phone_port <= 0:
-                return self._send_json(400, {"ok": False, "error": "bad_device"})
+                if not device_id:
+                    return self._send_json(400, {"ok": False, "error": "bad_device"})
+                nearby = nearby_devices(refresh=True)
+                match = next((item for item in nearby if item.get("id") == device_id), None)
+                if match is None:
+                    return self._send_json(404, {"ok": False, "error": "device_not_found"})
+                host = str(match.get("host") or "")
+                phone_port = int(match.get("port") or 0)
+                token = str(match.get("token") or "")
+                target = {
+                    "id": str(match.get("id") or device_id),
+                    "name": str(match.get("name") or "Android"),
+                    "host": host,
+                    "port": phone_port,
+                    "token": token,
+                }
+            else:
+                target = {
+                    "id": device_id,
+                    "name": str(device.get("name") or "Android"),
+                    "host": host,
+                    "port": phone_port,
+                    "token": token,
+                }
             with LOCK:
                 if SEND_JOB.get("active"):
                     return self._send_json(409, {"ok": False, "error": "already_sending"})
-            target = {
-                "id": str(device.get("id") or ""),
-                "name": str(device.get("name") or "Android"),
-                "host": host,
-                "port": phone_port,
-                "token": token,
-            }
-            with LOCK:
-                target["paired"] = any(
-                    str(d.get("id") or "") == target["id"] for d in STATE.get("devices") or []
-                )
+                if staged_used:
+                    STAGED.clear()
             threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
             return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
         if path == "/v1/admin/update/check":
@@ -2049,7 +2669,9 @@ def udp_loop(port, stop_event):
                     "name": STATE["name"],
                     "id": STATE["id"],
                     "port": listening_port(),
-                    "proto": 1,
+                    "kind": "pc",
+                    "proto": 2,
+                    "version": VERSION,
                 }
             message = UDP_HELLO_PREFIX + json.dumps(payload, separators=(",", ":"))
             try:

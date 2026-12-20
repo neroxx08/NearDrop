@@ -1,107 +1,118 @@
-# NearDrop for Linux (PC)
+# NearDrop for Linux (PC) — 1.2.0
 
-Current PC version: **1.0.3** (Linux release `linux-v1.0.3`). The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux bar widget** that is the whole control surface and the receive display.
+NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
 ## Files
 
-- `neardropd` — Python 3 background service: UDP discovery, pairing, HTTP receive/send, unpaired transfer requests, updates, DMS IPC and a loopback admin API.
-- `neardropctl` — CLI fallback (`status`, `code`, `new-code`, `folder`, `unpair`, `check-update`, …).
-- `dms-plugin/NearDrop/` — QML/Qt Quick DMS/Dux plugin: `NearDropWidget.qml`, `NearDropSettings.qml`, `plugin.json`.
-- `install.sh` / `uninstall.sh` — installer/manager and uninstaller.
+- `neardropd` — Python 3 background service: UDP discovery, trusted/blocked devices, requests, HTTP receive/send, folder zipping/extraction, updates, DMS IPC and a loopback admin API.
+- `neardropctl` — CLI fallback (`status`, `send`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`).
+- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml`, `NearDropPill.qml`, `NearDropPopout.qml`, `NearDropSettings.qml`, `plugin.json`.
+- `install.sh` / `uninstall.sh` — installer/manager and uninstaller. `install.sh` also adds **Send with NearDrop** to Dolphin, Nautilus (Scripts menu) and Nemo.
 - `systemd/neardropd.service` — user service unit.
 
-The full-screen `neardrop-overlay` process, the separate GTK settings app (`neardrop-app`/`neardrop-ui`), the web UI and clipboard support are removed. The service and CLI use only the Python 3 standard library; no GTK3, PyGObject, gtk-layer-shell, browser or notification tool is needed.
+Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.0.3
+## What is new in 1.2.0
 
-- **Full-screen overlay removed.** Receiving and "Ready to receive…" now live in the widget only, so nothing covers the desktop while you work. Upgrading removes any old `neardrop-overlay` binary; GTK/layer-shell are no longer installed or checked.
-- **Unpaired transfers with Allow / Deny.**
-  - **Phone → PC:** an unpaired Android phone sends `POST /v1/request`. The widget Receive tab (and the capsule) shows a Transfer request card with **Deny** / **Allow**; the phone polls `GET /v1/request` and uploads only after **Allow**, using `X-NearDrop-Request`. Paired phones keep sending directly with no prompt.
-  - **PC → phone:** when the selected nearby phone is not paired with this PC, sending first asks the phone (`POST /v1/request` with the discovery session token). The capsule and Send card show `?` / "Waiting for the phone…" until the request is allowed or denied on Android. Paired phones receive directly.
-- **Capsule fixed and upgraded.** The capsule now sets `implicitWidth`/`implicitHeight` on its root item, so DMS reserves the right width and it no longer overlaps the clock/date. It shows **“Receiving… 42% · 2.3 MB/s”** with a live ring, a **`?`** with the request context while an allow/deny request is pending or waiting for phone approval, and the green **Received** check when a batch finishes. The vertical capsule shows the ring/percent or `?` too.
-- **Receive animation in the widget.** When files arrive, stars and sparks flow into the ring, the halo pulses and the ring gently breathes. The Send card keeps its outgoing star animation.
-- **Android-like interface.** Near-black glass cards (`#0D0E12` / `#08090C`), soft icy accent (`#7DD3FC` default), stronger rounded cards (20–28 px), pill buttons and chips, compact section labels and clearer transfer-request styling, aligned with the Android app.
-- **Version 1.0.3.**
+- **Trusted devices replace paired devices.** There are no pairing codes anymore. The incoming whitelist is **Trusted**, the incoming blacklist is **Blocked**. Old `paired` entries are reset once on upgrade (no migration): the trusted list starts empty and devices ask again.
+- **Allow once / Always trust / Block.** An unknown device asks with `POST /v1/request`. The widget shows a simple card with **Allow once**, **Always trust** and **Block**. Blocked devices are refused immediately. Trusted devices are allowed with no prompt. Legacy `/v1/pair` answers HTTP 410 with a clear message.
+- **One clean pill.** The bar pill shows a short icon + state: `NearDrop`, `Receiving 42%`, `Sending 88%`, `?`, `Received`, `Sent`, `1 ready`, `Offline`… Its width is hard-capped (128 px horizontal, 58 px vertical) and measured from the text so it never overflows the bar; long states elide, and the vertical pill shortens progress to `42%`. It has a state pop, busy rotation, attention halo and a drop highlight. Dragging files onto the pill highlights it and opens the popout after a short hover; dropping queues them and opens the popout.
+- **One stacked-card popout.** No tabs: Receive/hero progress, pending requests with 3 buttons, Send (staged files + nearby devices with **Send / Trust / Block / Untrust / Unblock**), live receive + recent files, Trusted devices, Blocked devices, This PC (name, address, save folder) and Updates.
+- **Everything from the widget.** Pick files or a folder, remove/clear staged items, send, trust/untrust, block/unblock, resolve requests, open the save folder or a received file, rename the PC, change the save folder, check for and install updates.
+- **Fast send.** Right-click **Send with NearDrop** in Dolphin/Nautilus/Nemo, or drag & drop files/folders onto the bar pill or the Send card. Sending starts from the staged list with one tap.
+- **Folders.** A folder is zipped on send with `X-NearDrop-Archive: folder`; the receiver extracts it safely (zip-slip protected) into a single new folder and keeps the zip if extraction fails. Folders work PC → PC, PC → phone and phone → PC.
+- **Material 3 Expressive theme.** Light/dark and accent follow DMS/Dux via `Theme` roles; all text is in English.
+- **Version 1.2.0.**
 
 ## Install
 
-Requirements: Linux with Python 3 and systemd user services, `curl`, and DMS or Dux Shell with plugins for the widget. `firewalld` is optional: `install.sh` opens `8787/tcp` and `8787/udp` when it is active; with other firewalls (for example `ufw`) open those ports yourself.
+Requirements: Linux with Python 3, systemd user services, `curl`, and DMS or Dux 2.x with plugins. `firewalld` is optional; `install.sh` opens `8787/tcp` and `8787/udp` when it is active. With `ufw` or another firewall, open those ports yourself.
 
 ```bash
-tar -xzf NearDrop-linux-1.0.3.tar.gz
-cd NearDrop-linux-1.0.3
+tar -xzf NearDrop-linux-1.2.0.tar.gz
+cd NearDrop-linux-1.2.0
 ./install.sh
 ```
 
 With no argument a menu opens. The same actions work as commands:
 
 ```bash
-./install.sh install      # install or update everything (programs, plugin, service)
+./install.sh install      # install or update everything (programs, plugin, service, menus)
 ./install.sh update       # update to this folder and restart the service
 ./install.sh plugin       # reinstall the DMS plugin only
 ./install.sh status       # versions: folder, installed files, service, plugin
 ./install.sh doctor       # full check: versions, service, plugin, firewall
-./install.sh uninstall    # remove NearDrop (keeps settings and files)
+./install.sh uninstall    # remove NearDrop (keeps config and received files)
 ```
 
-After installing the plugin, open DMS Settings → Plugins → Scan for Plugins and enable **NearDrop**. The plugin settings only hold the service port (default `8787`).
+After installing the plugin: DMS Settings → Plugins → Scan for Plugins, then enable **NearDrop**. The plugin settings only hold the service port (default `8787`).
 
-To update later: widget → **Settings → Check now → Install update** (settings and received files are kept, the service restarts), or download the new `linux-v` archive and run `./install.sh update`.
+To update later: widget → **Updates → Check for updates → Install**, or download a new `linux-v` archive and run `./install.sh update`.
 
 ## Using the widget
 
-Click the capsule in the bar to open the popout with four tabs:
+Click the pill to open the single stacked-card popout:
 
-- **Receive** — transfer request banner with **Deny** / **Allow** for unpaired phones, animated ring with percent, speed, size and source while receiving, **Show in folder**, **Send files**, and recent files (click to open).
-- **Send** — nearby Android phones on the same Wi-Fi with **Scan**, each tagged **Paired** or **Not paired · Allow on phone**. The starry Send/drop card accepts drag & drop; **Add files** opens the system picker; sending to an unpaired phone shows `?` and waits for approval on the phone.
-- **Devices** — pairing code in six boxes, **Copy code** / **New code**, PC address, inline rename, paired phones with two-click **Unpair**.
-- **Settings** — **Updates** (automatic check at service start, cached 24 h, **Check now**, red dot when available, **Install update**), **This PC** (name, pair code, save folder with **Change** picker and **Open**, address, port), **Appearance** (Dark/Light/System, accent Ocean/Violet/Emerald/Sunset, animation speed Slow/Normal/Fast, stars Few/Normal/Many), **Paired phones**.
+- **Receiving / Notice** — live progress with percent, size, speed and source; update notice.
+- **Requests** — unknown device card with **Allow once**, **Always trust**, **Block**.
+- **Send** — staged files/folders, **Add files**, **Add folder**, **Clear list**, **Nearby devices** with **Send**, **Trust** / **Untrust**, **Block** / **Unblock**.
+- **Receive** — live card + recent files (open a file or the save folder).
+- **Trusted devices** — whitelist with **Untrust** and **Block**.
+- **Blocked devices** — blacklist with **Unblock**.
+- **This PC** — PC name, address, version, save folder (**Change folder**, **Open folder**).
+- **Updates** — **Check for updates**, **Install vX.Y.Z** when available.
 
-The widget polls the local service with `XMLHttpRequest` (160 ms while receiving, sending, preparing or waiting for a transfer request; 900 ms on Devices while busy; 1200 ms idle) and writes each value only when it changes.
+The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nearby while open).
 
-### Capsule states
+### Pill states
 
 | State | Shows |
 | --- | --- |
-| Idle / offline | `NearDrop` / `NearDrop off` with the Send glyph |
-| Receiving | Live ring + `Receiving… 42%` + live speed |
-| Unpaired request pending | `?` badge + `<Phone> asks to send files ?` |
-| PC → phone waiting for approval | `?` badge + `Waiting for phone approval ?` |
-| Batch received | Green ring/check + `Received` / `N received` for a few seconds |
-| Update available | Red dot on the capsule and Settings tab |
+| Idle / offline | `NearDrop` / `Offline` |
+| Receiving / sending | `Receiving 42%` / `Sending 88%` |
+| Waiting for the phone | `Waiting` |
+| Request pending | `?` |
+| Sent / received batch | `Sent` / `Received` |
+| Staged files | `1 ready` |
+| Update badge in popout | Updates card / notice |
 
-## Pair and send
+## Trust and send
 
 1. Both devices on the same Wi-Fi network (avoid guest networks with client isolation).
-2. Pair: PC widget **Devices** / **Settings** shows the 6-digit code; on Android open **Settings → Devices → Pair a PC**, pick the PC (or type its IP) and enter the code.
-3. Phone → PC: on the phone open **Send**, pick files, keep **Local** selected and pick the PC. With a paired PC it sends immediately; with an unpaired PC the widget asks **Allow / Deny** (or the phone sends directly when unpaired transfers are allowed by the request flow).
-4. PC → phone: in the widget **Send**, select the phone (tap **Scan** if needed), add files, tap **Send**. A paired phone receives directly; an unpaired phone asks for Allow on the phone.
-5. Received files are saved in the save folder (`~/Pictures/NearDrop` by default). `neardropctl status` shows paths, device info and recent files.
+2. On the phone, share or pick files and send to the PC. The PC pill shows `?` and the popout shows a request with **Allow once**, **Always trust** and **Block**.
+   - **Allow once**: accepts this request only.
+   - **Always trust**: adds the device to the incoming whitelist and returns a trust token; next sends go straight through.
+   - **Block**: adds the device to the blacklist; all its incoming transfers are refused (`blocked`).
+3. PC → phone: in the widget **Send**, add files/folder, pick a nearby Android phone, tap **Send**. If the phone does not trust this PC yet, the phone shows **Allow once / Always trust / Block**; the PC pill shows `Waiting`, then sending progress. After **Always trust** the PC saves the phone's token and sends directly next time.
+4. Quick send on the PC: right-click files/folders → **Send with NearDrop** (Dolphin/Nautilus/Nemo), or drop them on the pill/Send card. They appear in **Send** as staged files; pick a phone and tap **Send**.
+5. Files arrive in the save folder (`~/Pictures/NearDrop` by default). Folders sent from a phone are extracted into their own folder.
 
-While a paired Android phone has this PC selected in **Send → Local**, it sends `POST /v1/prepare {"active": true}` every 2 s; the widget shows **“Ready to receive…”** in the Receive tab and drops it after 6 s without a heartbeat or immediately on `active: false`. Nothing opens on the desktop.
+If the phone does not see the PC, check the Wi-Fi and the PC address shown in **This PC** / `neardropctl status`.
 
-## Protocol and API
+## Protocol summary (1.2)
 
-- **Discovery** — UDP broadcast on port `8787`. `NEARDROP_DISCOVER_V1` gets `NEARDROP_HELLO_V1 {json}`: PC `{name,id,port,proto}`; Android `{id,name,port,kind:"android",token}`.
-- **Pairing** — `POST /v1/pair` with the 6-digit code; returns a per-phone token and rotates the code.
-- **Unpaired requests** — `POST /v1/request` with `{device_id, device_name, files, bytes, first_file}` returns `{ok, id, status}` (`pending`/`allowed`); `GET /v1/request?id=…` returns the current status; paired devices get `allowed` immediately. `POST /v1/admin/request` with `{id, allow}` (loopback only) accepts or refuses. An unpaired upload needs headers `X-NearDrop-Request: <id>` and `X-NearDrop-Device: <phone id>` within 180 s of approval.
-- **Transfers** — `POST /v1/transfer` (paired: `X-NearDrop-Device` + `X-NearDrop-Token`; unpaired: request id above) with `X-NearDrop-Name` (base64), `X-NearDrop-Mime`, `X-NearDrop-From`, optional batch headers `X-NearDrop-Batch*`. PC → phone uses the same endpoint on Android with the discovery session token, `X-NearDrop-Kind: pc`, and `X-NearDrop-Request` for an unpaired phone.
-- **Ready to receive** — `POST /v1/prepare {"active": true|false}` with paired device headers; state only (no overlay).
-- **Loopback admin API** — used by the widget and `neardropctl`: `/v1/admin/status`, `/pill`, `/file`, `/open`, `/code`, `/unpair`, `/name`, `/receive_dir`, `/appearance`, `/pick_files`, `/pick_folder`, `/nearby`, `/send`, `/request`, `/update/check`, `/update/install`.
-- **Updates** — the daemon checks GitHub `linux-v` releases (automatic at service start, cached 24 h, or **Check now**), downloads the archive, validates its paths, runs `install.sh update` and restarts.
+- **Discovery** — UDP broadcast on port 8787. `NEARDROP_DISCOVER_V1`; replies use `NEARDROP_HELLO_V1 {…}` with `kind: "pc"` or `"android"`, id, name, port and (Android) session token. `/v1/info` returns id, name, port, kind, proto `2`, version.
+- **Requests** — `POST /v1/request` with `{device_id, device_name, kind, files, bytes, first_file}`:
+  - blocked → HTTP 200 `{ok:false,status:"blocked",error:"blocked"}`;
+  - trusted → `{ok:true,status:"allowed",token:"…"}` (token lets the sender upload directly next time);
+  - unknown → `{ok:true,id,status:"pending"}`.
+  - `GET /v1/request?id=…&device=…` returns `status` and `token` when allowed.
+- **Admin** — `POST /v1/admin/request {id, decision:"once"|"trust"|"block"|"deny"}`; `POST /v1/admin/trust {device_id, name, kind, decision:"trust"|"block"|"untrust"|"unblock"}`; legacy `{id, allow:true|false}` and `/v1/admin/unpair` still work.
+- **Transfers** — `POST /v1/transfer` with headers `X-NearDrop-Device`, `X-NearDrop-Token` (trust token), or `X-NearDrop-Request` for an approved request; `X-NearDrop-Kind`, `X-NearDrop-Name` (base64), `X-NearDrop-Mime`, `X-NearDrop-From`, optional batch headers and `X-NearDrop-Archive: folder` for zipped folders. Blocked devices get HTTP 403 `blocked`.
+- **Pairing** — `POST /v1/pair` and `/v1/admin/code` return HTTP 410 `pairing_removed`.
+- **Loopback admin API** — `/v1/admin/status`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/install`, `/hold`, `/file`.
+- **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` and restarts.
 
 ## Files and troubleshooting
 
-- Config and paired phones: `~/.config/neardrop/config.json` (mode 600, also appearance).
-- Received files: `~/Pictures/NearDrop` by default; change in **Settings → Save folder → Change** or with `neardropctl folder <path>`.
+- Config, trusted/blocked lists and peer tokens: `~/.config/neardrop/config.json` (mode 600).
+- Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check DMS has loaded the plugin (version 1.0.3) from `~/.config/dms/plugins/NearDrop/plugin.json`.
-- Firewall: open `8787/tcp` and `8787/udp` (for example `sudo ufw allow 8787` or `./install.sh firewall` for firewalld).
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.2.0) and that DMS 2.x/Dux is running.
+- Firewall: open `8787/tcp` and `8787/udp` (for example `sudo ufw allow 8787`, or `./install.sh firewall` for firewalld).
 
 ## Verification and limits
 
-- Daemon protocol was tested against real local HTTP clients: paired auto-allow and direct upload, unpaired pending → Allow/Deny → upload or 403, PC → fake unpaired phone request/poll/upload with `X-NearDrop-Kind: pc` and `X-NearDrop-Request`, pill visibility while waiting (28 checks passed).
-- The QML widget was exercised in an offscreen Qt Quick runtime with DMS API stubs and the real daemon: popout tabs, capsule states (idle, receiving with percent/speed, request `?`, waiting `?`, done), Allow/Deny banner through `/v1/admin/request`, slow unpaired upload receive animation, drag & drop, appearance, update check, pairing/unpair and real PC → phone send; zero QML errors and zero layout warnings. It was **not** loaded inside a live DMS/Dux session on a real desktop here, so visual integration with the actual bar and its neighbouring widgets should be checked on the desktop.
-- Wayland overlay/layer-shell is no longer used.
-- Android HyperIsland/notification focus extras are best-effort and could not be tested on a real HyperOS device here; Android always keeps the standard ongoing/request notification fallback.
+- The daemon 1.2 was tested locally with a full protocol harness: schema reset, `/v1/pair` 410, pending → once/trust/block/unblock, blocked refusal, zip-slip safe folder extraction, folder send/receive, staged queue/send, peer token reuse and revocation with one retry (all checks passed).
+- The QML plugin was rendered in an offscreen Qt Quick runtime with API stubs and the real daemon: pill widths stay inside 128 px horizontal / 58 px vertical, the stacked-card popout renders, and the widget's real XHR flow was exercised (status poll, file drop → staged + popout auto-open, pending request `?`, clear, offline pill). **It was not loaded inside a live DMS/Dux session on a real desktop**, so bar integration, theme accents and drag & drop from a real file manager should be checked on the desktop.

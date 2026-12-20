@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.2.0",
+            summary = "NearDrop 1.2 replaces pairing with trusted devices: a whitelist (Always trust) and a blacklist (Block), simple requests with Allow once / Always trust / Block, and AirDrop-like sends that remember trusted devices.",
+            changes = listOf(
+                "Pairing codes are removed. Devices now ask with Allow once / Always trust / Block in the Receive tab, in notifications and on the PC widget.",
+                "Trusted devices (whitelist): devices you trust can send files without asking. Manage them in Settings → Devices or via Trust in Add device.",
+                "Blocked devices (blacklist): every incoming transfer from a blocked device is refused; unblock it at any time in Settings → Devices.",
+                "Nearby devices can be added, trusted or blocked from the new Add device sheet, or by typing a PC address; no pairing code is needed.",
+                "Folders sent from a PC are extracted safely into Downloads/NearDrop/<folder>/ on this phone.",
+                "The old paired-device list is reset once on update (trust model changed); received files, phone name and settings are kept.",
+                "Sending to a trusted PC or Android phone is direct with a saved trust token; unknown devices ask once and then send after Allow once or Always trust.",
+                "Version 1.2.0 (versionCode 55).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.0.4",
             summary = "NearDrop 1.0.4 adds a draggable Material 3 Expressive tab selector: the pill follows your finger, snaps to the nearest tab and ticks with haptics. Tapping a tab still works.",
             changes = listOf(

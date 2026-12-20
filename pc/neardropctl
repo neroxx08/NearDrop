@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Small command line helper for the NearDrop Fedora service."""
+"""Command line helper for the NearDrop Linux service (DMS / Dux 2.x)."""
 
 import json
 import os
-import shutil
-import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
-VERSION = "1.0.3"
+VERSION = "1.2.0"
 
 
 def config_port():
@@ -32,8 +31,16 @@ def request(path, payload=None):
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(base + path, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=3) as response:
+        with urllib.request.urlopen(req, timeout=4) as response:
             return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode("utf-8"))
+        except Exception:
+            payload = {}
+        message = payload.get("message") or payload.get("error") or f"HTTP {exc.code}"
+        print(f"NearDrop: {message}", file=sys.stderr)
+        sys.exit(1)
     except urllib.error.URLError as exc:
         print(
             f"NearDrop service is not reachable ({exc.reason}). "
@@ -43,23 +50,99 @@ def request(path, payload=None):
         sys.exit(1)
 
 
+def local_path(raw):
+    text = raw.strip()
+    if text.startswith("file://"):
+        text = urllib.parse.unquote(urllib.parse.urlparse(text).path)
+    return os.path.abspath(os.path.expanduser(text))
+
+
+def find_request(status, target):
+    requests = status.get("requests") or []
+    exact = [r for r in requests if r.get("id") == target]
+    if exact:
+        return exact[0]
+    lowered = target.lower()
+    by_name = [r for r in requests if (r.get("name") or "").lower() == lowered]
+    return by_name[0] if len(by_name) == 1 else None
+
+
+def find_device(status, target, include_nearby=True):
+    candidates = []
+    for key in ("trusted", "blocked"):
+        for device in status.get(key) or []:
+            candidates.append(device)
+    if include_nearby:
+        nearby = request("/nearby?refresh=1").get("devices") or []
+        candidates.extend(nearby)
+    exact = [d for d in candidates if d.get("id") == target]
+    if exact:
+        return exact[0]
+    lowered = target.lower()
+    by_name = [d for d in candidates if (d.get("name") or "").lower() == lowered]
+    return by_name[0] if len(by_name) == 1 else None
+
+
+def print_trusted(status):
+    trusted = status.get("trusted") or []
+    if not trusted:
+        print("  trusted   : none")
+    else:
+        print("  trusted   :")
+        for device in trusted:
+            kind = device.get("kind") or "android"
+            print(f"    - {device.get('name')} ({device.get('id')}, {kind})")
+
+
+def print_blocked(status):
+    blocked = status.get("blocked") or []
+    if not blocked:
+        print("  blocked   : none")
+    else:
+        print("  blocked   :")
+        for device in blocked:
+            kind = device.get("kind") or "android"
+            print(f"    - {device.get('name')} ({device.get('id')}, {kind})")
+
+
+def print_requests(requests):
+    if not requests:
+        print("  requests  : none")
+    else:
+        print("  requests  :")
+        for req in requests:
+            files = req.get("files") or 1
+            first = req.get("first_file") or ""
+            extra = f", first: {first}" if first else ""
+            print(
+                f"    - {req.get('id')}  {req.get('name')}  "
+                f"({files} file{'s' if files != 1 else ''}{extra})"
+            )
+            print("        allow / deny / always / block " + str(req.get("id")))
+
+
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else "status"
+    target = " ".join(args[1:]).strip()
+
     if cmd == "status":
         status = request("/status")
         print(f"NearDrop {status.get('version')} - {status.get('name')}  (neardropctl {VERSION})")
         addresses = ", ".join(status.get("addresses") or []) or "no network"
         print(f"  address   : {addresses} (port {status.get('port')})")
-        print(f"  pair code : {status.get('code')}")
         print(f"  folder    : {status.get('receive_dir')}")
-        devices = status.get("devices") or []
-        if not devices:
-            print("  paired    : none")
+        print_trusted(status)
+        print_blocked(status)
+        staged = status.get("staged") or []
+        if staged:
+            print("  staged    :")
+            for item in staged:
+                kind = "folder" if item.get("is_dir") else "file"
+                print(f"    - {item.get('name')} ({kind})")
         else:
-            print("  paired    :")
-            for device in devices:
-                print(f"    - {device.get('name')} ({device.get('id')})")
+            print("  staged    : none")
+        print_requests(status.get("requests") or [])
         transfer = status.get("transfer") or {}
         if transfer.get("active"):
             percent = transfer.get("overall_percent")
@@ -69,6 +152,15 @@ def main():
                 f"({transfer.get('index')}/{transfer.get('total')}, {pct_text}, "
                 f"{transfer.get('speed', 0) / 1024:.0f} KB/s) from {transfer.get('from')}"
             )
+        send = status.get("send") or {}
+        if send.get("active"):
+            state = "waiting for the phone" if send.get("waiting") else f"{send.get('percent', 0):.0f}%"
+            print(f"  sending   : {send.get('file')} to {send.get('to')} ({state})")
+        elif send.get("finished_at"):
+            if send.get("error"):
+                print(f"  last send : failed ({send.get('error')})")
+            elif send.get("done"):
+                print(f"  last send : sent to {send.get('to')}")
         recent = status.get("recent") or []
         if recent:
             print("  recent    :")
@@ -83,29 +175,117 @@ def main():
                 "warning: neardropctl and the service versions differ; run ./install.sh update",
                 file=sys.stderr,
             )
-    elif cmd == "code":
-        result = request("/code", {})
-        print(result.get("code", ""))
-    elif cmd == "unpair":
-        if len(args) < 2:
-            print("usage: neardropctl unpair <name or id>", file=sys.stderr)
+    elif cmd == "send":
+        if not args[1:]:
+            print("usage: neardropctl send <file or folder>...", file=sys.stderr)
+            sys.exit(2)
+        paths = []
+        for raw in args[1:]:
+            if raw.startswith("--"):
+                continue
+            path = local_path(raw)
+            if os.path.exists(path):
+                paths.append(path)
+        if not paths:
+            print("NearDrop: no existing file or folder to send", file=sys.stderr)
+            sys.exit(1)
+        result = request("/queue", {"paths": paths})
+        staged = result.get("staged") or []
+        print(f"{len(staged)} item{'s' if len(staged) != 1 else ''} ready to send. Pick a device in the NearDrop widget.")
+    elif cmd == "clear":
+        request("/queue", {"clear": True})
+        print("staged files cleared")
+    elif cmd == "requests":
+        print_requests(request("/status").get("requests") or [])
+    elif cmd == "trusted":
+        print_trusted(request("/status"))
+    elif cmd == "blocked":
+        print_blocked(request("/status"))
+    elif cmd == "trust":
+        if not target:
+            print("usage: neardropctl trust <name or id>", file=sys.stderr)
             sys.exit(2)
         status = request("/status")
-        target = args[1]
-        match = next(
-            (
-                device
-                for device in (status.get("devices") or [])
-                if device.get("id") == target
-                or (device.get("name") or "").lower() == target.lower()
-            ),
-            None,
-        )
-        if match is None:
-            print(f"no paired device matches {target!r}", file=sys.stderr)
+        device = find_device(status, target)
+        if device is None:
+            print(f"no nearby or known device matches {target!r}", file=sys.stderr)
             sys.exit(1)
-        request("/unpair", {"id": match.get("id")})
-        print(f"unpaired {match.get('name')}")
+        result = request(
+            "/trust",
+            {
+                "device_id": device.get("id"),
+                "name": device.get("name"),
+                "kind": device.get("kind") or "android",
+                "decision": "trust",
+            },
+        )
+        print(f"trusted {device.get('name')}")
+        print_trusted(result)
+    elif cmd in ("untrust", "forget"):
+        if not target:
+            print("usage: neardropctl untrust <name or id>", file=sys.stderr)
+            sys.exit(2)
+        status = request("/status")
+        device = find_device(status, target, include_nearby=False)
+        if device is None:
+            print(f"no trusted device matches {target!r}", file=sys.stderr)
+            sys.exit(1)
+        result = request("/trust", {"device_id": device.get("id"), "decision": "untrust"})
+        print(f"removed {device.get('name')} from trusted devices")
+        print_trusted(result)
+    elif cmd == "block":
+        if not target:
+            print("usage: neardropctl block <name or id>", file=sys.stderr)
+            sys.exit(2)
+        status = request("/status")
+        pending = find_request(status, target)
+        if pending is not None:
+            result = request("/request", {"id": pending.get("id"), "decision": "block"})
+            print(f"blocked {pending.get('name')}")
+            print_blocked(result)
+            return
+        device = find_device(status, target)
+        if device is None:
+            print(f"no nearby or known device matches {target!r}", file=sys.stderr)
+            sys.exit(1)
+        result = request(
+            "/trust",
+            {
+                "device_id": device.get("id"),
+                "name": device.get("name"),
+                "kind": device.get("kind") or "android",
+                "decision": "block",
+            },
+        )
+        print(f"blocked {device.get('name')}")
+        print_blocked(result)
+    elif cmd == "unblock":
+        if not target:
+            print("usage: neardropctl unblock <name or id>", file=sys.stderr)
+            sys.exit(2)
+        status = request("/status")
+        device = find_device(status, target, include_nearby=False)
+        if device is None:
+            print(f"no blocked device matches {target!r}", file=sys.stderr)
+            sys.exit(1)
+        result = request("/trust", {"device_id": device.get("id"), "decision": "unblock"})
+        print(f"unblocked {device.get('name')}")
+        print_blocked(result)
+    elif cmd in ("allow", "deny", "always"):
+        if not target:
+            print(f"usage: neardropctl {cmd} <request id or device name>", file=sys.stderr)
+            sys.exit(2)
+        status = request("/status")
+        pending = find_request(status, target)
+        if pending is None:
+            print(f"no pending request matches {target!r}", file=sys.stderr)
+            sys.exit(1)
+        decision = {"allow": "once", "deny": "deny", "always": "trust"}[cmd]
+        result = request("/request", {"id": pending.get("id"), "decision": decision})
+        word = {"allow": "allowed once", "deny": "denied", "always": "always trusted"}[cmd]
+        print(f"{word}: {pending.get('name')} ({result.get('status')})")
+        if cmd == "always":
+            print_trusted(result)
     elif cmd == "name":
         if len(args) < 2:
             print("usage: neardropctl name <new name>", file=sys.stderr)
@@ -131,7 +311,12 @@ def main():
         else:
             print(f"NearDrop {VERSION} is up to date")
     else:
-        print("usage: neardropctl [status|version|code|folder [path]|unpair <name|id>|name <new name>|check-update]")
+        print(
+            "usage: neardropctl [status|version|send <paths>...|clear|requests|"
+            "allow <req>|deny <req>|always <req>|trust <device>|untrust <device>|"
+            "block <device>|unblock <device>|trusted|blocked|folder [path]|"
+            "name <new name>|check-update]"
+        )
         sys.exit(2)
 
 

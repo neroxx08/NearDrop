@@ -410,7 +410,7 @@ fun AboutSettingsSheet(
             },
             text = {
                 Text(
-                    text = "The whole app switches to the lighter Material interface without the send animations. Your phone name, paired PCs and settings stay on this phone. You can switch back from Lite Settings.",
+                    text = "The whole app switches to the lighter Material interface without the send animations. Your phone name, trusted devices and settings stay on this phone. You can switch back from Lite Settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

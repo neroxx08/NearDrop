@@ -2,6 +2,7 @@ package dev.neroxx08.neardrop.net
 
 import android.util.Base64
 import dev.neroxx08.neardrop.data.Device
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -28,16 +29,38 @@ data class DiscoveredPc(
     fun toAndroidDevice(): Device? {
         val session = token?.takeIf { it.isNotBlank() } ?: return null
         return Device(
-            id = "android:$host:$port",
+            id = id.ifBlank { "android:$host:$port" },
             name = name,
+            kind = "android",
             host = host,
             port = port,
-            token = session,
+            sessionToken = session,
         )
     }
+
+    /** Any discovered device, ready to ask for access or to send to. */
+    fun toDevice(): Device = Device(
+        id = id.ifBlank { "$kind:$host:$port" },
+        name = name,
+        kind = kind.ifBlank { "pc" },
+        host = host,
+        port = port,
+        sessionToken = if (isAndroid) token?.takeIf { it.isNotBlank() } else null,
+    )
 }
 
-class NearDropException(message: String) : IOException(message)
+/** Reply to POST /v1/request or GET /v1/request. */
+data class RequestReply(
+    val id: String,
+    val status: String,
+    val token: String? = null,
+)
+
+open class NearDropException(message: String) : IOException(message)
+
+class NearDropAuthException(message: String) : NearDropException(message)
+
+class NearDropBlockedException(message: String) : NearDropException(message)
 
 /**
  * Talks to the NearDrop service on the PC (see NearDrop/pc):
@@ -110,20 +133,21 @@ object NearDropClient {
     }
 
     /**
-     * Asks an unpaired PC for permission to send a batch. The PC shows Allow /
-     * Deny in the DMS widget; paired PCs answer allowed immediately.
+     * Asks a PC or Android phone for permission to send a batch. The receiver
+     * shows Allow once / Always trust / Block. Trusted devices answer allowed
+     * with a peer token; blocked devices answer blocked.
      */
-    fun requestTransfer(
+    fun postRequest(
         host: String,
         port: Int,
-        pcId: String,
+        discoveryToken: String?,
         phoneId: String,
         phoneName: String,
         fileCount: Int,
         totalBytes: Long,
         firstFile: String,
         names: List<String>,
-    ): String {
+    ): RequestReply {
         val body = JSONObject()
             .put("device_id", phoneId)
             .put("device_name", phoneName)
@@ -131,7 +155,7 @@ object NearDropClient {
             .put("files", fileCount)
             .put("bytes", totalBytes.coerceAtLeast(0L))
             .put("first_file", firstFile)
-            .put("names", org.json.JSONArray(names.take(8)))
+            .put("names", JSONArray(names.take(8)))
             .toString()
             .toByteArray(Charsets.UTF_8)
         val connection = try {
@@ -143,9 +167,12 @@ object NearDropClient {
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("X-NearDrop-Device", phoneId)
                 setRequestProperty("X-NearDrop-Kind", "android")
+                if (!discoveryToken.isNullOrBlank()) {
+                    setRequestProperty("X-NearDrop-Token", discoveryToken)
+                }
             }
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check that both devices use the same Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check that both devices use the same Wi-Fi.")
         }
         try {
             connection.outputStream.use { it.write(body) }
@@ -157,38 +184,69 @@ object NearDropClient {
                 ""
             }
             if (status == 404) {
-                throw NearDropException("This PC needs the new NearDrop update for unpaired sending.")
+                throw NearDropException("This device needs the new NearDrop update for requests.")
             }
-            if (status != 200) throw NearDropException("Could not ask this PC ($status).")
+            if (status != 200) throw NearDropException("Could not ask this device ($status).")
             val json = JSONObject(text)
+            val state = json.optString("status")
+            val error = json.optString("error")
             val id = json.optString("id")
-            if (id.isBlank()) throw NearDropException("The PC did not answer the request.")
-            return id
+            val token = json.optString("token").takeIf { it.isNotBlank() }
+            if (state == "blocked" || error == "blocked") {
+                return RequestReply("", "blocked")
+            }
+            if (state == "denied") return RequestReply(id, "denied")
+            if (state == "allowed") {
+                if (id.isBlank() && token == null) throw NearDropException("The device did not answer the request.")
+                return RequestReply(id, "allowed", token)
+            }
+            if (state == "pending" || (state.isBlank() && id.isNotBlank() && truthy(json.opt("ok")))) {
+                if (id.isBlank()) throw NearDropException("The device did not answer the request.")
+                return RequestReply(id, "pending", token)
+            }
+            throw NearDropException("The device refused the request.")
         } catch (e: NearDropException) {
             throw e
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check that both devices use the same Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check that both devices use the same Wi-Fi.")
+        } catch (_: Throwable) {
+            throw NearDropException("The device did not answer the request.")
         } finally {
             connection.disconnect()
         }
     }
 
-    /** Polls an unpaired transfer request: allowed, denied, expired or null on timeout. */
+    private fun truthy(value: Any?): Boolean = when (value) {
+        null, false -> false
+        is Boolean -> value
+        is Number -> value.toInt() != 0
+        else -> value.toString().lowercase() in setOf("true", "1", "yes", "ok")
+    }
+
+    /** Polls a pending request: allowed (+ token), denied, blocked, expired, or null on timeout. */
     fun waitForRequest(
         host: String,
         port: Int,
         requestId: String,
         phoneId: String,
+        discoveryToken: String? = null,
         timeoutMs: Long = 65000,
-    ): String? {
+    ): RequestReply? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val connection = try {
-                (URL("http://$host:$port/v1/request?id=${android.net.Uri.encode(requestId)}").openConnection() as HttpURLConnection).apply {
+                (
+                    URL(
+                        "http://$host:$port/v1/request?id=${android.net.Uri.encode(requestId)}&device=${android.net.Uri.encode(phoneId)}",
+                    ).openConnection() as HttpURLConnection
+                    ).apply {
                     requestMethod = "GET"
                     connectTimeout = 3000
                     readTimeout = 5000
                     setRequestProperty("X-NearDrop-Device", phoneId)
+                    if (!discoveryToken.isNullOrBlank()) {
+                        setRequestProperty("X-NearDrop-Token", discoveryToken)
+                    }
                 }
             } catch (_: IOException) {
                 null
@@ -198,8 +256,15 @@ object NearDropClient {
                     val status = connection.responseCode
                     if (status == 200) {
                         val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        val state = JSONObject(text).optString("status")
-                        if (state == "allowed" || state == "denied" || state == "expired") return state
+                        val json = JSONObject(text)
+                        val state = json.optString("status")
+                        val token = json.optString("token").takeIf { it.isNotBlank() }
+                        if (state == "allowed" || state == "denied" || state == "expired" || state == "blocked") {
+                            return RequestReply(json.optString("id").ifBlank { requestId }, state, token)
+                        }
+                        if (state.isBlank() && json.optString("error") == "blocked") {
+                            return RequestReply(requestId, "blocked")
+                        }
                     }
                 } catch (_: Throwable) {
                 } finally {
@@ -256,64 +321,10 @@ object NearDropClient {
                 name = json.optString("name").ifBlank { "NearDrop PC" },
                 host = host,
                 port = json.optInt("port", port),
+                kind = json.optString("kind").ifBlank { "pc" },
             )
         } catch (_: Throwable) {
             throw NearDropException("This address is not a NearDrop PC.")
-        }
-    }
-
-    fun pair(host: String, port: Int, code: String, deviceName: String, deviceId: String): Device {
-        val body = JSONObject()
-            .put("code", code.trim())
-            .put("device_name", deviceName)
-            .put("device_id", deviceId)
-            .toString()
-        val connection = try {
-            (URL("http://$host:$port/v1/pair").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 4000
-                readTimeout = 6000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-            }
-        } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
-        }
-        try {
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val text = try {
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            } catch (_: Throwable) {
-                ""
-            }
-            if (status == 200) {
-                val json = JSONObject(text)
-                val token = json.optString("token")
-                val serverId = json.optString("server_id")
-                if (token.isBlank() || serverId.isBlank()) throw NearDropException("Pairing failed. Try again.")
-                return Device(
-                    id = serverId,
-                    name = json.optString("server_name").ifBlank { "NearDrop PC" },
-                    host = host,
-                    port = json.optInt("port", port),
-                    token = token,
-                )
-            }
-            when (status) {
-                401, 403 -> throw NearDropException("Wrong code. Check the code shown in DMS on your PC.")
-                429 -> throw NearDropException("Too many tries. Wait a minute and try again.")
-                else -> throw NearDropException("Could not pair with this PC ($status).")
-            }
-        } catch (e: NearDropException) {
-            throw e
-        } catch (_: SocketTimeoutException) {
-            throw NearDropException("No answer from this PC.")
-        } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -331,6 +342,7 @@ object NearDropClient {
         batchTotal: Int = 0,
         batchBytes: Long = -1L,
         requestId: String? = null,
+        archive: Boolean = false,
         onBytes: ((Long) -> Unit)? = null,
         open: () -> InputStream,
     ): String? {
@@ -342,7 +354,7 @@ object NearDropClient {
                 doOutput = true
             }
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         }
         try {
             connection.setRequestProperty("Content-Type", "application/octet-stream")
@@ -350,6 +362,7 @@ object NearDropClient {
             connection.setRequestProperty("X-NearDrop-Kind", "android")
             if (token.isNotBlank()) connection.setRequestProperty("X-NearDrop-Token", token)
             if (!requestId.isNullOrBlank()) connection.setRequestProperty("X-NearDrop-Request", requestId)
+            if (archive) connection.setRequestProperty("X-NearDrop-Archive", "folder")
             connection.setRequestProperty("X-NearDrop-Name", encodeHeader(fileName))
             connection.setRequestProperty("X-NearDrop-Mime", mimeType)
             connection.setRequestProperty("X-NearDrop-From", encodeHeader(fromName))
@@ -384,22 +397,30 @@ object NearDropClient {
                     null
                 }
             }
-            when (status) {
-                403 -> throw if (!requestId.isNullOrBlank()) {
-                    NearDropException("Transfer declined on the PC.")
-                } else {
-                    NearDropException("Pairing expired. Open NearDrop on your phone and pair this PC again.")
-                }
-                401 -> throw NearDropException("Pairing expired. Open NearDrop on your phone and pair this PC again.")
-                413 -> throw NearDropException("This file is too big for NearDrop.")
+            val errorBody = try {
+                connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            val errorCode = try {
+                JSONObject(errorBody).optString("error")
+            } catch (_: Throwable) {
+                ""
+            }
+            when {
+                status == 413 -> throw NearDropException("This file is too big for NearDrop.")
+                errorCode == "blocked" -> throw NearDropBlockedException("This device blocked your transfer.")
+                status == 401 || (status == 403 && errorCode == "approval_required") ->
+                    throw NearDropAuthException("Access expired. Ask this device again.")
+                status == 403 -> throw NearDropException("Transfer declined on this device.")
                 else -> throw NearDropException("Could not send ($status). Try again.")
             }
         } catch (e: NearDropException) {
             throw e
         } catch (_: SocketTimeoutException) {
-            throw NearDropException("The PC did not answer. Check the Wi-Fi and try again.")
+            throw NearDropException("The device did not answer. Check the Wi-Fi and try again.")
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check that both devices use the same Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check that both devices use the same Wi-Fi.")
         } finally {
             connection.disconnect()
         }
@@ -458,7 +479,7 @@ object NearDropClient {
         val host = device.host
         val token = device.token
         if (host.isNullOrBlank() || token.isNullOrBlank()) {
-            throw NearDropException("This device is not paired. Open NearDrop and pair your PC.")
+            throw NearDropException("This device is not trusted yet. Send a file to ask for access.")
         }
         val connection = try {
             (URL("http://$host:${device.port}/v1/clip").openConnection() as HttpURLConnection).apply {
@@ -469,7 +490,7 @@ object NearDropClient {
                 setRequestProperty("X-NearDrop-Token", token)
             }
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         }
         try {
             val status = connection.responseCode
@@ -505,15 +526,15 @@ object NearDropClient {
                 )
             }
             when (status) {
-                401, 403 -> throw NearDropException("Pairing expired. Pair this PC again.")
+                401, 403 -> throw NearDropException("Access expired. Send a file to ask this PC again.")
                 else -> throw NearDropException("Clipboard unavailable ($status).")
             }
         } catch (e: NearDropException) {
             throw e
         } catch (_: SocketTimeoutException) {
-            throw NearDropException("No answer from this PC.")
+            throw NearDropException("No answer from this device.")
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         } finally {
             connection.disconnect()
         }
@@ -523,7 +544,7 @@ object NearDropClient {
         val host = device.host
         val token = device.token
         if (host.isNullOrBlank() || token.isNullOrBlank()) {
-            throw NearDropException("This device is not paired. Open NearDrop and pair your PC.")
+            throw NearDropException("This device is not trusted yet. Send a file to ask for access.")
         }
         val body = JSONObject().put("text", text).toString().toByteArray(Charsets.UTF_8)
         val connection = try {
@@ -537,7 +558,7 @@ object NearDropClient {
                 setRequestProperty("X-NearDrop-Token", token)
             }
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         }
         try {
             connection.outputStream.use { it.write(body) }
@@ -552,16 +573,16 @@ object NearDropClient {
                 return JSONObject(textBody).optInt("seq")
             }
             when (status) {
-                401, 403 -> throw NearDropException("Pairing expired. Pair this PC again.")
+                401, 403 -> throw NearDropException("Access expired. Send a file to ask this PC again.")
                 400 -> throw NearDropException("This text is empty or too long.")
                 else -> throw NearDropException("Clipboard failed ($status).")
             }
         } catch (e: NearDropException) {
             throw e
         } catch (_: SocketTimeoutException) {
-            throw NearDropException("No answer from this PC.")
+            throw NearDropException("No answer from this device.")
         } catch (_: IOException) {
-            throw NearDropException("Can't reach this PC. Check the Wi-Fi.")
+            throw NearDropException("Can't reach this device. Check the Wi-Fi.")
         } finally {
             connection.disconnect()
         }

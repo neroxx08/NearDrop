@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import dev.neroxx08.neardrop.BuildConfig
+import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.nfc.NfcPayload
 import dev.neroxx08.neardrop.nfc.NfcPhone
@@ -30,6 +31,7 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -41,7 +43,9 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLConnection
 import java.util.UUID
+import java.util.zip.ZipInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One file received from another Android phone through NFC + Wi-Fi. */
@@ -57,7 +61,7 @@ data class ReceivedItem(
     val preview: ImageBitmap? = null,
 )
 
-/** An unpaired PC asking to send files to this phone. */
+/** An unknown PC or phone asking to send files to this phone. */
 data class IncomingRequest(
     val id: String,
     val fromId: String,
@@ -66,6 +70,7 @@ data class IncomingRequest(
     val bytes: Long,
     val firstFile: String,
     val createdAt: Long,
+    val kind: String = "pc",
 )
 
 /** Live receive progress shown in the app and in the background notification. */
@@ -85,6 +90,7 @@ private data class RequestRecord(
     val id: String,
     val fromId: String,
     var fromName: String,
+    var kind: String = "pc",
     var files: Int,
     var bytes: Long,
     var firstFile: String,
@@ -93,6 +99,7 @@ private data class RequestRecord(
     var updatedAt: Long,
     var expiresAt: Long,
     var allowUntil: Long,
+    var token: String? = null,
 )
 
 /**
@@ -139,7 +146,7 @@ object AndroidReceiver {
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
 
-    /** Pending allow / deny requests from unpaired PCs. */
+    /** Pending Allow once / Always trust / Block requests from unknown devices. */
     val pendingRequests = mutableStateListOf<IncomingRequest>()
 
     /** Live receive progress for the in-app card and the background notification. */
@@ -349,20 +356,24 @@ object AndroidReceiver {
                 }
                 if (method == "POST" && path == "/v1/transfer") {
                     val token = headers["x-neardrop-token"].orEmpty()
-                    if (token != sessionToken) {
-                        respond(output, 401, """{"error":"pairing"}""")
+                    val fromId = headers["x-neardrop-device"].orEmpty()
+                    val store = DeviceStore(context)
+                    if (fromId.isNotBlank() && store.isBlocked(fromId)) {
+                        respond(output, 403, """{"error":"blocked"}""")
                         return
                     }
-                    val kind = headers["x-neardrop-kind"].orEmpty().ifBlank { "android" }
-                    val fromId = headers["x-neardrop-device"].orEmpty()
-                    val paired = fromId.isNotBlank() && DeviceStore(context).devices().any { it.id == fromId }
-                    if (kind == "pc" && !paired) {
-                        val reqId = headers["x-neardrop-request"].orEmpty()
-                        if (!requestAllowsUpload(reqId, fromId)) {
-                            respond(output, 403, """{"error":"approval_required"}""")
-                            return
-                        }
+                    val trustedMatch = fromId.isNotBlank() && token.isNotBlank() &&
+                        store.find(fromId)?.let {
+                            it.trusted && !it.blocked && it.incomingToken == token
+                        } == true
+                    val reqId = headers["x-neardrop-request"].orEmpty()
+                    val requestOk = requestAllowsUpload(reqId, fromId)
+                    if (!trustedMatch && !requestOk) {
+                        respond(output, 403, """{"error":"approval_required"}""")
+                        return
                     }
+                    val isArchive = headers["x-neardrop-archive"].orEmpty()
+                        .trim().equals("folder", ignoreCase = true)
                     val fixedLength = headers["content-length"]?.toLongOrNull()
                     val chunked = headers["transfer-encoding"].orEmpty().contains("chunked", ignoreCase = true)
                     if (!chunked && (fixedLength == null || fixedLength < 0)) {
@@ -374,11 +385,6 @@ object AndroidReceiver {
                     val from = decodeHeader(headers["x-neardrop-from"] ?: "")
                         .trim()
                         .ifBlank { headers["x-neardrop-device"].orEmpty().take(32) }
-                    val destination = openDestination(context, displayName, mime)
-                    if (destination == null) {
-                        respond(output, 500, """{"error":"storage"}""")
-                        return
-                    }
                     val batchId = headers["x-neardrop-batch"].orEmpty()
                     val batchIndex = headers["x-neardrop-batch-index"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                     val batchTotal = headers["x-neardrop-batch-total"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -386,6 +392,67 @@ object AndroidReceiver {
                     val fileSize = if (chunked) -1L else fixedLength ?: 0L
                     val batchBefore = synchronized(batchLock) {
                         if (batchId.isNotBlank()) batchDone[batchId] ?: 0L else 0L
+                    }
+                    if (isArchive) {
+                        val tempZip = File(context.cacheDir, "nd-folder-${UUID.randomUUID()}.zip")
+                        startTransferState(
+                            file = displayName,
+                            from = from,
+                            index = batchIndex,
+                            total = batchTotal,
+                            size = fileSize,
+                            batchBefore = batchBefore,
+                            batchTotalBytes = batchTotalBytes,
+                        )
+                        val archiveBytes = try {
+                            var copied = 0L
+                            FileOutputStream(tempZip).use { out ->
+                                copied = if (chunked) {
+                                    copyChunked(input, out) { sent -> updateTransferState(sent) }
+                                } else {
+                                    copyFixed(input, out, fixedLength ?: 0L) { sent -> updateTransferState(sent) }
+                                }
+                                out.flush()
+                            }
+                            copied
+                        } catch (_: Throwable) {
+                            finishTransferState()
+                            runCatching { tempZip.delete() }
+                            respond(output, 500, """{"error":"write"}""")
+                            return
+                        }
+                        finishTransferState()
+                        val saved = saveFolderArchive(context, tempZip, displayName, from)
+                        runCatching { tempZip.delete() }
+                        if (saved.isEmpty()) {
+                            respond(output, 500, """{"error":"extract"}""")
+                            return
+                        }
+                        if (batchId.isNotBlank()) {
+                            synchronized(batchLock) {
+                                batchDone[batchId] = (batchDone[batchId] ?: 0L) + archiveBytes
+                            }
+                        }
+                        mainHandler.post {
+                            for (item in saved.asReversed()) received.add(0, item)
+                            saved.forEach { onArrival?.invoke(it) }
+                        }
+                        saved.forEach { loadPreview(context, it) }
+                        respond(
+                            output,
+                            200,
+                            JSONObject()
+                                .put("server_name", store.thisDeviceName)
+                                .put("folder", true)
+                                .put("files", saved.size)
+                                .toString(),
+                        )
+                        return
+                    }
+                    val destination = openDestination(context, displayName, mime)
+                    if (destination == null) {
+                        respond(output, 500, """{"error":"storage"}""")
+                        return
                     }
                     startTransferState(
                         file = displayName,
@@ -429,7 +496,6 @@ object AndroidReceiver {
                         }
                     }
                     finishTransferState()
-                    val store = DeviceStore(context)
                     val item = ReceivedItem(
                         id = UUID.randomUUID().toString(),
                         name = destination.name,
@@ -463,17 +529,64 @@ object AndroidReceiver {
     // Unpaired transfer requests (allow / deny) and live progress
     // ------------------------------------------------------------------
 
-    /** Approves or refuses a pending request from the app UI or a notification action. */
-    fun resolveRequest(id: String, allow: Boolean) {
+    /** Approves, trusts or blocks a pending request from the UI or a notification action. */
+    fun resolveRequest(id: String, decision: String) {
         if (id.isBlank()) return
         val now = System.currentTimeMillis()
         var changed = false
+        val normalized = decision.trim().lowercase()
         synchronized(requestLock) {
             pruneRequestsLocked(now)
             val record = requests[id]
             if (record != null && record.status == "pending") {
-                record.status = if (allow) "allowed" else "denied"
-                record.allowUntil = if (allow) now + REQUEST_ALLOW_MS else 0L
+                val context = appContext
+                when (normalized) {
+                    "once", "allow", "allowed" -> {
+                        record.status = "allowed"
+                        record.allowUntil = now + REQUEST_ALLOW_MS
+                        record.token = null
+                    }
+                    "trust", "always", "always_trust" -> {
+                        val trusted = if (context != null) {
+                            DeviceStore(context).trust(
+                                Device(
+                                    id = record.fromId,
+                                    name = record.fromName,
+                                    kind = record.kind.ifBlank { "pc" },
+                                ),
+                            )
+                        } else null
+                        val token = trusted?.incomingToken
+                        if (token.isNullOrBlank()) {
+                            record.status = "denied"
+                            record.allowUntil = 0L
+                            record.token = null
+                        } else {
+                            record.status = "allowed"
+                            record.allowUntil = now + REQUEST_ALLOW_MS
+                            record.token = token
+                        }
+                    }
+                    "block", "blacklist" -> {
+                        if (context != null) {
+                            DeviceStore(context).block(
+                                Device(
+                                    id = record.fromId,
+                                    name = record.fromName,
+                                    kind = record.kind.ifBlank { "pc" },
+                                ),
+                            )
+                        }
+                        record.status = "blocked"
+                        record.allowUntil = 0L
+                        record.token = null
+                    }
+                    else -> {
+                        record.status = "denied"
+                        record.allowUntil = 0L
+                        record.token = null
+                    }
+                }
                 record.updatedAt = now
                 changed = true
             }
@@ -484,6 +597,11 @@ object AndroidReceiver {
                 onRequestResolved?.invoke(id)
             }
         }
+    }
+
+    /** Two-way helper kept for old call sites: allow once or deny. */
+    fun resolveRequest(id: String, allow: Boolean) {
+        resolveRequest(id, if (allow) "once" else "deny")
     }
 
     private fun sweepExpiredRequests() {
@@ -514,7 +632,7 @@ object AndroidReceiver {
                 record.status = "expired"
                 record.updatedAt = now
             }
-            if ((record.status == "denied" || record.status == "expired") && now - record.updatedAt > 300_000L) {
+            if ((record.status == "denied" || record.status == "expired" || record.status == "blocked") && now - record.updatedAt > 300_000L) {
                 iterator.remove()
             }
         }
@@ -537,7 +655,7 @@ object AndroidReceiver {
         output: OutputStream,
     ) {
         if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
-            respond(output, 401, """{"error":"pairing"}""")
+            respond(output, 401, """{"error":"session_expired"}""")
             return
         }
         val length = headers["content-length"]?.toIntOrNull() ?: 0
@@ -560,71 +678,114 @@ object AndroidReceiver {
         }
         val fromId = json.optString("device_id")
             .ifBlank { json.optString("from_id") }
-            .trim()
-            .take(64)
+            .trim().take(64)
         val fromName = json.optString("device_name")
             .ifBlank { json.optString("from_name") }
-            .trim()
-            .take(48)
-            .ifBlank { "NearDrop PC" }
+            .trim().take(48).ifBlank { "NearDrop device" }
         if (fromId.isBlank()) {
             respond(output, 400, """{"error":"bad_request"}""")
             return
         }
+        val kind = json.optString("kind")
+            .ifBlank { headers["x-neardrop-kind"].orEmpty() }
+            .trim().lowercase().ifBlank { "pc" }.take(16)
         val files = json.optInt("files", 1).coerceIn(1, 999)
         val bytes = json.optLong("bytes", 0L).coerceAtLeast(0L)
         val firstFile = json.optString("first_file").take(120)
         val now = System.currentTimeMillis()
-        val paired = DeviceStore(context).devices().any { it.id == fromId }
+        val store = DeviceStore(context)
+
+        // Blacklist: refuse every incoming transfer and drop pending requests.
+        if (store.isBlocked(fromId)) {
+            val removed = mutableListOf<IncomingRequest>()
+            synchronized(requestLock) {
+                pruneRequestsLocked(now)
+                for (record in requests.values) {
+                    if (record.fromId == fromId && record.status == "pending") {
+                        record.status = "blocked"
+                        record.updatedAt = now
+                        record.allowUntil = 0L
+                        record.token = null
+                    }
+                }
+            }
+            mainHandler.post {
+                removed.addAll(pendingRequests.filter { it.fromId == fromId })
+                if (removed.isNotEmpty()) {
+                    pendingRequests.removeAll { it.fromId == fromId }
+                    removed.forEach { onRequestResolved?.invoke(it.id) }
+                }
+            }
+            respond(
+                output,
+                200,
+                JSONObject().put("ok", false).put("status", "blocked").put("error", "blocked").toString(),
+            )
+            return
+        }
+
+        // Whitelist: trusted devices are allowed right away and get their token.
+        val existingTrusted = store.find(fromId)?.takeIf { it.trusted && !it.blocked }
+        if (existingTrusted != null) {
+            val trusted = store.trust(existingTrusted.copy(name = fromName, kind = kind, lastSeen = now))
+            val token = trusted.incomingToken.orEmpty()
+            val rid = "req-" + UUID.randomUUID().toString().take(16)
+            synchronized(requestLock) {
+                pruneRequestsLocked(now)
+                for (record in requests.values) {
+                    if (record.fromId == fromId && record.status == "pending") {
+                        record.status = "allowed"
+                        record.updatedAt = now
+                        record.token = token
+                    }
+                }
+                requests[rid] = RequestRecord(
+                    id = rid, fromId = fromId, fromName = fromName, kind = kind,
+                    files = files, bytes = bytes, firstFile = firstFile, status = "allowed",
+                    createdAt = now, updatedAt = now, expiresAt = now + REQUEST_ALLOW_MS,
+                    allowUntil = now + REQUEST_ALLOW_MS, token = token,
+                )
+            }
+            mainHandler.post {
+                val removed = pendingRequests.filter { it.fromId == fromId }
+                if (removed.isNotEmpty()) {
+                    pendingRequests.removeAll { it.fromId == fromId }
+                    removed.forEach { onRequestResolved?.invoke(it.id) }
+                }
+            }
+            respond(
+                output,
+                200,
+                JSONObject().put("ok", true).put("id", rid).put("status", "allowed").put("token", token).toString(),
+            )
+            return
+        }
+
         var created: IncomingRequest? = null
         val reply: Pair<String, String> = synchronized(requestLock) {
             pruneRequestsLocked(now)
-            if (paired) {
+            val existing = requests.values.firstOrNull {
+                it.fromId == fromId && it.status == "pending" && now <= it.expiresAt
+            }
+            if (existing != null) {
+                existing.fromName = fromName
+                existing.kind = kind
+                existing.files = files
+                existing.bytes = bytes
+                existing.firstFile = firstFile
+                existing.updatedAt = now
+                existing.expiresAt = now + REQUEST_TIMEOUT_MS
+                Pair(existing.id, "pending")
+            } else {
                 val rid = "req-" + UUID.randomUUID().toString().take(16)
                 requests[rid] = RequestRecord(
-                    id = rid,
-                    fromId = fromId,
-                    fromName = fromName,
-                    files = files,
-                    bytes = bytes,
-                    firstFile = firstFile,
-                    status = "allowed",
-                    createdAt = now,
-                    updatedAt = now,
-                    expiresAt = now + REQUEST_ALLOW_MS,
-                    allowUntil = now + REQUEST_ALLOW_MS,
+                    id = rid, fromId = fromId, fromName = fromName, kind = kind,
+                    files = files, bytes = bytes, firstFile = firstFile, status = "pending",
+                    createdAt = now, updatedAt = now, expiresAt = now + REQUEST_TIMEOUT_MS,
+                    allowUntil = 0L, token = null,
                 )
-                Pair(rid, "allowed")
-            } else {
-                val existing = requests.values.firstOrNull {
-                    it.fromId == fromId && it.status == "pending" && now <= it.expiresAt
-                }
-                if (existing != null) {
-                    existing.fromName = fromName
-                    existing.files = files
-                    existing.bytes = bytes
-                    existing.firstFile = firstFile
-                    existing.updatedAt = now
-                    existing.expiresAt = now + REQUEST_TIMEOUT_MS
-                    Pair(existing.id, "pending")
-                } else {
-                    val rid = "req-" + UUID.randomUUID().toString().take(16)
-                    requests[rid] = RequestRecord(
-                        id = rid,
-                        fromId = fromId,
-                        fromName = fromName,
-                        files = files,
-                        bytes = bytes,
-                        firstFile = firstFile,
-                        status = "pending",
-                        createdAt = now,
-                        updatedAt = now,
-                        expiresAt = now + REQUEST_TIMEOUT_MS,
-                        allowUntil = 0L,
-                    )
-                    created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now)
-                    Pair(rid, "pending")
-                }
+                created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now, kind)
+                Pair(rid, "pending")
             }
         }
         val incoming = created
@@ -638,17 +799,13 @@ object AndroidReceiver {
         respond(
             output,
             200,
-            JSONObject()
-                .put("ok", true)
-                .put("id", reply.first)
-                .put("status", reply.second)
-                .toString(),
+            JSONObject().put("ok", true).put("id", reply.first).put("status", reply.second).toString(),
         )
     }
 
     private fun handleRequestGet(headers: Map<String, String>, query: String, output: OutputStream) {
         if (headers["x-neardrop-token"].orEmpty() != sessionToken) {
-            respond(output, 401, """{"error":"pairing"}""")
+            respond(output, 401, """{"error":"session_expired"}""")
             return
         }
         val id = queryParam(query, "id")
@@ -656,23 +813,27 @@ object AndroidReceiver {
             respond(output, 400, """{"error":"bad_request"}""")
             return
         }
-        val device = headers["x-neardrop-device"].orEmpty()
+        val device = headers["x-neardrop-device"].orEmpty().ifBlank { queryParam(query, "device") }
         val now = System.currentTimeMillis()
-        val status: String? = synchronized(requestLock) {
+        var status: String? = null
+        var token: String? = null
+        synchronized(requestLock) {
             pruneRequestsLocked(now)
-            val record = requests[id] ?: return@synchronized null
-            if (device.isNotBlank() && record.fromId != device) return@synchronized null
-            record.status
+            val record = requests[id]
+            if (record != null && (device.isBlank() || record.fromId == device)) {
+                status = record.status
+                token = if (record.status == "allowed") record.token else null
+            }
         }
-        if (status == null) {
+        val state = status
+        if (state == null) {
             respond(output, 404, """{"error":"not_found"}""")
             return
         }
-        respond(
-            output,
-            200,
-            JSONObject().put("ok", true).put("id", id).put("status", status).toString(),
-        )
+        val body = JSONObject().put("ok", true).put("id", id).put("status", state)
+        if (state == "blocked") body.put("error", "blocked")
+        if (state == "allowed") body.put("token", token.orEmpty())
+        respond(output, 200, body.toString())
     }
 
     private fun queryParam(query: String, key: String): String {
@@ -959,6 +1120,148 @@ object AndroidReceiver {
             out.write(bytes)
             out.flush()
         }
+    }
+
+    private fun markDestinationComplete(context: Context, destination: Destination) {
+        if (destination.fromMediaStore) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            runCatching { context.contentResolver.update(destination.uri, values, null, null) }
+        }
+    }
+
+    private fun cleanZipSegment(part: String): String? {
+        val filtered = part.filter { code ->
+            code.code >= 32 && code != ':' && code != '*' && code != '?' && code != '"' &&
+                code != '<' && code != '>' && code != '|'
+        }.trim().take(120)
+        if (filtered.isBlank() || filtered == "." || filtered == "..") return null
+        return filtered
+    }
+
+    private fun sanitizeZipPath(raw: String): String? {
+        val parts = raw.replace('\\', '/').split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "." }
+        if (parts.isEmpty() || parts.size > 12) return null
+        if (parts.any { it == ".." || it.contains(':') }) return null
+        val clean = parts.map { cleanZipSegment(it) ?: return null }
+        return clean.joinToString("/")
+    }
+
+    private fun guessMime(name: String): String =
+        runCatching { URLConnection.guessContentTypeFromName(name) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+
+    private fun openArchiveEntry(
+        context: Context,
+        folderName: String,
+        subDir: String,
+        fileName: String,
+        mime: String,
+    ): Destination? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val relative = buildString {
+                append(Environment.DIRECTORY_DOWNLOADS).append("/NearDrop/").append(folderName)
+                if (subDir.isNotBlank()) append('/').append(subDir)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = runCatching {
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            }.getOrNull() ?: return null
+            val stream = runCatching { resolver.openOutputStream(uri) }.getOrNull()
+            if (stream == null) {
+                runCatching { resolver.delete(uri, null, null) }
+                return null
+            }
+            val savedName = runCatching {
+                resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+                    }
+            }.getOrNull() ?: fileName
+            return Destination(uri, stream, savedName, fromMediaStore = true)
+        }
+        val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val dir = File(baseDir, "NearDrop/$folderName" + if (subDir.isBlank()) "" else "/$subDir")
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val file = uniqueFile(dir, fileName)
+        val stream = runCatching { FileOutputStream(file) }.getOrNull() ?: return null
+        return Destination(Uri.fromFile(file), stream, file.name, fromMediaStore = false)
+    }
+
+    /** Safely extracts a folder archive into Downloads/NearDrop/<folder>/. Returns saved items. */
+    private fun saveFolderArchive(
+        context: Context,
+        zipFile: File,
+        archiveName: String,
+        from: String,
+    ): List<ReceivedItem> {
+        val stem = archiveName.substringBeforeLast('.', archiveName)
+        val folderName = sanitizeName(stem.ifBlank { "Folder" })
+        val saved = mutableListOf<ReceivedItem>()
+        var entries = 0
+        var totalBytes = 0L
+        try {
+            ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    entries++
+                    if (entries > 2000) break
+                    val rel = sanitizeZipPath(entry.name) ?: continue
+                    val fileName = rel.substringAfterLast('/')
+                    val subDir = rel.substringBeforeLast('/', "")
+                    val mime = guessMime(fileName)
+                    val destination = openArchiveEntry(context, folderName, subDir, fileName, mime) ?: continue
+                    var written = 0L
+                    try {
+                        destination.stream.use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = zip.read(buffer)
+                                if (read < 0) break
+                                out.write(buffer, 0, read)
+                                written += read
+                                totalBytes += read
+                                if (totalBytes > 8L * 1024 * 1024 * 1024) break
+                            }
+                            out.flush()
+                        }
+                        markDestinationComplete(context, destination)
+                    } catch (_: Throwable) {
+                        runCatching { destination.stream.close() }
+                        if (destination.fromMediaStore) {
+                            runCatching { context.contentResolver.delete(destination.uri, null, null) }
+                        } else {
+                            runCatching { File(destination.uri.path ?: "").delete() }
+                        }
+                        continue
+                    }
+                    saved.add(
+                        ReceivedItem(
+                            id = UUID.randomUUID().toString(),
+                            name = "$folderName/$rel",
+                            size = written,
+                            mime = mime,
+                            uri = destination.uri,
+                            from = from.trim().take(32),
+                            savedToGallery = destination.fromMediaStore,
+                            at = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return saved
     }
 
     private fun sanitizeName(raw: String): String {

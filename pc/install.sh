@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NearDrop for Fedora (Niri + DMS): installer and manager.
+# NearDrop for Linux (DMS / Dux 2.x): installer and manager.
 #
 # Usage:
 #   ./install.sh                 open the interactive menu
@@ -33,6 +33,9 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 LEGACY_UI_DIR="$DATA_HOME/neardrop/ui"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 APPS_DIR="$DATA_HOME/applications"
+SERVICE_MENU_DIR="$DATA_HOME/kio/servicemenus"
+NAUTILUS_SCRIPTS_DIR="$DATA_HOME/nautilus/scripts"
+NEMO_ACTIONS_DIR="$DATA_HOME/nemo/actions"
 
 if [ -t 1 ]; then
     C_RESET=$'\033[0m'
@@ -124,25 +127,13 @@ plugin_version() {
     grep -m1 '"version"' "$1/plugin.json" 2>/dev/null | sed -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/'
 }
 
-# Folders where the DMS plugin must go.
+# Folder where the Dux 2.x / DMS 2.x plugin must go.
 plugin_targets() {
     if [ -n "${NEARDROP_PLUGIN_DIR:-}" ]; then
         echo "$NEARDROP_PLUGIN_DIR"
         return
     fi
-    local found=0
-    if [ -d "$CONFIG_HOME/dms" ]; then
-        echo "$DMS2_PLUGIN_DIR"
-        found=1
-    fi
-    if [ -d "$CONFIG_HOME/DankMaterialShell" ]; then
-        echo "$DMS1_PLUGIN_DIR"
-        found=1
-    fi
-    if [ "$found" -eq 0 ]; then
-        # No DMS folder yet: current DMS 2.x layout.
-        echo "$DMS2_PLUGIN_DIR"
-    fi
+    echo "$DMS2_PLUGIN_DIR"
 }
 
 require_sources() {
@@ -153,6 +144,8 @@ require_sources() {
         "$SCRIPT_DIR/systemd/neardropd.service" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" \
+        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropPill.qml" \
+        "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropPopout.qml" \
         "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml"; do
         if [ ! -f "$f" ]; then
             fail "Missing file: $f"
@@ -209,6 +202,8 @@ install_ui() {
     # Remove the old browser web UI, the separate GTK settings app, the old overlay and its menu entry.
     rm -rf "$LEGACY_UI_DIR"
     rm -f "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-overlay" "$APPS_DIR/neardrop.desktop" "$ICON_DIR/neardrop.svg"
+    # 1.2 only supports Dux 2.x / DMS 2.x: drop the old 1.x plugin copy if present.
+    rm -rf "$DMS1_PLUGIN_DIR"
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database -q "$APPS_DIR" >/dev/null 2>&1 || true
     fi
@@ -218,14 +213,59 @@ install_ui() {
     ok "All PC controls and receive animation live in the NearDrop DMS widget"
 }
 
+install_file_manager_menus() {
+    # Dolphin (KDE): right-click -> Send with NearDrop
+    install -d -m 0755 "$SERVICE_MENU_DIR"
+    cat > "$SERVICE_MENU_DIR/neardrop-send.desktop" <<EOF
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=all/allfiles;inode/directory;
+Actions=neardropSend;
+X-KDE-Priority=TopLevel
+
+[Desktop Action neardropSend]
+Name=Send with NearDrop
+Icon=send
+Exec="$BIN_DIR/neardropctl" send %F
+EOF
+    ok "Dolphin menu installed: Send with NearDrop"
+    # Nautilus / Files: right-click -> Scripts -> Send with NearDrop
+    install -d -m 0755 "$NAUTILUS_SCRIPTS_DIR"
+    cat > "$NAUTILUS_SCRIPTS_DIR/Send with NearDrop" <<EOF
+#!/usr/bin/env bash
+exec "$BIN_DIR/neardropctl" send "\$@"
+EOF
+    chmod 0755 "$NAUTILUS_SCRIPTS_DIR/Send with NearDrop"
+    ok "Files (Nautilus) script installed: Send with NearDrop"
+    # Nemo: right-click -> Send with NearDrop
+    install -d -m 0755 "$NEMO_ACTIONS_DIR"
+    cat > "$NEMO_ACTIONS_DIR/neardrop.nemo_action" <<EOF
+[Nemo Action]
+Name=Send with NearDrop
+Comment=Send files or folders to a nearby device
+Exec="$BIN_DIR/neardropctl" send %F
+Icon-Name=send
+Selection=Any
+Extensions=any;
+EOF
+    ok "Nemo action installed: Send with NearDrop"
+}
+
+remove_file_manager_menus() {
+    rm -f "$SERVICE_MENU_DIR/neardrop-send.desktop" \
+        "$NAUTILUS_SCRIPTS_DIR/Send with NearDrop" \
+        "$NEMO_ACTIONS_DIR/neardrop.nemo_action"
+}
+
 install_plugin() {
     local dir
     while IFS= read -r dir; do
         [ -n "$dir" ] || continue
         install -d -m 0755 "$dir"
+        rm -f "$dir"/*.qml
         install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/plugin.json" "$dir/plugin.json"
-        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropWidget.qml" "$dir/NearDropWidget.qml"
-        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/NearDropSettings.qml" "$dir/NearDropSettings.qml"
+        install -m 0644 "$SCRIPT_DIR/dms-plugin/NearDrop/"*.qml "$dir/"
         ok "DMS plugin installed in $dir"
     done < <(plugin_targets)
 }
@@ -298,27 +338,18 @@ restart_service() {
 }
 
 print_after_install() {
-    local version code
+    local version
     version="$(source_version)"
     echo
     ok "NearDrop $version is ready."
     echo "  Check versions : neardropctl status   (or: ./install.sh status)"
-    echo "  Pair code      : neardropctl code"
+    echo "  Trusted list   : neardropctl trusted  /  blocked: neardropctl blocked"
+    echo "  Send from files: right-click a file or folder -> Send with NearDrop"
     echo "  Service logs   : journalctl --user -u $SERVICE_NAME -f"
-    echo "  Open NearDrop   : DMS bar widget (click the NearDrop pill)"
+    echo "  Open NearDrop  : DMS bar widget (click the NearDrop pill)"
     echo "  DMS plugin     : DMS Settings -> Plugins -> Scan for Plugins, enable NearDrop"
-    code="$(service_json | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print(d.get("code", ""))
-except Exception:
-    pass
-' 2>/dev/null)"
-    if [ -n "$code" ]; then
-        echo "  Current code   : $code"
-    fi
     echo
+    echo "NearDrop 1.2 uses trusted devices (Allow once / Always trust / Block); old paired devices were reset."
     echo "NearDrop $(source_version) ships separate Android (android-v) and Linux (linux-v) releases (protocol compatible)."
 }
 
@@ -328,6 +359,7 @@ action_install() {
     step "Installing NearDrop $(source_version) from $SCRIPT_DIR"
     install_binaries || return 1
     install_ui
+    install_file_manager_menus
     install_plugin
     setup_firewall
     restart_service
@@ -343,6 +375,7 @@ action_update() {
     step "Updating NearDrop: ${old:-not installed} -> $(source_version)"
     install_binaries || return 1
     install_ui
+    install_file_manager_menus
     install_plugin
     setup_firewall
     restart_service
@@ -411,8 +444,11 @@ action_status() {
     echo
     if [ -n "$svc" ] && command -v curl >/dev/null 2>&1; then
         step "Service status"
-        echo "  Pair code : $(service_json | python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("code",""))
+        echo "  Trusted   : $(service_json | python3 -c 'import json,sys
+try: print(len(json.load(sys.stdin).get("trusted") or []))
+except Exception: pass' 2>/dev/null)"
+        echo "  Blocked   : $(service_json | python3 -c 'import json,sys
+try: print(len(json.load(sys.stdin).get("blocked") or []))
 except Exception: pass' 2>/dev/null)"
         echo "  See all details with: neardropctl status"
     fi
@@ -482,10 +518,11 @@ action_doctor() {
             fail "DMS plugin missing in $dir -> ./install.sh plugin"
             problems=$((problems + 1))
         elif [ "$pv" = "$src" ]; then
-            if [ -f "$dir/NearDropSettings.qml" ]; then
+            if [ -f "$dir/NearDropSettings.qml" ] && [ -f "$dir/NearDropWidget.qml" ] \
+                && [ -f "$dir/NearDropPill.qml" ] && [ -f "$dir/NearDropPopout.qml" ]; then
                 ok "DMS plugin $pv in $dir"
             else
-                warn "DMS plugin $pv in $dir has no NearDropSettings.qml -> ./install.sh plugin"
+                warn "DMS plugin $pv in $dir is incomplete -> ./install.sh plugin"
                 problems=$((problems + 1))
             fi
         else
@@ -523,6 +560,7 @@ action_uninstall() {
     rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-overlay"
     rm -rf "$LEGACY_UI_DIR"
     rm -f "$ICON_DIR/neardrop.svg" "$APPS_DIR/neardrop.desktop"
+    remove_file_manager_menus
     if command -v systemctl >/dev/null 2>&1; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -530,7 +568,8 @@ action_uninstall() {
         [ -n "$dir" ] || continue
         rm -rf "$dir"
     done < <(plugin_targets)
-    ok "Programs, service and DMS plugin removed."
+    rm -rf "$DMS1_PLUGIN_DIR"
+    ok "Programs, service, DMS plugin and file manager menus removed."
     info "Config kept: $NEARDROP_CONFIG_DIR"
     info "Received files kept: ~/Pictures/NearDrop"
     info "Firewall rule kept: remove it with: sudo firewall-cmd --permanent --remove-port=$PORT_TCP/tcp --remove-port=$PORT_UDP/udp && sudo firewall-cmd --reload"

@@ -71,6 +71,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -183,14 +184,15 @@ fun ShareScreen(
 
     val textMode = !isDemo && allUris.isEmpty() && !text.isNullOrBlank()
     val photoCount = if (isDemo) demoCount.coerceAtLeast(1) else maxOf(allUris.size, 1)
-    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
+    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.destinations()) } }
     var destination by remember { mutableStateOf(store.destination()) }
     var nfcPhone by remember { mutableStateOf<NfcPhone?>(null) }
     var pendingNfc by remember { mutableStateOf<NfcPhone?>(null) }
     var pendingStart by remember { mutableStateOf<NfcPhone?>(null) }
     var nfcMessage by remember { mutableStateOf<String?>(null) }
     var showPicker by remember { mutableStateOf(false) }
-    var showPair by remember { mutableStateOf(false) }
+    var showAddDevice by remember { mutableStateOf(false) }
+    var deviceTick by remember { mutableIntStateOf(0) }
     var mode by remember { mutableStateOf(initialMode) }
     var showLocalDevices by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(SendPhase.Idle) }
@@ -290,26 +292,25 @@ fun ShareScreen(
     BackHandler(enabled = phase == SendPhase.Idle) { onFinished() }
 
     fun selectDevice(device: Device) {
+        store.saveDestination(device)
+        devices.clear()
+        devices.addAll(store.destinations())
         destination = device
-        store.destinationId = device.id
         showPicker = false
     }
 
     fun deleteDevice(device: Device) {
-        devices.removeAll { it.id == device.id }
-        store.saveDevices(devices.toList())
+        store.removeDevice(device.id)
+        devices.clear()
+        devices.addAll(store.destinations())
         if (destination?.id == device.id) {
             destination = devices.firstOrNull()
-            store.destinationId = destination?.id
         }
+        deviceTick++
     }
 
-    fun addPairedDevice(device: Device) {
-        devices.removeAll { it.id == device.id }
-        devices.add(device)
-        store.saveDevices(devices.toList())
+    fun addKnownDevice(device: Device) {
         selectDevice(device)
-        showPair = false
     }
 
     fun startSend(flightDistance: Float, phone: NfcPhone? = null, localDevice: Device? = null) {
@@ -342,7 +343,7 @@ fun ShareScreen(
             return
         }
         val target = localDevice ?: phone?.toDevice() ?: destination
-        if (phone == null && localDevice == null && (target == null || !target.isPaired)) {
+        if (phone == null && localDevice == null && target == null) {
             haptics.click()
             showPicker = true
             return
@@ -770,15 +771,22 @@ fun ShareScreen(
         if (showLocalDevices) {
             LocalDeviceSheet(
                 pcs = devices.toList(),
+                blockedIds = remember(deviceTick, showLocalDevices) { store.blocked().map { it.id }.toSet() },
                 haptics = haptics,
                 onDismiss = { showLocalDevices = false },
                 onPick = { choice ->
                     showLocalDevices = false
                     when (choice) {
-                        is LocalChoice.Pc -> startSend(flightPx, localDevice = choice.device)
+                        is LocalChoice.Pc -> {
+                            store.remember(choice.device)
+                            startSend(flightPx, localDevice = choice.device)
+                        }
                         is LocalChoice.Android -> {
                             val device = choice.phone.toAndroidDevice()
-                            if (device != null) startSend(flightPx, localDevice = device)
+                            if (device != null) {
+                                store.remember(device)
+                                startSend(flightPx, localDevice = device)
+                            }
                         }
                     }
                 },
@@ -793,20 +801,33 @@ fun ShareScreen(
                     selectDevice(device)
                 },
                 onDelete = { device -> deleteDevice(device) },
-                onPair = {
+                onAddDevice = {
                     showPicker = false
-                    showPair = true
+                    showAddDevice = true
                 },
                 onDismiss = { showPicker = false },
             )
         }
 
-        if (showPair) {
-            PairDeviceSheet(
-                phoneId = store.phoneId,
-                phoneName = store.thisDeviceName,
-                onDismiss = { showPair = false },
-                onPaired = { device -> addPairedDevice(device) },
+        if (showAddDevice) {
+            AddDeviceSheet(
+                knownDevices = remember(deviceTick, showAddDevice) { store.devices() },
+                onDismiss = { showAddDevice = false },
+                onAdd = { device ->
+                    addKnownDevice(device)
+                    deviceTick++
+                },
+                onTrust = { device ->
+                    store.trust(device)
+                    deviceTick++
+                },
+                onBlock = { device ->
+                    store.block(device)
+                    devices.clear()
+                    devices.addAll(store.destinations())
+                    if (destination?.id == device.id) destination = devices.firstOrNull()
+                    deviceTick++
+                },
             )
         }
     }

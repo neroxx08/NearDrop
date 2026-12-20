@@ -1,6 +1,6 @@
 import QtQuick
 import qs.Common
-import qs.Widgets
+import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
 PluginSettings {
@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Bar widget for the NearDrop PC service. The capsule shows Receiving… with percent and speed, or a ? while an unpaired transfer request waits for Allow / Deny. Click it to open Receive, Send, Devices and Settings (PC name, pair code, save folder, paired phones, updates and appearance)."
+        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to manage everything: pending requests (Allow once / Always trust / Block), sending files and folders to nearby phones, trusted and blocked devices, received files, this PC's name and save folder, and updates."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -33,7 +33,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "The CLI fallback is neardropctl (status, code, folder, check-update)."
+        text: "Drag files or folders onto the pill to send them. Right-click a file or folder in Dolphin, Files or Nemo and choose Send with NearDrop. The CLI fallback is neardropctl (status, send, trusted, blocked, trust, block, untrust, unblock, allow, always, deny, folder, name, check-update)."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

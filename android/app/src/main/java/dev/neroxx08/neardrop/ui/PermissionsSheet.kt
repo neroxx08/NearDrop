@@ -178,7 +178,7 @@ fun PermissionsSettingsSheet(
         PermissionItem(
             key = "notifications",
             title = "Notifications",
-            detail = "Show the background status, file arrivals and unpaired transfer requests with Allow / Deny.",
+            detail = "Show the background status, file arrivals and transfer requests with Allow once / Always trust / Block.",
             status = if (notificationsOn) "Allowed" else "Not allowed",
             tone = if (notificationsOn) PermissionTone.Ok else PermissionTone.Attention,
             glyph = 6,

@@ -142,7 +142,7 @@ private fun androidKey(pc: DiscoveredPc): String = "${pc.host}:${pc.port}"
  *    with an expressive ToggleButton group (PC / Android), a device list built
  *    with Material 3 ListItems and a SplitButtonLayout to send.
  * 2. Sending: real progress with the official wavy progress indicators,
- *    including the `? · Allow on PC` state for unpaired PCs.
+ *    including the `? · Allow on PC/phone` state while an unknown device asks for access.
  * 3. Success / Error: expressive result cards with MaterialShapes badges.
  */
 @Composable
@@ -174,7 +174,7 @@ fun SendFlowScreen(
     }
     val pcDevices = remember {
         mutableStateListOf<Device>().apply {
-            addAll(devices)
+            addAll(devices.filter { it.canSend })
             val initial = destination
             if (initial != null && none { it.id == initial.id }) add(initial)
         }
@@ -190,7 +190,8 @@ fun SendFlowScreen(
     }
     var scanningAndroid by remember { mutableStateOf(false) }
     var scanRound by remember { mutableIntStateOf(0) }
-    var showPair by remember { mutableStateOf(false) }
+    var showAddDevice by remember { mutableStateOf(false) }
+    var deviceTick by remember { mutableIntStateOf(0) }
 
     var lastBytes by remember { mutableStateOf(0L) }
     var lastTime by remember { mutableStateOf(0L) }
@@ -263,7 +264,7 @@ fun SendFlowScreen(
         lastBytes = 0L
         lastTime = 0L
         speedBytesPerSec = 0.0
-        awaitingApproval = kind == TargetKind.Pc && dest.token.isNullOrBlank()
+        awaitingApproval = dest.token.isNullOrBlank()
         scope.launch {
             haptics.sendStart()
             try {
@@ -374,7 +375,7 @@ fun SendFlowScreen(
                         onSelectAndroid = { pc -> selectedAndroidKey = androidKey(pc) },
                         scanningAndroid = scanningAndroid,
                         onScanAndroid = { scanRound++ },
-                        onPair = { showPair = true },
+                        onAddDevice = { showAddDevice = true },
                         targetName = target?.name,
                         onSend = { startSend() },
                         onClose = onClose,
@@ -408,17 +409,25 @@ fun SendFlowScreen(
                 }
             }
 
-            if (showPair) {
-                PairDeviceSheet(
-                    phoneId = store.phoneId,
-                    phoneName = store.thisDeviceName,
-                    onDismiss = { showPair = false },
-                    onPaired = { device ->
+            if (showAddDevice) {
+                val known = remember(deviceTick, showAddDevice) { store.devices() }
+                AddDeviceSheet(
+                    knownDevices = known,
+                    onDismiss = { showAddDevice = false },
+                    onAdd = { device ->
                         onChoosePc(device)
                         pcDevices.removeAll { it.id == device.id }
                         pcDevices.add(device)
                         selectedPcId = device.id
-                        showPair = false
+                        deviceTick++
+                    },
+                    onTrust = { device ->
+                        store.trust(device)
+                        deviceTick++
+                    },
+                    onBlock = { device ->
+                        store.block(device)
+                        deviceTick++
                     },
                 )
             }
@@ -445,7 +454,7 @@ private fun ChooseContent(
     onSelectAndroid: (DiscoveredPc) -> Unit,
     scanningAndroid: Boolean,
     onScanAndroid: () -> Unit,
-    onPair: () -> Unit,
+    onAddDevice: () -> Unit,
     targetName: String?,
     onSend: () -> Unit,
     onClose: () -> Unit,
@@ -515,7 +524,7 @@ private fun ChooseContent(
             onSelectAndroid = onSelectAndroid,
             scanningAndroid = scanningAndroid,
             onScanAndroid = onScanAndroid,
-            onPair = onPair,
+            onAddDevice = onAddDevice,
             targetName = targetName,
             onSend = onSend,
             onClose = onClose,
@@ -641,7 +650,7 @@ private fun DeviceDock(
     onSelectAndroid: (DiscoveredPc) -> Unit,
     scanningAndroid: Boolean,
     onScanAndroid: () -> Unit,
-    onPair: () -> Unit,
+    onAddDevice: () -> Unit,
     targetName: String?,
     onSend: () -> Unit,
     onClose: () -> Unit,
@@ -660,7 +669,7 @@ private fun DeviceDock(
                 TargetKind.Pc -> NdButton(
                     onClick = {
                         haptics.click()
-                        onPair()
+                        onAddDevice()
                     },
                     style = NdButtonStyle.Text,
                     height = 36.dp,
@@ -672,7 +681,7 @@ private fun DeviceDock(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Pair a PC", style = MaterialTheme.typography.labelMediumEmphasized)
+                    Text("Add device", style = MaterialTheme.typography.labelMediumEmphasized)
                 }
                 TargetKind.Android -> Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -755,7 +764,7 @@ private fun DeviceDock(
                     TargetKind.Pc -> {
                         if (pcDevices.isEmpty()) {
                             NdEmptyHint(
-                                text = "No PC paired yet. Tap “Pair a PC” above, or switch to Android.",
+                                text = "No known PC yet. Tap “Add device” above, or switch to Android.",
                                 modifier = Modifier.padding(vertical = 10.dp),
                             )
                         } else {
@@ -765,9 +774,9 @@ private fun DeviceDock(
                                         selected = device.id == (selectedPcId ?: pcDevices.firstOrNull()?.id),
                                         title = device.name,
                                         subtitle = "${device.host}:${device.port}" +
-                                            if (device.token.isNullOrBlank()) " · Allow on PC" else "",
+                                            if (device.token.isNullOrBlank()) " · Ask on PC" else "",
                                         glyphKind = 0,
-                                        badge = "Allow on PC".takeIf { device.token.isNullOrBlank() },
+                                        badge = "Ask on PC".takeIf { device.token.isNullOrBlank() },
                                         haptics = haptics,
                                         onClick = { onSelectPc(device) },
                                         modifier = Modifier.rememberEnter(
@@ -864,7 +873,7 @@ private fun DeviceDock(
                 FilledTonalIconButton(
                     onClick = {
                         haptics.click()
-                        if (kind == TargetKind.Pc) onPair() else onScanAndroid()
+                        if (kind == TargetKind.Pc) onAddDevice() else onScanAndroid()
                     },
                     modifier = Modifier.size(56.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -874,7 +883,7 @@ private fun DeviceDock(
                 ) {
                     Icon(
                         imageVector = if (kind == TargetKind.Pc) Icons.Rounded.Add else Icons.Rounded.Refresh,
-                        contentDescription = if (kind == TargetKind.Pc) "Pair a PC" else "Scan again",
+                        contentDescription = if (kind == TargetKind.Pc) "Add device" else "Scan again",
                     )
                 }
             },

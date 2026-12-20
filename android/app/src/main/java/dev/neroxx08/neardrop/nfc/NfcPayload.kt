@@ -19,9 +19,10 @@ data class NfcPhone(
     fun toDevice(): Device = Device(
         id = "android:$host:$port",
         name = name,
+        kind = "android",
         host = host,
         port = port,
-        token = token,
+        sessionToken = token,
     )
 }
 

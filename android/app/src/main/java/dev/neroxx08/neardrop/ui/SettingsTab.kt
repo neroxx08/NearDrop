@@ -91,12 +91,12 @@ fun SettingsTab(
     val showPermissions = matches(
         q,
         "Permissions",
-        "permissions background nfc clipboard wifi notifications battery overlay install devices phone name paired pcs pair pairing computer",
+        "permissions background nfc clipboard wifi notifications battery overlay install devices phone name trusted blocked whitelist blacklist pair computer",
     )
     val showDevices = matches(
         q,
         "Devices",
-        "devices phone name paired pcs pair pairing computer",
+        "devices phone name trusted blocked whitelist blacklist pair computer",
     )
     val showAbout = matches(
         q,
@@ -224,7 +224,7 @@ fun SettingsTab(
                 SettingsCategoryRow(
                     haptics = haptics,
                     title = "Devices",
-                    subtitle = "Phone name and paired PCs",
+                    subtitle = "Phone name, trusted and blocked devices",
                     icon = Icons.Rounded.Devices,
                     delay = 130,
                 ) {

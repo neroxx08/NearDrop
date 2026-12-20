@@ -188,7 +188,7 @@ enum class SendMode(val id: String, val label: String) {
     }
 }
 
-/** Device picked from the Local device menu: a paired PC or a nearby Android phone. */
+/** Device picked from the Local device menu: a known/trusted PC or a nearby phone. */
 sealed interface LocalChoice {
     data class Pc(val device: Device) : LocalChoice
     data class Android(val phone: DiscoveredPc) : LocalChoice
@@ -208,13 +208,29 @@ fun AppScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     var tab by remember { mutableIntStateOf(TAB_SEND) }
-    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.devices()) } }
+    val devices = remember { mutableStateListOf<Device>().apply { addAll(store.destinations()) } }
+    val trustedDevices = remember { mutableStateListOf<Device>().apply { addAll(store.trusted()) } }
+    val blockedDevices = remember { mutableStateListOf<Device>().apply { addAll(store.blocked()) } }
     var destinationId by remember {
-        mutableStateOf(store.destinationId ?: store.devices().firstOrNull()?.id)
+        mutableStateOf(store.destinationId ?: store.destinations().firstOrNull()?.id)
     }
     val destination = devices.firstOrNull { it.id == destinationId } ?: devices.firstOrNull()
+
+    fun refreshDeviceLists() {
+        devices.clear()
+        devices.addAll(store.destinations())
+        trustedDevices.clear()
+        trustedDevices.addAll(store.trusted())
+        blockedDevices.clear()
+        blockedDevices.addAll(store.blocked())
+        if (destinationId != null && devices.none { it.id == destinationId }) {
+            destinationId = devices.firstOrNull()?.id
+            store.destinationId = destinationId
+        }
+    }
+
     var deviceName by remember { mutableStateOf(store.thisDeviceName) }
-    var showPair by remember { mutableStateOf(false) }
+    var showAddDevice by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Device?>(null) }
     var deleteTarget by remember { mutableStateOf<Device?>(null) }
     var sendFiles by remember { mutableStateOf<List<Uri>?>(null) }
@@ -263,7 +279,7 @@ fun AppScreen(
     val prepareOn = tab == TAB_SEND && sendMode == SendMode.Local && destination != null &&
         prepareArmed && appResumed && sendFiles == null && !shareBurst && flowAndroid == null &&
         !showLocalDevices && !showWhatsNew && !showDevices && settingsPanel == null &&
-        !showPair && renameTarget == null && deleteTarget == null
+        !showAddDevice && renameTarget == null && deleteTarget == null
     val prepareDevice = destination
     LaunchedEffect(prepareOn, prepareDevice?.id, prepareDevice?.host, prepareDevice?.port, prepareDevice?.token) {
         val dev = prepareDevice
@@ -312,7 +328,7 @@ fun AppScreen(
             tab = TAB_RECEIVE
             settingsPanel = null
             showDevices = false
-            showPair = false
+            showAddDevice = false
             renameTarget = null
             deleteTarget = null
             sendFiles = null
@@ -372,30 +388,41 @@ fun AppScreen(
     ) { pickedFiles = emptyList() }
 
     fun chooseDestination(device: Device) {
-        devices.removeAll { it.id == device.id }
-        devices.add(device)
-        store.saveDevices(devices.toList())
+        store.saveDestination(device)
         destinationId = device.id
-        store.destinationId = device.id
+        refreshDeviceLists()
     }
 
     fun removeDevice(device: Device) {
-        devices.removeAll { it.id == device.id }
-        store.saveDevices(devices.toList())
-        if (destinationId == device.id) {
-            val next = devices.firstOrNull()
-            destinationId = next?.id
-            store.destinationId = next?.id
-        }
+        store.removeDevice(device.id)
+        refreshDeviceLists()
         deleteTarget = null
     }
 
     fun renameDevice(device: Device, name: String) {
-        val next = device.copy(name = name.take(32))
-        devices.removeAll { it.id == device.id }
-        devices.add(next)
-        store.saveDevices(devices.toList())
+        store.rename(device.id, name.take(32))
+        refreshDeviceLists()
         renameTarget = null
+    }
+
+    fun trustDevice(device: Device) {
+        store.trust(device)
+        refreshDeviceLists()
+    }
+
+    fun blockDevice(device: Device) {
+        store.block(device)
+        refreshDeviceLists()
+    }
+
+    fun untrustDevice(device: Device) {
+        store.untrust(device.id)
+        refreshDeviceLists()
+    }
+
+    fun unblockDevice(device: Device) {
+        store.unblock(device.id)
+        refreshDeviceLists()
     }
 
     fun startLocalSend(choice: LocalChoice) {
@@ -423,12 +450,8 @@ fun AppScreen(
             burstDestination = null
             when (choice) {
                 is LocalChoice.Pc -> {
-                    if (choice.device.isPaired) {
-                        chooseDestination(choice.device)
-                        flowUnpairedPc = null
-                    } else {
-                        flowUnpairedPc = choice.device
-                    }
+                    chooseDestination(choice.device)
+                    flowUnpairedPc = choice.device
                     flowAndroid = null
                 }
                 is LocalChoice.Android -> {
@@ -440,8 +463,12 @@ fun AppScreen(
         }
     }
 
+    LaunchedEffect(showDevices, showLocalDevices, showAddDevice, sendFiles, AndroidReceiver.pendingRequests.size) {
+        refreshDeviceLists()
+    }
+
     val overlayOpen = showWhatsNew || showDevices || sendFiles != null ||
-        showLocalDevices || settingsPanel != null || showPair ||
+        showLocalDevices || settingsPanel != null || showAddDevice ||
         renameTarget != null || deleteTarget != null
 
     Surface(
@@ -506,7 +533,10 @@ fun AppScreen(
                             }
                         },
                     )
-                    TAB_RECEIVE -> ReceiveTab(freshId = freshReceivedId)
+                    TAB_RECEIVE -> ReceiveTab(
+                        freshId = freshReceivedId,
+                        onRequestsChanged = { refreshDeviceLists() },
+                    )
                     else -> SettingsTab(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
@@ -594,6 +624,8 @@ fun AppScreen(
                             store.thisDeviceName = it
                         },
                         devices = devices,
+                        trustedDevices = trustedDevices,
+                        blockedDevices = blockedDevices,
                         destinationId = destination?.id,
                         haptics = haptics,
                         onSelect = { device ->
@@ -602,7 +634,11 @@ fun AppScreen(
                         },
                         onRename = { device -> renameTarget = device },
                         onDelete = { device -> deleteTarget = device },
-                        onPair = { showPair = true },
+                        onTrust = { device -> trustDevice(device) },
+                        onBlock = { device -> blockDevice(device) },
+                        onUntrust = { device -> untrustDevice(device) },
+                        onUnblock = { device -> unblockDevice(device) },
+                        onAddDevice = { showAddDevice = true },
                         onBack = { showDevices = false },
                     )
                 }
@@ -639,16 +675,17 @@ fun AppScreen(
                 }
             }
 
-            if (showPair) {
-                PairDeviceSheet(
-                    phoneId = store.phoneId,
-                    phoneName = store.thisDeviceName,
-                    onDismiss = { showPair = false },
-                    onPaired = { device ->
+            if (showAddDevice) {
+                AddDeviceSheet(
+                    knownDevices = (devices + trustedDevices + blockedDevices).distinctBy { it.id },
+                    onDismiss = { showAddDevice = false },
+                    onAdd = { device ->
                         chooseDestination(device)
                         prepareArmed = true
-                        showPair = false
+                        refreshDeviceLists()
                     },
+                    onTrust = { device -> trustDevice(device) },
+                    onBlock = { device -> blockDevice(device) },
                 )
             }
 
@@ -663,7 +700,7 @@ fun AppScreen(
             deleteTarget?.let { device ->
                 ConfirmSheet(
                     title = "Remove device?",
-                    text = "“${device.name}” will be removed from this phone. You can pair it again later with a new code.",
+                    text = "“${device.name}” will be forgotten on this phone. You can add or trust it again later.",
                     confirmLabel = "Remove",
                     onConfirm = { removeDevice(device) },
                     onDismiss = { deleteTarget = null },
@@ -673,6 +710,7 @@ fun AppScreen(
             if (showLocalDevices) {
                 LocalDeviceSheet(
                     pcs = devices,
+                    blockedIds = blockedDevices.map { it.id }.toSet(),
                     haptics = haptics,
                     onDismiss = { showLocalDevices = false },
                     onPick = { choice ->
@@ -699,7 +737,7 @@ fun AppScreen(
                     haptics = haptics,
                     initialAndroid = flowAndroid,
                     autoStart = true,
-                    onChoosePc = { device -> if (device.isPaired) chooseDestination(device) },
+                    onChoosePc = { device -> chooseDestination(device) },
                     onClose = {
                         sendFiles = null
                         flowAndroid = null
@@ -753,7 +791,7 @@ fun AppScreen(
 }
 
 @Composable
-private fun ReceiveTab(freshId: String? = null) {
+private fun ReceiveTab(freshId: String? = null, onRequestsChanged: () -> Unit = {}) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { AndroidReceiver.ensureStarted(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -808,6 +846,7 @@ private fun ReceiveTab(freshId: String? = null) {
                 key(request.id) {
                     PendingRequestCard(
                         request = request,
+                        onResolved = onRequestsChanged,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 18.dp)
@@ -886,6 +925,7 @@ private fun ReceiveTab(freshId: String? = null) {
 @Composable
 private fun PendingRequestCard(
     request: IncomingRequest,
+    onResolved: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
@@ -908,7 +948,7 @@ private fun PendingRequestCard(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Transfer request",
+                    text = "NearDrop request",
                     style = MaterialTheme.typography.titleMediumEmphasized,
                 )
                 Text(
@@ -926,7 +966,7 @@ private fun PendingRequestCard(
                     if (isNotEmpty()) append(" · ")
                     append(formatBytes(request.bytes))
                 }
-            }.ifBlank { "Not paired with this phone" },
+            }.ifBlank { "New device" },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
             maxLines = 1,
@@ -935,31 +975,51 @@ private fun PendingRequestCard(
         Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NdButton(
                 onClick = {
-                    haptics.error()
-                    AndroidReceiver.resolveRequest(request.id, false)
+                    haptics.success()
+                    AndroidReceiver.resolveRequest(request.id, "once")
+                    onResolved()
                 },
-                style = NdButtonStyle.Outlined,
-                height = 48.dp,
+                style = NdButtonStyle.Primary,
+                height = 46.dp,
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Deny")
+                Text("Allow once", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
             }
             NdButton(
                 onClick = {
-                    haptics.success()
-                    AndroidReceiver.resolveRequest(request.id, true)
+                    haptics.select()
+                    AndroidReceiver.resolveRequest(request.id, "trust")
+                    onResolved()
                 },
-                style = NdButtonStyle.Primary,
-                height = 48.dp,
+                style = NdButtonStyle.Tonal,
+                height = 46.dp,
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Allow")
+                Text("Always trust", maxLines = 1, style = MaterialTheme.typography.labelMediumEmphasized)
+            }
+            NdButton(
+                onClick = {
+                    haptics.error()
+                    AndroidReceiver.resolveRequest(request.id, "block")
+                    onResolved()
+                },
+                style = NdButtonStyle.Outlined,
+                height = 46.dp,
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    "Block",
+                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
             }
         }
     }
@@ -1562,7 +1622,7 @@ private fun SendEmptyHero(
                 text = if (isTap) {
                     "Pick your files, then hold the two phones back to back. NFC shares the link and the files travel over Wi-Fi."
                 } else {
-                    "Pick your files, choose a paired PC or a nearby Android phone, then tap Send. Nothing leaves your local network."
+                    "Pick your files, choose a known PC/trusted device or a nearby Android phone, then tap Send. Nothing leaves your local network."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1585,7 +1645,7 @@ private fun SendEmptyHero(
                 )
                 if (!isTap) {
                     NdTag(
-                        text = "Paired PCs",
+                        text = "Known devices",
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
@@ -1691,7 +1751,7 @@ private fun MoreTile(label: String) {
     }
 }
 
-/** Material 3 bottom sheet listing paired PCs and nearby NearDrop phones on this Wi-Fi. */
+/** Material 3 bottom sheet listing known destinations and nearby NearDrop devices on this Wi-Fi. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalDeviceSheet(
@@ -1699,6 +1759,7 @@ fun LocalDeviceSheet(
     haptics: Haptics,
     onDismiss: () -> Unit,
     onPick: (LocalChoice) -> Unit,
+    blockedIds: Set<String> = emptySet(),
 ) {
     var phones by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     var scanning by remember { mutableStateOf(true) }
@@ -1707,9 +1768,9 @@ fun LocalDeviceSheet(
     LaunchedEffect(round) {
         scanning = true
         val found = withContext(Dispatchers.IO) { NearDropClient.discover(2500) }
-        phones = found.filter { it.isAndroid && it.token != null }
-        val pairedIds = pcs.map { it.id }.toSet()
-        unpairedPcs = found.filter { !it.isAndroid && it.id !in pairedIds }
+        val knownIds = (pcs.map { it.id } + pcs.map { "android:${it.host}:${it.port}" } + blockedIds).toSet()
+        phones = found.filter { it.isAndroid && it.token != null && it.id !in knownIds && it.id !in blockedIds }
+        unpairedPcs = found.filter { !it.isAndroid && it.id !in knownIds }
         scanning = false
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1768,7 +1829,7 @@ fun LocalDeviceSheet(
                     }
                 }
             }
-            if (pcs.isEmpty() && phones.isEmpty() && unpairedPcs.isEmpty() && !scanning) {
+            if (pcs.none { it.id !in blockedIds } && phones.isEmpty() && unpairedPcs.isEmpty() && !scanning) {
                 NdCard(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentPadding = PaddingValues(18.dp),
@@ -1787,15 +1848,16 @@ fun LocalDeviceSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (pcs.isNotEmpty()) {
-                    NdSectionLabel("PAIRED PCS", modifier = Modifier.padding(top = 6.dp))
+                val visiblePcs = pcs.filter { it.id !in blockedIds }
+                if (visiblePcs.isNotEmpty()) {
+                    NdSectionLabel("KNOWN DEVICES", modifier = Modifier.padding(top = 6.dp))
                 }
-                pcs.forEachIndexed { index, device ->
+                visiblePcs.forEachIndexed { index, device ->
                     key("pc-${device.id}") {
                         LocalDeviceRow(
-                            glyphKind = 0,
+                            glyphKind = if (device.kind == "android") 1 else 0,
                             title = device.name,
-                            subtitle = "PC · ${device.host}:${device.port}",
+                            subtitle = (if (device.kind == "android") "Android phone · " else "PC · ") + "${device.host}:${device.port}",
                             haptics = haptics,
                             onClick = { onPick(LocalChoice.Pc(device)) },
                             modifier = Modifier.rememberEnter(
@@ -1807,30 +1869,20 @@ fun LocalDeviceSheet(
                     }
                 }
                 if (unpairedPcs.isNotEmpty()) {
-                    NdSectionLabel("NEARBY PCS · ALLOW ON PC", modifier = Modifier.padding(top = 8.dp))
+                    NdSectionLabel("NEARBY PCS · ASK ON PC", modifier = Modifier.padding(top = 8.dp))
                 }
                 unpairedPcs.forEachIndexed { index, pc ->
                     key("nearby-pc-${pc.id}") {
                         LocalDeviceRow(
                             glyphKind = 0,
                             title = pc.name,
-                            subtitle = "PC · ${pc.host}:${pc.port} · Allow on PC",
+                            subtitle = "PC · ${pc.host}:${pc.port} · Ask on PC",
                             haptics = haptics,
                             onClick = {
-                                onPick(
-                                    LocalChoice.Pc(
-                                        Device(
-                                            id = pc.id,
-                                            name = pc.name,
-                                            host = pc.host,
-                                            port = pc.port,
-                                            token = null,
-                                        ),
-                                    ),
-                                )
+                                onPick(LocalChoice.Pc(pc.toDevice()))
                             },
                             modifier = Modifier.rememberEnter(
-                                delayMillis = (pcs.size + index) * 40,
+                                delayMillis = (visiblePcs.size + index) * 40,
                                 slide = 10.dp,
                                 startScale = 0.98f,
                             ),
@@ -1845,7 +1897,7 @@ fun LocalDeviceSheet(
                         LocalDeviceRow(
                             glyphKind = 1,
                             title = phone.name,
-                            subtitle = "Android phone · ${phone.host}",
+                            subtitle = "Android phone · ${phone.host} · Ask on phone",
                             haptics = haptics,
                             onClick = { onPick(LocalChoice.Android(phone)) },
                             modifier = Modifier.rememberEnter(
@@ -1856,7 +1908,7 @@ fun LocalDeviceSheet(
                         )
                     }
                 }
-                if (!scanning && phones.isEmpty() && (pcs.isNotEmpty() || unpairedPcs.isNotEmpty())) {
+                if (!scanning && phones.isEmpty() && (pcs.any { it.id !in blockedIds } || unpairedPcs.isNotEmpty())) {
                     Text(
                         text = "No phone found. Open NearDrop on the other phone's Receive tab, on the same Wi-Fi.",
                         style = MaterialTheme.typography.labelSmall,
@@ -2075,12 +2127,18 @@ private fun DevicesTab(
     deviceName: String,
     onDeviceNameChange: (String) -> Unit,
     devices: List<Device>,
+    trustedDevices: List<Device>,
+    blockedDevices: List<Device>,
     destinationId: String?,
     haptics: Haptics,
     onSelect: (Device) -> Unit,
     onRename: (Device) -> Unit,
     onDelete: (Device) -> Unit,
-    onPair: () -> Unit,
+    onTrust: (Device) -> Unit,
+    onBlock: (Device) -> Unit,
+    onUntrust: (Device) -> Unit,
+    onUnblock: (Device) -> Unit,
+    onAddDevice: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -2091,7 +2149,7 @@ private fun DevicesTab(
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(top = 14.dp, bottom = 140.dp),
+                .padding(top = 14.dp, bottom = 160.dp),
         ) {
             Box(modifier = Modifier.rememberEnter()) {
                 FilledTonalIconButton(
@@ -2105,7 +2163,10 @@ private fun DevicesTab(
             }
             Spacer(Modifier.height(14.dp))
             Box(modifier = Modifier.rememberEnter(delayMillis = 50)) {
-                NdHeader(title = "Devices", subtitle = "This phone and the PCs it can send to.")
+                NdHeader(
+                    title = "Devices",
+                    subtitle = "This phone, trusted devices (whitelist) and blocked devices (blacklist).",
+                )
             }
             Spacer(Modifier.height(26.dp))
 
@@ -2131,16 +2192,14 @@ private fun DevicesTab(
 
             Spacer(Modifier.height(26.dp))
 
+            // Known send destinations.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .rememberEnter(delayMillis = 150),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NdSectionLabel(
-                    text = "PAIRED PCS",
-                    modifier = Modifier.weight(1f),
-                )
+                NdSectionLabel(text = "KNOWN DEVICES", modifier = Modifier.weight(1f))
                 if (devices.isNotEmpty()) {
                     NdTag(
                         text = "${devices.size}",
@@ -2151,23 +2210,21 @@ private fun DevicesTab(
             }
             Spacer(Modifier.height(10.dp))
             if (devices.isEmpty()) {
-                Box(modifier = Modifier.rememberEnter(delayMillis = 200)) {
-                    NdCard(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentPadding = PaddingValues(18.dp),
-                    ) {
-                        Text(
-                            text = "No PC paired yet. Tap Pair device to connect your PC once.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(
+                        text = "No known device yet. Tap Add device to pick a nearby PC or phone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     devices.forEachIndexed { index, device ->
                         val selected = device.id == destinationId
-                        key(device.id) {
+                        key("known-${device.id}") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2186,9 +2243,118 @@ private fun DevicesTab(
                     }
                 }
             }
+
+            Spacer(Modifier.height(28.dp))
+
+            // Incoming whitelist.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NdSectionLabel(text = "TRUSTED DEVICES · WHITELIST", modifier = Modifier.weight(1f))
+                if (trustedDevices.isNotEmpty()) {
+                    NdTag(
+                        text = "${trustedDevices.size}",
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Trusted devices can send files to this phone without asking.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (trustedDevices.isEmpty()) {
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(
+                        text = "No trusted device yet. Tap Always trust on a request, or Trust in Add device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    trustedDevices.forEachIndexed { index, device ->
+                        key("trusted-${device.id}") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .rememberEnter(delayMillis = 220 + index * 55, slide = 14.dp),
+                            ) {
+                                TrustedDeviceRow(
+                                    device = device,
+                                    haptics = haptics,
+                                    onUntrust = { onUntrust(device) },
+                                    onBlock = { onBlock(device) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
+
+            // Incoming blacklist.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NdSectionLabel(text = "BLOCKED DEVICES · BLACKLIST", modifier = Modifier.weight(1f))
+                if (blockedDevices.isNotEmpty()) {
+                    NdTag(
+                        text = "${blockedDevices.size}",
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Incoming transfers from blocked devices are refused.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (blockedDevices.isEmpty()) {
+                NdCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(
+                        text = "No blocked device. Use Block on a request or in Add device to refuse a device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    blockedDevices.forEachIndexed { index, device ->
+                        key("blocked-${device.id}") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .rememberEnter(delayMillis = 250 + index * 55, slide = 14.dp),
+                            ) {
+                                BlockedDeviceRow(
+                                    device = device,
+                                    haptics = haptics,
+                                    onUnblock = { onUnblock(device) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // Bottom action: pair a new PC.
+        // Bottom action: add a nearby PC or phone.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -2209,13 +2375,13 @@ private fun DevicesTab(
             NdButton(
                 onClick = {
                     haptics.click()
-                    onPair()
+                    onAddDevice()
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Pair device")
+                Text("Add device")
             }
         }
     }
@@ -2265,7 +2431,7 @@ private fun DeviceRow(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     DeviceKindGlyph(
-                        kind = 0,
+                        kind = if (device.kind == "android") 1 else 0,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -2280,7 +2446,9 @@ private fun DeviceRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${device.host}:${device.port}" + if (selected) " · Destination" else "",
+                    text = (device.host?.takeIf { it.isNotBlank() }?.let { "$it:${device.port}" }
+                        ?: if (device.kind == "android") "Android" else "PC") +
+                        if (selected) " · Destination" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2302,6 +2470,144 @@ private fun DeviceRow(
                     contentDescription = "Remove ${device.name}",
                     tint = MaterialTheme.colorScheme.error,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrustedDeviceRow(
+    device: Device,
+    haptics: Haptics,
+    onUntrust: () -> Unit,
+    onBlock: () -> Unit,
+) {
+    NdCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NdIconBadge(
+                size = 42.dp,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                DeviceKindGlyph(
+                    kind = if (device.kind == "android") 1 else 0,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = (if (device.kind == "android") "Android phone" else "PC") +
+                        " · Trusted · can send without asking",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NdButton(
+                onClick = {
+                    haptics.click()
+                    onUntrust()
+                },
+                style = NdButtonStyle.Tonal,
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Untrust", style = MaterialTheme.typography.labelMediumEmphasized, maxLines = 1)
+            }
+            NdButton(
+                onClick = {
+                    haptics.longPress()
+                    onBlock()
+                },
+                style = NdButtonStyle.Outlined,
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    "Block",
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockedDeviceRow(
+    device: Device,
+    haptics: Haptics,
+    onUnblock: () -> Unit,
+) {
+    NdCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f),
+        shape = MaterialTheme.shapes.largeIncreased,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NdIconBadge(
+                size = 42.dp,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                DeviceKindGlyph(
+                    kind = if (device.kind == "android") 1 else 0,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = (if (device.kind == "android") "Android phone" else "PC") +
+                        " · Blocked · incoming transfers refused",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            NdButton(
+                onClick = {
+                    haptics.click()
+                    onUnblock()
+                },
+                style = NdButtonStyle.Tonal,
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Text("Unblock", style = MaterialTheme.typography.labelMediumEmphasized, maxLines = 1)
             }
         }
     }
