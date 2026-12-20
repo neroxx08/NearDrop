@@ -1,0 +1,66 @@
+name: Temp release 1.2.3
+
+on:
+  push:
+    paths:
+      - .github/workflows/tmp-release-1.2.3.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Commit payload to main
+        run: |
+          set -euo pipefail
+          dl() {
+            local page="$1" out="$2" tok
+            tok=$(curl -fsSL "$page" | grep -o 'https://tmpfiles.org/dl/[^"]*' | head -1)
+            test -n "$tok"
+            curl -fsSL "$tok" -o "$out"
+          }
+          dl "https://tmpfiles.org/w3AVhYg2kQD3/nd-payload-1.2.3.tar.gz" /tmp/payload.tar.gz
+          echo "9ccc038aa304c656a8dbb5f8d8af6bbdba593dfa0774de95f96f3fb001d42819  /tmp/payload.tar.gz" | sha256sum -c -
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          cp -a /tmp/payload/. "$GITHUB_WORKSPACE/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Release 1.2.3: Hyper Island request redesign, Settings Miscellaneous -> Island"
+            git push origin HEAD:main
+          fi
+      - name: Publish android-v1.2.3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dl() {
+            local page="$1" out="$2" tok
+            tok=$(curl -fsSL "$page" | grep -o 'https://tmpfiles.org/dl/[^"]*' | head -1)
+            test -n "$tok"
+            curl -fsSL "$tok" -o "$out"
+          }
+          dl "https://tmpfiles.org/wvAyhFgkmEsn/neardrop-android-1.2.3.apk" /tmp/NearDrop-android-1.2.3.apk
+          echo "67ab9929bc9fcdb4d87509cc95a27c1e1e15674f8d46fc3e704fa2de175d2e0d  /tmp/NearDrop-android-1.2.3.apk" | sha256sum -c -
+          printf '%s\n' \
+            'NearDrop for Android 1.2.3' \
+            '' \
+            '- Collapsed Hyper Island: blue NearDrop badge with a short "Wants to send 1 file" message.' \
+            '- Expanded Hyper Island: "Wants to send …" headline with the sender and file size, plus Material 3 Expressive pill buttons (primary Allow once, tonal Always trust, tonal error Block) with light and dark colors.' \
+            '- New Settings → Miscellaneous → Island: turn Hyper Island on or off (greyed out on phones that are not Xiaomi), preview the request island in one tap, and tune the accent color, pill style (Tonal or Solid), accent border, visible duration and file size. Same options in NearDrop Lite.' \
+            '- Version 1.2.3 (versionCode 57).' \
+            '' \
+            'SHA-256 of the APK: 67ab9929bc9fcdb4d87509cc95a27c1e1e15674f8d46fc3e704fa2de175d2e0d' \
+            > /tmp/notes.md
+          gh release create android-v1.2.3 /tmp/NearDrop-android-1.2.3.apk#NearDrop-android-1.2.3.apk \
+            --target main --title "NearDrop for Android 1.2.3" --latest --notes-file /tmp/notes.md
