@@ -1,0 +1,62 @@
+name: Release Android 1.5.1-beta.6 and Linux 1.5.1-beta.9
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.5.1-beta.6.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync payload
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/payload.tar.gz 'https://tmpfiles.org/dl/1797876207.cc6c905b21db8ee9/wbAXkre9EUYp/nd-payload-1.5.1-beta.6.tar.gz'
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          test -f /tmp/payload/android/app/build.gradle.kts
+          test -f /tmp/payload/android/build.gradle.kts
+          rsync -a --delete --exclude .git --exclude .github --exclude android/app/build --exclude android/build --exclude android/.gradle --exclude pc/__pycache__ /tmp/payload/ ./
+          test -f android/app/build.gradle.kts
+          test -f android/build.gradle.kts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release Android 1.5.1-beta.6 and Linux 1.5.1-beta.9: one notification per received batch'
+            git push origin main
+          fi
+      - name: Publish releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-android-1.5.1-beta.6.apk 'https://tmpfiles.org/dl/1797876209.9f03e412d0cef42c/w2AkkSepEpQv/neardrop-android-1.5.1-beta.6.apk'
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-linux-1.5.1-beta.9.tar.gz 'https://tmpfiles.org/dl/1797876208.b710696a657f15f0/wVAJkse7EduR/neardrop-linux-1.5.1-beta.9.tar.gz'
+          echo '57d3130b607e810371f6e526c94c64e042412ab843e89bb5e27b443f1e58dc38  /tmp/NearDrop-android-1.5.1-beta.6.apk' | sha256sum -c -
+          echo '87fab593541c70d62057161a8367b254b62dde0f90bdaf248cff28150a822f07  /tmp/NearDrop-linux-1.5.1-beta.9.tar.gz' | sha256sum -c -
+          cat > /tmp/notes-android.md <<'EOF'
+          NearDrop for Android 1.5.1-beta.6 (versionCode 73).
+
+          - Received files are grouped by send batch: one notification (and one Hyper Island bubble) shows all files received, with the total count, total size and sender. The expanded notification lists the files (first four, then +N more).
+          - A single file still shows File received with its name and size. A batch shows N files received.
+          - Progress stays on the whole batch (percentage, speed and time left for all files).
+
+          APK: `NearDrop-android-1.5.1-beta.6.apk`
+          SHA-256: `57d3130b607e810371f6e526c94c64e042412ab843e89bb5e27b443f1e58dc38`
+          EOF
+          cat > /tmp/notes-linux.md <<'EOF'
+          NearDrop for Linux 1.5.1-beta.9 (service, CLI and widget).
+
+          - One desktop notification per received batch: when a phone sends several files, the PC shows a single notification for the whole total (N files received, size, sender, file names) instead of one per file.
+          - The bar pill still shows Receiving for the whole batch, then Received once. If notify-send is not installed, the notification is skipped without error.
+
+          Archive: `NearDrop-linux-1.5.1-beta.9.tar.gz`
+          SHA-256: `87fab593541c70d62057161a8367b254b62dde0f90bdaf248cff28150a822f07`
+          EOF
+          gh release create android-v1.5.1-beta.6 /tmp/NearDrop-android-1.5.1-beta.6.apk --target main --title 'NearDrop for Android 1.5.1-beta.6' --notes-file /tmp/notes-android.md --prerelease --latest=false
+          gh release create linux-v1.5.1-beta.9 /tmp/NearDrop-linux-1.5.1-beta.9.tar.gz --target main --title 'NearDrop for Linux 1.5.1-beta.9' --notes-file /tmp/notes-linux.md --prerelease --latest=false
