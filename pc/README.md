@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.1-beta.1
+# NearDrop for Linux (PC) — 1.5.1-beta.2
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,7 +12,18 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.5.1-beta.1
+## What is new in 1.5.1-beta.2 (beta)
+
+- **Automatic updates.** The widget checks for a new `linux-v` release every 15 seconds while the service is online. When a version is available and no transfer, send, staged file, prepare job or pending request is running, it installs by itself. The bar pill shows **Updating…**, **Upgrading…**, **Update OK** or **Update Error** and returns to its normal state. The next check is 6 hours after an update or an up-to-date answer, and 30 minutes after an error.
+- **The widget no longer reloads itself during an update.** It sends the install request, waits for the result in `/v1/admin/status` (`update.installing`, `update.last`, `version`, `plugin.version`, `plugin.complete`) with a 3-minute deadline, and does not call `/plugin/reload` automatically. The installer reloads the plugin at the end. The manual **Reload widget** / **Reload** buttons still call `/plugin/reload`.
+- **No false “Update OK”.** When no update is available, the automatic check stays silent. The button **Update to vX** and **Check updates** still give feedback.
+- **Safer requests.** Each admin request has its own timeout timer, and the install result is read even when the status response did not change between two polls.
+- **Files dropped during an install** are refused with a notice instead of racing the restart.
+- **Beta channel.** Turning **Receive beta versions** on or off triggers an immediate automatic check.
+- **Fix:** the popout and Settings tab read `update.installing` instead of the `installing_until` field that the service never sent.
+- **Version 1.5.1-beta.2** for the service, CLI and widget.
+
+## What is new in 1.5.1-beta.1 (previous beta)
 
 - **Version aligned with Android 1.5.1-beta.1.** The service, CLI and widget are now 1.5.1-beta.1. This beta has no Linux feature changes; the 1.5.1 changes are in the Android app.
 - **Version 1.5.1-beta.1** for the service, CLI and widget.
@@ -128,7 +139,7 @@ With no argument a menu opens. The same actions work as commands:
 
 After installing the plugin: DMS Settings → Plugins → Scan for Plugins, then enable **NearDrop**. The plugin settings hold the service port (default `8787`) and **Star animations**.
 
-To update later: widget → **Settings → Update now** (one click: check, download, install service + plugin files, reload the widget), or download a new `linux-v` archive and run `./install.sh update`. If the widget files are stale, run `./install.sh plugin` and press **Reload widget**.
+To update later: do nothing. The widget checks for a new `linux-v` release and installs it by itself when no transfer, send, staged file, prepare job or pending request is running (the bar pill shows **Updating…**, **Upgrading…**, **Update OK** or **Update Error**). You can also press **Settings → About & version → Check updates** or **Update to vX**, or download a new `linux-v` archive and run `./install.sh update`. The installer restarts the service, updates the plugin files and reloads the plugin. If the widget files are stale, run `./install.sh plugin` and press **Reload widget**.
 
 ## Beta channel
 
@@ -199,7 +210,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - **Appearance** — `appearance` in `/v1/admin/status` and `POST /v1/admin/appearance` accept `theme`, `accent`, `speed` (0.5–1.6), `stars` (0.3–1.5), `accent_hue` (`null` or 0–360), `corners` (0–1), `glow`, `motion`, `trail` and `tab_animation` (booleans).
 - **Capabilities** — `GET /v1/admin/capabilities` runs a fresh detection and returns `{ok, items:[{id,label,ok,optional,detail}], protocols, checked_at, checked}` (also cached in `status.capabilities.result`); `POST /v1/admin/capabilities {done: true|false}` saves `capabilities_done` in `config.json` and returns `{ok, checked}`. `status.capabilities` is `{checked, result}`.
 - **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `clip`, `capabilities`, `update.beta` and `update.last`), `/appearance`, `/capabilities`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`. `POST` requires `Content-Type: application/json` (415 otherwise) and a local `Origin` (403 otherwise).
-- **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` in a wrapper that logs to `~/.config/neardrop/update.log` and writes `__NEARDROP_UPDATE_RC__=<code>`, then the widget reloads itself (`POST /v1/admin/plugin/reload`).
+- **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` in a wrapper that logs to `~/.config/neardrop/update.log` and writes `__NEARDROP_UPDATE_RC__=<code>`. The installer reloads the DMS plugin. The widget updates automatically: `/v1/admin/update/check`, then `/v1/admin/update/install`, then it confirms with `update.installing`, `update.last.running/ok/at/error`, `version` and `plugin.version/complete` from `/v1/admin/status`. It never calls `/plugin/reload` by itself; only the manual **Reload widget** / **Reload** buttons do.
 
 ## Files and troubleshooting
 
@@ -207,7 +218,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.3.4), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.5.1-beta.2), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
 - Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → About & version → Update and version settings**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (`sudo ufw allow 8787`, or `./install.sh firewall`; `./install.sh doctor` checks it).
 
@@ -218,4 +229,5 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - The 1.3.2-beta.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check over all plugin files, and a live daemon smoke test (version 1.3.2-beta.1, `/v1/info`, `/v1/admin/status`, `GET /v1/admin/capabilities` item list and protocols, `POST /v1/admin/capabilities {done:true}` persisted after restart, 415 on non-JSON). The new Settings layout, dropdown and device-check screen were not rendered in a QML/DMS runtime here.
 - The 1.3.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check, and a live daemon smoke test (version 1.3.1, `/v1/admin/appearance` defaults, POST with `accent_hue`, `corners`, `glow`, `motion`, `trail`, `tab_animation`, `status.appearance` persistence, clamping and bad-type rejection, 415 on non-JSON). The new QML animations and personalization controls were not rendered in a QML/DMS runtime here.
 - The 1.3.0 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n` on `install.sh` / `uninstall.sh`, a live daemon smoke test (version 1.3.0, `/v1/admin/trust`, `/v1/clip` POST/GET/history/too long/bad token, `status.clip`, admin 415 / 403, UDP discovery reply on the discovery port with the advertised HTTP port), and a QML brace/paren balance check. The clipboard tools `wl-copy` / `xclip` / `xsel` were not installed here, so the copy to the desktop clipboard itself is best effort and not checked.
-- **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live one-click update (GitHub release → installer → service restart → widget reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.
+- The 1.5.1-beta.2 changes were checked statically: QML brace/paren/bracket balance on the changed widget files, checks of every field against the daemon (`update.installing`, `update.last`, `plugin.version`, `plugin.complete`), and `python3 -m py_compile` on `neardropd` / `neardropctl`. `qmllint` is not available here and the new automatic update was not run in a live DMS/Dux session.
+- **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live automatic update (GitHub release → installer → service restart → plugin reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.

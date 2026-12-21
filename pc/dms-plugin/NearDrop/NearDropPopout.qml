@@ -113,9 +113,9 @@ PopoutComponent {
     readonly property bool sending: sendJob.active === true
     readonly property bool sendWaiting: sendJob.waiting === true
     readonly property bool hasSendResult: !sending && (sendJob.error || sendJob.done === true)
-    readonly property bool updateInstalling: Number(updateInfo.installing_until || 0) > Date.now() / 1000 || updateLast.running === true
+    readonly property bool updateInstalling: updateInfo.installing === true || updateLast.running === true
     readonly property bool updateChecking: updateInfo.checking === true
-    readonly property bool updateBusy: updateChecking || updateInstalling || updatePhase === "checking" || updatePhase === "installing" || updatePhase === "reloading"
+    readonly property bool updateBusy: updateChecking || updateInstalling || updatePhase === "checking" || updatePhase === "installing"
     readonly property bool pluginMismatch: online && ((pluginInfo.version && pluginInfo.version !== version) || pluginInfo.complete === false)
     readonly property bool canSaveName: nameDirty && nameDraft.trim().length > 0 && nameDraft.trim() !== deviceName
     readonly property string requestsSig: {
@@ -548,25 +548,27 @@ PopoutComponent {
     }
 
     function updateText() {
-        if (updatePhase === "reloading")
-            return "Files updated. Reloading the NearDrop widget…";
         if (updatePhase === "installing" || updateInstalling)
-            return "Updating NearDrop… The service restarts and the widget reloads by itself.";
+            return "Updating NearDrop… The service restarts during the install. The widget stays open and updates by itself.";
         if (updatePhase === "checking" || updateChecking)
             return "Looking for the latest NearDrop release…";
+        if (updatePhase === "done")
+            return "NearDrop updated. Service and widget files are up to date.";
+        if (updatePhase === "error")
+            return "The automatic update failed. Read the notice for details.";
         if (pluginMismatch)
-            return "Widget files " + (pluginInfo.version ? "v" + pluginInfo.version : "missing") + " do not match the service v" + (version || "?") + ". Tap Reload plugin (or run ./install.sh plugin).";
+            return "Widget files " + (pluginInfo.version ? "v" + pluginInfo.version : "missing") + " do not match the service v" + (version || "?") + ". Run ./install.sh plugin, then reload DMS.";
         if (updateLast && updateLast.running === false && updateLast.ok === false && updateLast.error)
             return "Last update failed: " + updateLast.error;
         if (updateInfo.available === true) {
             var size = Number(updateInfo.size) > 0 ? " (" + fmtBytes(updateInfo.size) + ")" : "";
-            return "NearDrop " + (updateInfo.latest || "update") + " is available" + size + ". One click updates the service, the plugin files and reloads the widget.";
+            return "NearDrop " + (updateInfo.latest || "update") + " is available" + size + ". It installs by itself when no transfer or queue is running.";
         }
         if (updateInfo.error)
             return "Update check failed: " + updateInfo.error;
         if (Number(updateInfo.checked_at) > 0)
             return "NearDrop " + (version || "") + " is up to date" + (updateInfo.beta === true ? " (beta channel)." : ".");
-        return "NearDrop updates itself in one click: service, plugin files and widget reload.";
+        return "NearDrop updates itself automatically: service and widget files.";
     }
 
     function saveName() {

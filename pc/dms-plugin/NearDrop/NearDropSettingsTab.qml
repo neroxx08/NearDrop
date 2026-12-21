@@ -784,13 +784,11 @@ Item {
                         }
                     }
 
-                    // One-click update: download, install service + plugin files, reload widget.
+                    // Automatic update: download, install service + widget files.
                     DButton {
                         visible: tab.updateInfo.available === true
                         width: parent.width
-                        text: tab.updateBusy
-                            ? (tab.updatePhase === "reloading" ? "Reloading widget…" : "Updating…")
-                            : "Update to v" + (tab.updateInfo.latest || "")
+                        text: tab.updateBusy ? "Updating…" : "Update to v" + (tab.updateInfo.latest || "")
                         iconName: "system_update_alt"
                         variant: "filled"
                         buttonHeight: 44
@@ -886,7 +884,7 @@ Item {
 
                             StyledText {
                                 width: parent.width
-                                text: "Updates come from GitHub releases. Nothing is downloaded until you tap Update to vX."
+                                text: "Updates come from GitHub releases. When a new version is found, NearDrop installs it by itself as soon as no transfer or queue is running."
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
                                 wrapMode: Text.WordWrap

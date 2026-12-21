@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.5.1-beta.1"
+    readonly property string pluginVersion: "1.5.1-beta.2"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -32,13 +32,34 @@ PluginComponent {
         return Theme.primary;
     }
 
-    // One-click self update state
+    // Self update state (automatic; the widget never reloads or destroys itself)
     property string updatePhase: "idle"
     property real updateStartedAt: 0
-    property string reloadSig: ""
-    readonly property bool updateInProgress: updatePhase === "checking" || updatePhase === "installing" || updatePhase === "reloading"
+    property string updateTarget: ""
+    property string previousResult: ""
+    property int updateRun: 0
+    property real nextCheckAt: 0
+    property bool updateAccepted: false
+    property string updateFailure: ""
+    readonly property bool updateInProgress: updatePhase === "checking" || updatePhase === "installing"
     readonly property var pluginInfo: status.plugin || ({})
-    readonly property bool pluginMismatch: hasStatus && online && ((String(pluginInfo.version || "").length > 0 && String(pluginInfo.version) !== String(pluginVersion)) || pluginInfo.complete === false)
+    readonly property bool pluginMismatch: hasStatus && online && (pluginInfo.complete === false || (!!pluginInfo.version && String(pluginInfo.version) !== pluginVersion))
+    readonly property bool canAutoUpdate: hasStatus && online && !receivingNow && !sendingNow && !sendWaitingNow && !prepareActive && !requestList.length && !stagedList.length
+    readonly property bool updateSpinning: updatePhase === "checking" || updatePhase === "installing"
+    readonly property string updateLabel: {
+        switch (updatePhase) {
+        case "checking":
+            return "Updating…";
+        case "installing":
+            return updateAccepted ? "Upgrading…" : "Updating…";
+        case "done":
+            return "Update OK";
+        case "error":
+            return "Update Error";
+        default:
+            return "";
+        }
+    }
 
     // State from neardropd (/v1/admin/status and /v1/admin/nearby)
     property var status: ({})
@@ -187,6 +208,17 @@ PluginComponent {
     readonly property bool stateAttention: activity === "request" || activity === "ready" || activity === "waiting"
     readonly property bool stateActive: activity === "receiving" || activity === "sending" || activity === "request" || activity === "sent" || activity === "received" || activity === "ready"
 
+    // Bar pill state: update phases reuse the same pill, so the widget never
+    // has to replace itself while a transfer or an update is running.
+    readonly property bool pillUpdating: updateLabel.length > 0
+    readonly property string pillIcon: !pillUpdating ? stateIcon : (updatePhase === "error" ? "error" : updatePhase === "done" ? "check_circle" : "sync")
+    readonly property string pillLabel: pillUpdating ? updateLabel : stateText
+    readonly property color pillAccent: !pillUpdating ? stateAccent : (updatePhase === "error" ? Theme.error : updatePhase === "done" ? Theme.success : Theme.primary)
+    readonly property bool pillBusy: stateBusy || (pillUpdating && updateSpinning)
+    readonly property bool pillAttention: stateAttention || (pillUpdating && !updateSpinning)
+    readonly property bool pillActive: stateActive || updatePhase === "done" || updatePhase === "error"
+    readonly property string pillStateKey: stateKey + "|" + updatePhase + "|" + updateAccepted
+
     // Keep the pill inside the bar thickness even with large font scales.
     readonly property real pillIconPx: Math.max(12, Math.min(Number(root.iconSize) || 16, 18))
     readonly property real pillTextPx: Math.max(10, Math.min(Number(root.textSize) || 12, 13))
@@ -204,15 +236,38 @@ PluginComponent {
     }
 
     Timer {
-        id: reloadFallbackTimer
-        interval: 2600
+        id: automaticCheck
+        interval: 15000
+        repeat: true
+        running: true
+        onTriggered: root.autoUpdateTick()
+    }
+
+    Timer {
+        id: resultTimer
+        interval: root.updatePhase === "error" ? 8500 : 4500
         repeat: false
         onTriggered: {
-            if (root.updatePhase === "reloading") {
-                root.updatePhase = "done";
-                root.setNotice("Reload requested. If the widget did not refresh, run: dms ipc call plugins reload nearDrop");
-            }
+            if (root.updatePhase === "done" || root.updatePhase === "error")
+                root.updatePhase = "idle";
         }
+    }
+
+    Timer {
+        id: installDeadline
+        interval: 180000
+        repeat: false
+        onTriggered: {
+            if (root.updatePhase === "installing")
+                root.finishUpdate(false, "Could not confirm the update after 3 minutes. Check the service and the widget files.");
+        }
+    }
+
+    Timer {
+        id: installStep
+        interval: 850
+        repeat: false
+        onTriggered: root.startInstall()
     }
 
     Timer {
@@ -273,29 +328,54 @@ PluginComponent {
     // HTTP helpers (neardropd admin API on loopback)
     // ------------------------------------------------------------------
 
+    // A QML timer per request guarantees one answer and a deadline, even if the
+    // service restarts while installing and the XHR never completes.
+    Component {
+        id: deadlineFactory
+        Timer { repeat: false }
+    }
+
     function requestJson(method, path, payload, callback, timeoutMs) {
         var xhr = new XMLHttpRequest();
-        xhr.open(method, apiBase + path, true);
-        xhr.timeout = timeoutMs || 3500;
-        if (payload !== undefined && payload !== null)
-            xhr.setRequestHeader("Content-Type", "application/json");
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
+        var timer = deadlineFactory.createObject(root, { interval: timeoutMs || 3500 });
+        var ended = false;
+        function finish(code, body, cancel) {
+            if (ended)
                 return;
-            var data = null;
-            if (xhr.responseText) {
+            ended = true;
+            timer.stop();
+            timer.destroy();
+            if (cancel) {
+                try {
+                    xhr.abort();
+                } catch (ignored) {
+                }
+            }
+            callback(code, body);
+        }
+        timer.triggered.connect(function() {
+            finish(0, null, true);
+        });
+        try {
+            xhr.open(method, root.apiBase + path, true);
+            var hasBody = payload !== undefined && payload !== null;
+            if (hasBody)
+                xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.onreadystatechange = function() {
+                if (ended || xhr.readyState !== XMLHttpRequest.DONE)
+                    return;
+                var data = null;
                 try {
                     data = JSON.parse(xhr.responseText);
                 } catch (e) {
                     data = null;
                 }
-            }
-            callback(xhr.status, data);
-        };
-        try {
-            xhr.send(payload !== undefined && payload !== null ? JSON.stringify(payload) : null);
+                finish(xhr.status || 0, data, false);
+            };
+            timer.start();
+            xhr.send(hasBody ? JSON.stringify(payload) : null);
         } catch (e) {
-            callback(0, null);
+            finish(0, null, true);
         }
     }
 
@@ -359,8 +439,10 @@ PluginComponent {
                 if (changed) {
                     status = data;
                     applyStagedAutoOpen(data.staged || []);
-                    handleAfterStatus(data);
                 }
+                // Also run when the status is identical: the install result can
+                // arrive without any other field changing.
+                handleAfterStatus(data);
             } else {
                 online = false;
                 hasStatus = true;
@@ -393,49 +475,75 @@ PluginComponent {
     }
 
     // Keeps the widget, the service and the plugin files in sync after updates.
+    function normalizeVersion(value) {
+        return String(value || "").trim().replace(/^v(?=\d)/i, "");
+    }
+
+    function deferUpdate() {
+        ++updateRun;
+        installStep.stop();
+        installDeadline.stop();
+        updatePhase = "idle";
+        nextCheckAt = Date.now() + 60000;
+    }
+
+    function finishUpdate(ok, detail) {
+        ++updateRun;
+        installStep.stop();
+        installDeadline.stop();
+        updatePhase = ok ? "done" : "error";
+        updateFailure = ok ? "" : detail;
+        nextCheckAt = Date.now() + (ok ? 21600000 : 1800000);
+        setNotice(detail);
+        resultTimer.restart();
+    }
+
+    function autoUpdateTick() {
+        if (updatePhase !== "idle")
+            return;
+        if (!hasStatus || !online) {
+            refreshStatus();
+            return;
+        }
+        if (Date.now() < nextCheckAt)
+            return;
+        if (!canAutoUpdate)
+            return;
+        updateNow(true);
+    }
+
+    function startInstall() {
+        if (updatePhase !== "checking")
+            return;
+        if (!canAutoUpdate) {
+            deferUpdate();
+            return;
+        }
+        installUpdateInternal();
+    }
+
     function handleAfterStatus(data) {
-        var ver = String(data.version || "");
-        var plugin = data.plugin || ({});
-        var pluginVer = String(plugin.version || "");
-        var pluginOk = plugin.complete === true;
-        var last = (data.update && data.update.last) || {};
-        if (updatePhase === "checking")
+        if (updatePhase !== "installing")
             return;
-        if (updatePhase === "installing") {
-            if (last.running === false && Number(last.at || 0) >= updateStartedAt - 3) {
-                if (last.ok) {
-                    if (ver !== pluginVersion && pluginOk && pluginVer === ver) {
-                        requestPluginReload("updated");
-                    } else if (ver !== pluginVersion) {
-                        updatePhase = "done";
-                        setNotice("NearDrop " + ver + " is installed, but the widget files are " + (pluginVer || "missing") + ". Run ./install.sh plugin, then Reload widget.");
-                    } else {
-                        updatePhase = "done";
-                        setNotice("NearDrop " + ver + " is installed.");
-                    }
-                } else {
-                    updatePhase = "error";
-                    setNotice("Update failed: " + (last.error || "check the service logs."));
-                }
-                return;
-            }
-            if (ver !== pluginVersion && pluginOk && pluginVer === ver && last.ok !== false)
-                requestPluginReload("updated");
+        var info = data.update || {};
+        var last = info.last || {};
+        var plugin = data.plugin || {};
+        var fresh = Number(last.at || 0) >= Math.floor(updateStartedAt)
+            && JSON.stringify(last) !== previousResult;
+        if (info.installing === true || last.running === true) {
+            updateAccepted = true;
             return;
         }
-        if (updatePhase === "reloading")
-            return;
-        // The files on disk already match the service but this widget is older:
-        // reload it automatically (once per version).
-        if (ver && ver !== pluginVersion && pluginOk && pluginVer === ver && updatePhase === "idle" && reloadSig !== ("auto-" + ver)) {
-            reloadSig = "auto-" + ver;
-            requestPluginReload("auto");
+        if (fresh && last.running === false && last.ok === false) {
+            finishUpdate(false, "Installation failed: " + String(last.error || "check the service logs."));
             return;
         }
-        // Half-updated or outdated plugin folder: never reload blindly, tell the user.
-        if (ver && ver !== pluginVersion && !(pluginOk && pluginVer === ver) && reloadSig !== ("warn-" + ver)) {
-            reloadSig = "warn-" + ver;
-            setNotice("Widget files (" + (pluginVer || "missing") + ") do not match NearDrop " + ver + ". Run ./install.sh plugin in the NearDrop folder.");
+        var serviceVersion = normalizeVersion(data.version);
+        var filesReady = plugin.complete === true && normalizeVersion(plugin.version) === serviceVersion;
+        var targetReady = updateTarget !== "" && serviceVersion === updateTarget;
+        var confirmed = fresh && last.running === false && last.ok === true;
+        if (filesReady && targetReady && (confirmed || last.ok !== false)) {
+            finishUpdate(true, "NearDrop " + serviceVersion + " installed. Service and widget files are up to date; the new widget loads when DMS reloads the plugin.");
         }
     }
 
@@ -520,6 +628,10 @@ PluginComponent {
     }
 
     function handleDropUrls(urls) {
+        if (updatePhase === "checking" || updatePhase === "installing") {
+            setNotice("Wait for the update to finish before adding files.");
+            return;
+        }
         var paths = dropPaths(urls);
         if (paths.length > 0)
             queuePaths(paths);
@@ -676,6 +788,7 @@ PluginComponent {
                 var next = JSON.parse(JSON.stringify(root.status || {}));
                 next.update = data.update || {};
                 root.status = next;
+                nextCheckAt = 0;
                 setNotice(enabled === true
                     ? "Beta channel on: beta releases are now offered."
                     : "Stable channel: beta releases are ignored.");
@@ -738,71 +851,93 @@ PluginComponent {
         }, 10000);
     }
 
-    // One click: check if needed, download, install service + plugin files, reload widget.
-    function updateNow() {
+    // Self update: check, download, install service + widget files.
+    // The button calls updateNow(); automaticCheck calls updateNow(true).
+    function updateNow(fromTimer) {
         if (updateInProgress)
             return;
-        if (!online) {
-            setNotice(friendlyError(null, 0));
+        if (!canAutoUpdate) {
+            setNotice(online ? "Update postponed: a transfer or queue is in progress." : friendlyError(null, 0));
             return;
         }
-        var info = status.update || {};
-        if (info.available === true && info.installing !== true) {
-            installUpdateInternal();
-            return;
-        }
+        resultTimer.stop();
         updatePhase = "checking";
+        updateAccepted = false;
+        updateFailure = "";
+        updateTarget = "";
+        var run = ++updateRun;
         requestJson("POST", "/update/check", {}, function(code, data) {
-            if (code === 200 && data && data.ok) {
-                var next = JSON.parse(JSON.stringify(root.status || {}));
-                next.update = data.update || {};
-                root.status = next;
-                if (data.update && data.update.available === true) {
-                    installUpdateInternal();
-                } else if (data.update && data.update.error) {
-                    updatePhase = "error";
-                    setNotice("Update check failed: " + data.update.error);
-                } else {
-                    updatePhase = "idle";
-                    setNotice("NearDrop is up to date.");
-                }
-            } else {
-                updatePhase = "error";
-                setNotice(friendlyError(data, code));
+            if (run !== root.updateRun || root.updatePhase !== "checking")
+                return;
+            if (code !== 200 || !data || !data.ok || !data.update) {
+                finishUpdate(false, friendlyError(data, code));
+                return;
             }
+            var info = data.update;
+            if (info.error) {
+                finishUpdate(false, "Update check failed: " + String(info.error));
+                return;
+            }
+            if (info.installing === true) {
+                deferUpdate();
+                return;
+            }
+            if (info.available !== true) {
+                nextCheckAt = Date.now() + 21600000;
+                updatePhase = "idle";
+                if (!fromTimer)
+                    setNotice("NearDrop is up to date.");
+                return;
+            }
+            updateTarget = normalizeVersion(info.latest);
+            if (!updateTarget || updateTarget === normalizeVersion(root.status.version)) {
+                nextCheckAt = Date.now() + 21600000;
+                updatePhase = "idle";
+                if (!fromTimer)
+                    setNotice("NearDrop is up to date.");
+                return;
+            }
+            installStep.restart();
         }, 20000);
     }
 
     function installUpdateInternal() {
-        updatePhase = "installing";
+        if (updatePhase !== "checking" || !updateTarget)
+            return;
+        var info = status.update || {};
+        if (!canAutoUpdate || info.installing === true) {
+            deferUpdate();
+            return;
+        }
+        previousResult = JSON.stringify(info.last || {});
         updateStartedAt = Date.now() / 1000;
+        updatePhase = "installing";
+        installDeadline.restart();
+        var run = updateRun;
         requestJson("POST", "/update/install", {}, function(code, data) {
-            if (code === 200 && data && data.ok) {
-                var next = JSON.parse(JSON.stringify(root.status || {}));
-                next.update = next.update || {};
-                next.update.installing_until = Date.now() / 1000 + 180;
-                root.status = next;
-                setNotice("Updating NearDrop " + (data.version || "") + "… The service restarts and the widget reloads.");
+            if (run !== root.updateRun || root.updatePhase !== "installing")
+                return;
+            // A dropped connection is expected: the service restarts while installing.
+            // Do not send the POST again; wait for the confirmation in /status.
+            if (code === 0 || (code === 200 && data && data.ok)) {
+                updateAccepted = true;
                 refreshStatus();
-            } else {
-                updatePhase = "error";
-                setNotice(friendlyError(data, code));
+                return;
             }
+            finishUpdate(false, friendlyError(data, code));
         }, 120000);
     }
 
+    // Manual only (Reload button / mismatch banner). Automatic updates never call
+    // this: the widget must not destroy itself while an update is running.
     function requestPluginReload(reason) {
-        if (updatePhase === "reloading")
+        if (updateInProgress)
             return;
-        updatePhase = "reloading";
         requestJson("POST", "/plugin/reload", {}, function(code, data) {
-            if (code === 200 && data && data.ok) {
+            if (code === 200 && data && data.ok)
                 setNotice("NearDrop widget reloaded.");
-                reloadFallbackTimer.restart();
-            } else {
-                updatePhase = "done";
-                setNotice("Files are updated. Reload the widget with: dms ipc call plugins reload nearDrop");
-            }
+            else
+                setNotice("Reload failed. Run: dms ipc call plugins reload nearDrop");
         }, 15000);
     }
 
@@ -815,13 +950,13 @@ PluginComponent {
             vertical: false
             iconPx: root.pillIconPx
             textPx: root.pillTextPx
-            iconName: root.stateIcon
-            label: root.stateText
-            accentColor: root.stateAccent
-            busy: root.stateBusy
-            attention: root.stateAttention
-            active: root.stateActive
-            stateKey: root.stateKey
+            iconName: root.pillIcon
+            label: root.pillLabel
+            accentColor: root.pillAccent
+            busy: root.pillBusy
+            attention: root.pillAttention
+            active: root.pillActive
+            stateKey: root.pillStateKey
 
             onUrlsDropped: urls => root.handleDropUrls(urls)
             onDragHoverStarted: {
@@ -836,13 +971,13 @@ PluginComponent {
             vertical: true
             iconPx: root.pillIconPx
             textPx: root.pillTextPx
-            iconName: root.stateIcon
-            label: root.stateText
-            accentColor: root.stateAccent
-            busy: root.stateBusy
-            attention: root.stateAttention
-            active: root.stateActive
-            stateKey: root.stateKey
+            iconName: root.pillIcon
+            label: root.pillLabel
+            accentColor: root.pillAccent
+            busy: root.pillBusy
+            attention: root.pillAttention
+            active: root.pillActive
+            stateKey: root.pillStateKey
 
             onUrlsDropped: urls => root.handleDropUrls(urls)
             onDragHoverStarted: {
