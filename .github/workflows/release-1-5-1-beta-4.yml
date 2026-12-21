@@ -1,0 +1,79 @@
+name: release-1-5-1-beta-4
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download release files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rel"
+          resolve() {
+            curl -fsSL -A "Mozilla/5.0" "$1" | grep -oE 'https://tmpfiles\.org/dl/[^" ]+' | head -1
+          }
+          PAYLOAD_URL="$(resolve 'https://tmpfiles.org/w9Azhy8rNIES/nd-payload-1.5.1-beta.4.tar.gz')"
+          TAR_URL="$(resolve 'https://tmpfiles.org/woA6hA8Txewb/neardrop-linux-1.5.1-beta.4.tar.gz')"
+          APK_URL="$(resolve 'https://tmpfiles.org/w3AUhs8Fpa2A/neardrop-android-1.5.1-beta.2.apk')"
+          echo "payload=$PAYLOAD_URL"
+          echo "tar=$TAR_URL"
+          echo "apk=$APK_URL"
+          test -n "$PAYLOAD_URL" -a -n "$TAR_URL" -a -n "$APK_URL"
+          curl -fsSL -A "Mozilla/5.0" "$PAYLOAD_URL" -o "$RUNNER_TEMP/rel/payload.tar.gz"
+          curl -fsSL -A "Mozilla/5.0" "$TAR_URL" -o "$RUNNER_TEMP/rel/NearDrop-linux-1.5.1-beta.4.tar.gz"
+          curl -fsSL -A "Mozilla/5.0" "$APK_URL" -o "$RUNNER_TEMP/rel/NearDrop-android-1.5.1-beta.2.apk"
+          ls -l "$RUNNER_TEMP/rel"
+          sha256sum "$RUNNER_TEMP/rel"/*
+      - name: Apply payload, commit and publish releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/payload"
+          tar -xzf "$RUNNER_TEMP/rel/payload.tar.gz" -C "$RUNNER_TEMP/payload"
+          rsync -a "$RUNNER_TEMP/payload/" ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Release 1.5.1-beta.4: Android-like Linux UI, event-driven status, Hyper Island background fix"
+            git push origin HEAD:main
+          fi
+          cat > "$RUNNER_TEMP/notes-linux.md" <<'EOF'
+          NearDrop for Linux 1.5.1-beta.4 (beta)
+
+          - New Android-like interface: bottom navigation bar (Send, Receive, optional Device, Settings), fewer buttons.
+          - Settings is a menu with sub-pages: This PC, Trusted & blocked, Appearance, Updates, Labs, About.
+          - Closed pill shows the NearDrop app icon and NearDrop. An incoming request shows Request and blinks white instead of ?.
+          - No refresh every second: event-driven status with the new /v1/admin/wait long-poll; nearby phones refresh when Send opens or on demand.
+          - Simpler animations (no sliding tab indicator, sheen or pulsing glow).
+          - Version 1.5.1-beta.4 for the service, CLI and widget.
+
+          Install:
+          tar -xzf NearDrop-linux-1.5.1-beta.4.tar.gz
+          cd NearDrop-linux-1.5.1-beta.4
+          ./install.sh
+
+          After install, restart DMS (dms restart or log out and back in) so the new plugin files load.
+          EOF
+          cat > "$RUNNER_TEMP/notes-android.md" <<'EOF'
+          NearDrop for Android 1.5.1-beta.2 (beta)
+
+          - Hyper Island: transfer requests and received files now show in the island while NearDrop runs in background mode. The background service made the app look like it was still on screen, so the island and the request notification were skipped.
+          - A pending request now shows in the island as soon as the app goes to the background, and its notification is cleared when you come back.
+          - Beta build 1.5.1-beta.2 (Android versionCode 69; Linux service, CLI and widget 1.5.1-beta.4).
+
+          APK: NearDrop-android-1.5.1-beta.2.apk
+          EOF
+          sed -i 's/^          //' "$RUNNER_TEMP/notes-linux.md" "$RUNNER_TEMP/notes-android.md"
+          gh release create linux-v1.5.1-beta.4 "$RUNNER_TEMP/rel/NearDrop-linux-1.5.1-beta.4.tar.gz" --target main --title "NearDrop for Linux 1.5.1-beta.4" --prerelease --latest=false --notes-file "$RUNNER_TEMP/notes-linux.md"
+          gh release create android-v1.5.1-beta.2 "$RUNNER_TEMP/rel/NearDrop-android-1.5.1-beta.2.apk" --target main --title "NearDrop for Android 1.5.1-beta.2" --prerelease --latest=false --notes-file "$RUNNER_TEMP/notes-android.md"
