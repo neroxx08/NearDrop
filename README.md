@@ -18,7 +18,7 @@ No account, no cloud, no cable.
 | Platform | Requirements | Status | Download |
 | --- | --- | --- | --- |
 | Android | Android 9+ | Stable | [Latest releases](https://github.com/neroxx08/NearDrop/releases?q=android-v) |
-| Linux | Desktop session | Stable | [Latest releases](https://github.com/neroxx08/NearDrop/releases?q=linux-v) |
+| Linux | Desktop session | Beta (unstable) | [Latest releases](https://github.com/neroxx08/NearDrop/releases?q=linux-v) |
 | Windows | – | Planned | – |
 
 > Pre-release (beta) builds are published on the same page and marked **Pre-release**.
@@ -78,8 +78,6 @@ Experimental features are **disabled by default**.
 
 - **Android:** Settings → System → Experimental features
 - **Linux:** run `neardropctl experimental` ([guide](pc/README.md#experimental-features-labs))
-
-Experiments can be disabled remotely through [`experiments.json`](experiments.json).
 
 ## Documentation
 
