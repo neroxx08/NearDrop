@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.6",
+            summary = "Beta 1.5.1-beta.6 shows one received notification for the whole batch instead of one notification per file.",
+            changes = listOf(
+                "Received files are grouped by send batch: one notification (and one Hyper Island bubble) shows all files received, with the total count, total size and sender. The files are listed in the expanded notification (the first four, then +N more).",
+                "A single file still shows File received with its name and size. A batch shows N files received.",
+                "Progress stays on the whole batch (percentage, speed and time left for all files).",
+                "Beta build 1.5.1-beta.6 (Android versionCode 73; Linux service, CLI and widget 1.5.1-beta.9 show one desktop notification for the whole received batch too).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.5",
             summary = "Beta 1.5.1-beta.5 removes the floating receive card over other apps and uses notifications when there is no Hyper Island.",
             changes = listOf(

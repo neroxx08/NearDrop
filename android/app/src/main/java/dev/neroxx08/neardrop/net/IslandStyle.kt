@@ -262,7 +262,7 @@ object IslandSupport {
         AppSettings.load(app)
         if (!isActive(app)) return null
         val details = TransferText.summaryDetail(summary)
-        val title = "File received"
+        val title = if (summary.files > 1) "${summary.files} files received" else "File received"
         val doneTitle = "Transfer finished successfully"
         val dismissAction = HyperAction(
             key = "dismiss", title = "Dismiss", pendingIntent = dismiss, actionIntentType = 3,

@@ -173,9 +173,13 @@ object AndroidReceiver {
         backgroundActive = active
     }
 
-    /** Called on the main thread after a file is saved (used for notifications and the overlay). */
+    /**
+     * Called on the main thread when a file, a folder or a whole send batch is saved.
+     * A batch of several files is delivered once with every saved item and the batch
+     * summary, so notifications show the total instead of one alert per file.
+     */
     @Volatile
-    var onArrival: ((ReceivedItem, TransferSummary) -> Unit)? = null
+    var onArrival: ((List<ReceivedItem>, TransferSummary) -> Unit)? = null
 
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
@@ -529,7 +533,7 @@ object AndroidReceiver {
                         val summary = recordTransferDone(archiveBytes, saved.size.coerceAtLeast(1), batchId)
                         mainHandler.post {
                             for (item in saved.asReversed()) received.add(0, item)
-                            onArrival?.invoke(saved.first(), summary)
+                            queueArrival(saved, summary, batchId, batchIndex, batchTotal)
                         }
                         saved.forEach { loadPreview(context, it) }
                         saved.forEach { item ->
@@ -686,7 +690,7 @@ object AndroidReceiver {
                     )
                     mainHandler.post {
                         received.add(0, item)
-                        onArrival?.invoke(item, summary)
+                        queueArrival(listOf(item), summary, batchId, batchIndex, batchTotal)
                     }
                     loadPreview(context, item)
                     runCatching {
@@ -1125,6 +1129,7 @@ object AndroidReceiver {
                 etaSec = -1L,
             )
         }
+        mainHandler.post { cancelArrivalFlush(batchId) }
         synchronized(summaryLock) {
             val freshBatch = batchId.isNotBlank() && batchId != sumBatchId
             val freshSingle = batchId.isBlank() && (sumFiles > 0 || now - sumLastAt > 20_000L)
@@ -1237,6 +1242,62 @@ object AndroidReceiver {
         mainHandler.post { transfer = finished }
         // Pass the final inactive snapshot: the HTTP thread must not read a stale active one.
         onTransferFinished?.invoke(finished)
+    }
+
+    // Batches of several files are held until the last file lands (or 1.8 s of quiet)
+    // and then reported once for the whole total. Main thread only.
+    private var pendingArrivalBatchId = ""
+    private var pendingArrivalTotal = 1
+    private val pendingArrivalIndexes = HashSet<Int>()
+    private val pendingArrivalItems = ArrayList<ReceivedItem>()
+    private var pendingArrivalSummary: TransferSummary? = null
+    private val flushArrivalBatch = Runnable { flushPendingArrival() }
+
+    private fun queueArrival(
+        items: List<ReceivedItem>,
+        summary: TransferSummary,
+        batchId: String,
+        batchIndex: Int,
+        batchTotal: Int,
+    ) {
+        val batched = batchId.isNotBlank() && batchTotal > 1
+        if (!batched) {
+            flushPendingArrival()
+            if (items.isNotEmpty()) onArrival?.invoke(items, summary)
+            return
+        }
+        if (pendingArrivalBatchId != batchId) {
+            flushPendingArrival()
+            pendingArrivalBatchId = batchId
+            pendingArrivalTotal = batchTotal
+        }
+        pendingArrivalTotal = maxOf(pendingArrivalTotal, batchTotal)
+        if (pendingArrivalIndexes.add(batchIndex)) pendingArrivalItems.addAll(items)
+        pendingArrivalSummary = summary
+        mainHandler.removeCallbacks(flushArrivalBatch)
+        if (pendingArrivalIndexes.size >= pendingArrivalTotal) {
+            flushPendingArrival()
+        } else {
+            mainHandler.postDelayed(flushArrivalBatch, 1800L)
+        }
+    }
+
+    private fun cancelArrivalFlush(batchId: String) {
+        if (batchId.isNotBlank() && pendingArrivalBatchId == batchId) {
+            mainHandler.removeCallbacks(flushArrivalBatch)
+        }
+    }
+
+    private fun flushPendingArrival() {
+        mainHandler.removeCallbacks(flushArrivalBatch)
+        val summary = pendingArrivalSummary
+        val items = pendingArrivalItems.toList()
+        pendingArrivalBatchId = ""
+        pendingArrivalTotal = 1
+        pendingArrivalIndexes.clear()
+        pendingArrivalItems.clear()
+        pendingArrivalSummary = null
+        if (summary != null && items.isNotEmpty()) onArrival?.invoke(items, summary)
     }
 
     private fun loadPreview(context: Context, item: ReceivedItem) {

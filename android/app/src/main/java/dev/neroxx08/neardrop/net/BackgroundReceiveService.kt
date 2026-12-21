@@ -326,22 +326,24 @@ class BackgroundReceiveService : Service() {
         return "$bytes B"
     }
 
-    private fun onArrival(item: ReceivedItem, summary: TransferSummary) {
-        if (isAppInForeground()) return
-        receivedCount++
-        // Star animation over the current app, when the overlay permission is on.
+    private fun onArrival(items: List<ReceivedItem>, summary: TransferSummary) {
+        if (isAppInForeground() || items.isEmpty()) return
+        val first = items.first()
+        val fileCount = maxOf(summary.files, items.size)
+        receivedCount += fileCount
+        // Star animation over the current app, once per batch, when the overlay permission is on.
         if (ReceiveOverlay.canShow(this)) {
             Thread {
-                val preview = if (item.mime.startsWith("image/")) {
+                val preview = if (first.mime.startsWith("image/")) {
                     runCatching {
                         runBlocking {
-                            ImageLoader.loadPreview(applicationContext, item.uri, 700)?.asAndroidBitmap()
+                            ImageLoader.loadPreview(applicationContext, first.uri, 700)?.asAndroidBitmap()
                         }
                     }.getOrNull()
                 } else {
                     null
                 }
-                ReceiveOverlay.show(applicationContext, item, preview)
+                ReceiveOverlay.show(applicationContext, first, preview)
             }.start()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -352,14 +354,43 @@ class BackgroundReceiveService : Service() {
         }
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
-        val sender = item.from.ifBlank { null }
-        val title = "File received"
-        val size = TransferText.bytes(item.size)
+        val sender = items.firstNotNullOfOrNull { it.from.ifBlank { null } }
+        val multi = fileCount > 1
+        val title = if (multi) "$fileCount files received" else "File received"
+        val size = TransferText.bytes(summary.bytes)
         val details = TransferText.summaryDetail(summary)
-        val text = buildString {
-            append(item.name.take(60))
-            if (size.isNotBlank()) append(" · $size")
-            if (sender != null) append(" · from $sender")
+        val names = items.map { it.name }
+        val totalLine = buildString {
+            if (size.isNotBlank()) append(size)
+            if (sender != null) {
+                if (isNotEmpty()) append(" · ")
+                append("from $sender")
+            }
+        }
+        val text = if (multi) {
+            buildString {
+                append("$fileCount files")
+                if (size.isNotBlank()) append(" · $size")
+                if (sender != null) append(" · from $sender")
+            }
+        } else {
+            buildString {
+                append(names.firstOrNull()?.take(60).orEmpty())
+                if (size.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(size)
+                }
+                if (sender != null) append(" · from $sender")
+            }
+        }
+        val nameList = when {
+            names.size <= 4 -> names.joinToString("\n")
+            else -> names.take(4).joinToString("\n") + "\n+" + (names.size - 4) + " more"
+        }
+        val bigText = if (multi) {
+            "Transfer finished successfully\n$details\n$nameList\n$totalLine".trim()
+        } else {
+            "Transfer finished successfully\n$details\n$text"
         }
         val open = openAppIntent()
         val dismiss = PendingIntent.getService(
@@ -372,7 +403,7 @@ class BackgroundReceiveService : Service() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Transfer finished successfully\n$details\n$text"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setContentIntent(open)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
