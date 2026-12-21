@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.3.4",
+            summary = "NearDrop 1.3.4 gives every Settings page the same clean layout, merges Permissions and Device capabilities into one Status and capabilities page, and puts main actions within thumb reach.",
+            changes = listOf(
+                "All Settings pages share one layout: the Back button now shows the text Back, the page title sits at the top beside it (no longer below the button), the content scrolls in between, and main action buttons stay pinned at the bottom within thumb reach.",
+                "About: the Check update button is pinned at the bottom; the logo, app name, version and build stay at the top. An update still opens the Update available panel with Update now and Update later.",
+                "Permissions and Device capabilities are merged into one Settings → Sharing → Status and capabilities page: permissions with live statuses, then device capabilities and the protocols NearDrop uses.",
+                "Device capabilities now uses the same cards and row style as the other settings pages, and it is removed from Performance. Performance is now only the Use high refresh rate switch.",
+                "Report a problem sits at the bottom of Status and capabilities and now has a new editable Phone model field, prefilled with the detected model, added to the GitHub issue or copied report.",
+                "Haptics: Test vibration is pinned at the bottom of the page.",
+                "Linux 1.3.4 aligns the service, CLI and widget version with Android 1.3.4 (no Linux feature changes).",
+                "Version 1.3.4 (Android versionCode 65; Linux service, CLI and widget 1.3.4).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.3.3",
             summary = "NearDrop 1.3.3 reorganizes Settings into clean full pages with a back button. Personalization gets sub-menus, Performance and About get simpler, and Experimental features and Island get their own pages.",
             changes = listOf(

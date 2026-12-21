@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 
 /** Menus opened from the Settings categories. */
 enum class SettingsPanel {
-    Personalization, Performance, DeviceCapabilities, Permissions, Island, Experimental, About
+    Personalization, Performance, StatusCapabilities, Island, Experimental, About
 }
 
 /**
@@ -170,11 +170,45 @@ fun AboutSettingsPage(
     SettingsPage(
         title = "About",
         onBack = onBack,
+        bottomBar = {
+            Column {
+                if (state is UpdateState.Ready) {
+                    NdButton(
+                        onClick = {
+                            haptics.click()
+                            installReady(state.file)
+                        },
+                        style = NdButtonStyle.Tonal,
+                        height = 48.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Install",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                NdButton(
+                    onClick = { checkUpdates() },
+                    style = NdButtonStyle.Primary,
+                    height = 56.dp,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Check update",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                    )
+                }
+            }
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 28.dp),
+                .padding(top = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (AppSettings.reduceMotion) {
@@ -258,37 +292,6 @@ fun AboutSettingsPage(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (state is UpdateState.Ready) {
-                NdButton(
-                    onClick = {
-                        haptics.click()
-                        installReady(state.file)
-                    },
-                    style = NdButtonStyle.Tonal,
-                    height = 48.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Install",
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            NdButton(
-                onClick = { checkUpdates() },
-                style = NdButtonStyle.Primary,
-                height = 56.dp,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Check update",
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
         }
     }
 

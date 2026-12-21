@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Nfc
@@ -89,16 +90,18 @@ private data class PermissionItem(
 )
 
 /**
- * Settings → Permissions: background mode and every capability of the app with
- * its live status and a shortcut to the right Android settings screen.
- * Statuses refresh whenever the app comes back to the foreground.
+ * Settings → Status and capabilities: permissions and app status on top,
+ * then the device capability checks and protocols. Report a problem sits at
+ * the bottom for thumb reach. Statuses refresh when the app comes back.
  */
 @Composable
-fun PermissionsSettingsPage(
+fun StatusCapabilitiesPage(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    val scan = rememberDeviceCapabilitiesScan()
+    var showReport by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var askedNotifications by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -316,9 +319,32 @@ fun PermissionsSettingsPage(
     val needsAttention = allItems.count { it.tone == PermissionTone.Attention }
 
     SettingsPage(
-        title = "Permissions",
-        subtitle = "Background mode, every capability NearDrop uses, live status and shortcuts to Android settings.",
+        title = "Status and capabilities",
+        subtitle = "Permissions, live status and what this phone supports.",
         onBack = onBack,
+        bottomBar = {
+            NdButton(
+                onClick = {
+                    haptics.click()
+                    showReport = true
+                },
+                style = NdButtonStyle.Tonal,
+                height = 52.dp,
+                enabled = !scan.scanning,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BugReport,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Report a problem",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
+            }
+        },
     ) {
         NdCard(
             modifier = Modifier.fillMaxWidth(),
@@ -398,13 +424,17 @@ fun PermissionsSettingsPage(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "Open a shortcut to change a permission in Android. Statuses refresh when you come back. Background mode keeps receiving over Wi-Fi while NearDrop is away. NearDrop asks for no Bluetooth or location permission.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(16.dp))
+        NdSectionLabel("CAPABILITIES")
+        Spacer(Modifier.height(8.dp))
+        CapabilityChecksCard(scan)
+        Spacer(Modifier.height(10.dp))
+        CapabilityProtocolsCard(scan)
+        Spacer(Modifier.height(6.dp))
+    }
+
+    if (showReport) {
+        CapabilityReportDialog(items = scan.items, onDismiss = { showReport = false })
     }
 }
 

@@ -2,7 +2,7 @@
     "id": "nearDrop",
     "name": "NearDrop",
     "description": "AirDrop-like file and folder transfer between this PC and Android over Wi-Fi. Material 3 Expressive tabs (Send, Receive, Settings), dedicated Updates screen with one-click self update and beta channel, searchable settings categories, star animations on the Send and Receive cards, trusted and blocked devices, shared text and received history.",
-    "version": "1.3.3",
+    "version": "1.3.4",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": [

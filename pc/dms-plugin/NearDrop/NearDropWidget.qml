@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.3.3"
+    readonly property string pluginVersion: "1.3.4"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;

@@ -694,14 +694,8 @@ fun AppScreen(
                     )
                     SettingsPanel.Performance -> PerformanceSettingsPage(
                         onBack = { settingsPanel = null },
-                        onOpenDeviceCapabilities = {
-                            settingsPanel = SettingsPanel.DeviceCapabilities
-                        },
                     )
-                    SettingsPanel.DeviceCapabilities -> DeviceCapabilitiesPage(
-                        onBack = { settingsPanel = SettingsPanel.Performance },
-                    )
-                    SettingsPanel.Permissions -> PermissionsSettingsPage(
+                    SettingsPanel.StatusCapabilities -> StatusCapabilitiesPage(
                         onBack = { settingsPanel = null },
                     )
                     SettingsPanel.Island -> IslandSettingsPage(

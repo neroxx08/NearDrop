@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,14 +27,13 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.roundToInt
 
 /**
- * Settings → Performance page: just the high refresh rate switch (with a
- * warning before enabling), plus the Device capabilities entry. NearDrop
- * picks the best profile by itself at first start.
+ * Settings → Performance page: just the high refresh rate switch, with a
+ * warning before enabling. NearDrop picks the best profile by itself at first
+ * start. Device capabilities live in Status and capabilities.
  */
 @Composable
 fun PerformanceSettingsPage(
     onBack: () -> Unit,
-    onOpenDeviceCapabilities: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -83,18 +79,6 @@ fun PerformanceSettingsPage(
                 },
             )
         }
-
-        Spacer(Modifier.height(10.dp))
-
-        SettingsNavCard(
-            title = "Device capabilities",
-            subtitle = "Check what this phone supports",
-            icon = Icons.Rounded.FactCheck,
-            onClick = {
-                haptics.click()
-                onOpenDeviceCapabilities()
-            },
-        )
         Spacer(Modifier.height(10.dp))
     }
 

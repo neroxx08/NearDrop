@@ -44,6 +44,22 @@ fun HapticsSettingsPage(
         title = "Haptics",
         subtitle = "Vibration that matches this phone.",
         onBack = onBack,
+        bottomBar = if (AppSettings.hapticsActive) {
+            {
+                NdButton(
+                    onClick = { haptics.success() },
+                    style = NdButtonStyle.Tonal,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Test vibration",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
+            }
+        } else {
+            null
+        },
     ) {
         SheetCard {
             SheetToggleRow(
@@ -154,19 +170,6 @@ fun HapticsSettingsPage(
             Spacer(Modifier.height(8.dp))
         }
 
-        if (AppSettings.hapticsActive) {
-            Spacer(Modifier.height(12.dp))
-            NdButton(
-                onClick = { haptics.success() },
-                style = NdButtonStyle.Tonal,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Test vibration",
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
     }
 }

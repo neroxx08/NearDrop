@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.neroxx08.neardrop.ui.m3.NdButton
+import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.ui.m3.NdCard
 import dev.neroxx08.neardrop.ui.m3.NdDivider
 import dev.neroxx08.neardrop.ui.m3.NdIconBadge
@@ -46,14 +48,16 @@ import dev.neroxx08.neardrop.ui.m3.NdSlider
 import dev.neroxx08.neardrop.ui.m3.NdSwitch
 
 /**
- * Full-screen settings page: back button at top left, title, optional subtitle
- * and scrollable content. Settings open as pages, never as overlays.
+ * Shared full-screen settings page layout: one top row with a Back button that
+ * shows "Back" and the page title beside it, optional subtitle, scrollable
+ * content and an optional bottom action bar pinned within thumb reach.
  */
 @Composable
 internal fun SettingsPage(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
@@ -67,41 +71,76 @@ internal fun SettingsPage(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 28.dp),
+                .navigationBarsPadding(),
         ) {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(44.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        modifier = Modifier.size(24.dp),
+                    if (onBack != null) {
+                        NdButton(
+                            onClick = onBack,
+                            style = NdButtonStyle.Tonal,
+                            height = 40.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Back",
+                                style = MaterialTheme.typography.labelMediumEmphasized,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-            } else {
-                Spacer(Modifier.height(8.dp))
+                if (subtitle != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (subtitle != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                content()
             }
-            Spacer(Modifier.height(18.dp))
-            content()
+            if (bottomBar != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 14.dp),
+                ) {
+                    bottomBar()
+                }
+            }
         }
     }
 }

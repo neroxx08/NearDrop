@@ -66,9 +66,9 @@ fun SettingsTab(
         q,
         "Devices phone name trusted blocked whitelist blacklist pair computer nearby add device",
     )
-    val showPermissions = matches(
+    val showStatus = matches(
         q,
-        "Permissions background mode notifications overlay battery optimization NFC Wi-Fi network vibrate install updates accessibility",
+        "Status capabilities permissions background mode notifications overlay battery optimization NFC Wi-Fi network vibrate install updates accessibility device capabilities compatibility check wifi direct haptics protocols hardware detect detection",
     )
     val showPersonalization = matches(
         q,
@@ -76,7 +76,7 @@ fun SettingsTab(
     )
     val showPerformance = matches(
         q,
-        "Performance high refresh rate screen smoothness battery device capabilities compatibility check wifi direct nfc haptics protocols hardware detect detection",
+        "Performance high refresh rate screen smoothness battery",
     )
     val showIsland = matches(
         q,
@@ -90,7 +90,7 @@ fun SettingsTab(
         q,
         "About version build updates update check update upgrade what's new changelog info",
     )
-    val anything = showDevices || showPermissions || showPersonalization || showPerformance ||
+    val anything = showDevices || showStatus || showPersonalization || showPerformance ||
         showIsland || showExperimental || showAbout
 
     fun closeAnd(action: () -> Unit) {
@@ -161,7 +161,7 @@ fun SettingsTab(
             }
 
             // SHARING: everything needed to send and receive.
-            if (showDevices || showPermissions) {
+            if (showDevices || showStatus) {
                 SettingsSection("SHARING")
                 if (showDevices) {
                     SettingsCategoryRow(
@@ -174,15 +174,15 @@ fun SettingsTab(
                         closeAnd { onOpenDevices() }
                     }
                 }
-                if (showPermissions) {
+                if (showStatus) {
                     SettingsCategoryRow(
                         haptics = haptics,
-                        title = "Permissions",
-                        subtitle = "Background mode, notifications, NFC, Wi-Fi and battery",
+                        title = "Status and capabilities",
+                        subtitle = "Permissions, device capabilities and protocols",
                         icon = Icons.Rounded.Shield,
                         delay = 85,
                     ) {
-                        closeAnd { onOpenPanel(SettingsPanel.Permissions) }
+                        closeAnd { onOpenPanel(SettingsPanel.StatusCapabilities) }
                     }
                 }
             }
@@ -208,7 +208,7 @@ fun SettingsTab(
                     SettingsCategoryRow(
                         haptics = haptics,
                         title = "Performance",
-                        subtitle = "High refresh rate and device capabilities",
+                        subtitle = "High refresh rate for the screen",
                         icon = Icons.Rounded.Speed,
                         delay = 130,
                     ) {

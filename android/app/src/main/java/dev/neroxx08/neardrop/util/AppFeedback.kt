@@ -52,8 +52,12 @@ object AppFeedback {
             "&labels=" + encode(labels)
     }
 
-    /** Report for a wrong device capability detection (Settings → Performance → Device capabilities). */
-    fun buildCapabilitiesReport(items: List<CapabilityCheck>, message: String): String = buildString {
+    /** Report for a wrong device capability detection (Settings → Status and capabilities). */
+    fun buildCapabilitiesReport(
+        items: List<CapabilityCheck>,
+        message: String,
+        phoneModel: String,
+    ): String = buildString {
         appendLine("### What was detected wrong")
         appendLine(message.trim().ifBlank { "Describe what this phone can or cannot do." })
         appendLine()
@@ -63,9 +67,9 @@ object AppFeedback {
         }
         appendLine()
         appendLine("### Device")
+        appendLine("- Phone model: ${phoneModel.trim().ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}" }}")
         appendLine("- Version: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
         appendLine("- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        appendLine("- Device: ${Build.MANUFACTURER} ${Build.MODEL}")
     }
 
     fun capabilitiesIssueUrl(report: String): String {
