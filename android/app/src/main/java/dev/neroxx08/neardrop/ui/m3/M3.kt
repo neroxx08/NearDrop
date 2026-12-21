@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,13 +85,15 @@ fun NdButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val quietMotion = dev.neroxx08.neardrop.data.AppSettings.reduceMotion ||
+        dev.neroxx08.neardrop.data.AppSettings.liteMode
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !dev.neroxx08.neardrop.data.AppSettings.reduceMotion) 0.95f else 1f,
+        targetValue = if (pressed && !quietMotion) 0.95f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
         label = "button-press",
     )
     val m = modifier
-        .height(height)
+        .heightIn(min = height)
         .graphicsLayer {
             scaleX = pressScale
             scaleY = pressScale

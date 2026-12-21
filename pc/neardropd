@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.3.4"
+VERSION = "1.5.0-beta.1"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -352,6 +352,61 @@ def receive_dir():
         return expand_path(override)
     with LOCK:
         return expand_path(STATE.get("receive_dir") or default_receive_dir())
+
+
+PART_MAX_AGE = 24 * 3600
+_PART_SWEEP = [0.0]
+
+
+def free_bytes_for(path):
+    """Free disk space in bytes for a folder (uses the nearest existing parent)."""
+    try:
+        current = os.path.abspath(path)
+        while current and not os.path.exists(current):
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
+        return int(shutil.disk_usage(current or "/").free)
+    except Exception:
+        return -1
+
+
+def sweep_stale_parts(max_age=PART_MAX_AGE):
+    """Remove old *.part files left by interrupted uploads in the receive folder."""
+    removed = 0
+    try:
+        folder = receive_dir()
+        if not os.path.isdir(folder):
+            return 0
+        now = time.time()
+        for name in os.listdir(folder):
+            if not name.endswith(".part"):
+                continue
+            full = os.path.join(folder, name)
+            try:
+                if not os.path.isfile(full):
+                    continue
+                if now - os.path.getmtime(full) > max_age:
+                    os.unlink(full)
+                    removed += 1
+            except OSError:
+                continue
+    except Exception:
+        return removed
+    if removed:
+        log(f"removed {removed} stale partial upload(s)")
+    return removed
+
+
+def maybe_sweep_stale_parts(interval=600):
+    """Rate-limited stale .part cleanup, cheap enough to call from sweeps."""
+    now = time.time()
+    with LOCK:
+        if now - _PART_SWEEP[0] < interval:
+            return 0
+        _PART_SWEEP[0] = now
+    return sweep_stale_parts()
 
 
 def path_in_receive_dir(raw_path):
@@ -668,6 +723,7 @@ def _finish_batch(batch_id, partial=False):
 
 def sweep_batches():
     """Finish batches that stopped receiving (phone left in the middle)."""
+    maybe_sweep_stale_parts()
     now = time.time()
     stale_done = []
     stale_empty = []
@@ -2496,6 +2552,7 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parsed.query
         if path == "/v1/info":
+            free_bytes = free_bytes_for(receive_dir())
             with LOCK:
                 payload = {
                     "name": STATE["name"],
@@ -2504,6 +2561,8 @@ class Handler(BaseHTTPRequestHandler):
                     "kind": "pc",
                     "proto": 2,
                     "version": VERSION,
+                    "resume": True,
+                    "free_bytes": free_bytes,
                 }
             return self._send_json(200, payload)
         if path == "/v1/admin/status":
@@ -2875,6 +2934,16 @@ class Handler(BaseHTTPRequestHandler):
             batch_total = 1
         sweep_batches()
 
+        # Resumable uploads: optional byte offset (default 0 = normal upload).
+        raw_offset = (self.headers.get("X-NearDrop-Offset") or "0").strip() or "0"
+        try:
+            offset = int(raw_offset)
+        except ValueError:
+            offset = -1
+        if offset < 0:
+            self.close_connection = True
+            return self._send_json(400, {"ok": False, "error": "bad_offset"})
+
         target_dir = receive_dir()
         try:
             os.makedirs(target_dir, exist_ok=True)
@@ -2892,6 +2961,23 @@ class Handler(BaseHTTPRequestHandler):
             clear_prepare()
         final_path = unique_path(target_dir, sanitize_filename(raw_name))
         temp_path = final_path + ".part"
+        if offset > 0:
+            current_size = 0
+            try:
+                if os.path.isfile(temp_path):
+                    current_size = os.path.getsize(temp_path)
+            except OSError:
+                current_size = 0
+            if current_size != offset:
+                if new_batch:
+                    with LOCK:
+                        BATCHES.pop(batch_id, None)
+                self.close_connection = True
+                return self._send_json(
+                    409,
+                    {"ok": False, "error": "offset_mismatch", "offset": current_size},
+                )
+        expected_size = (offset + length) if (not chunked and length >= 0) else -1
         transfer_id = secrets.token_hex(8)
         with LOCK:
             TRANSFERS[transfer_id] = {
@@ -2902,7 +2988,7 @@ class Handler(BaseHTTPRequestHandler):
                 "file": os.path.basename(final_path),
                 "from": from_name,
                 "received": 0,
-                "size": length,
+                "size": expected_size if expected_size >= 0 else length,
                 "speed": 0.0,
                 "started": now,
                 "updated": now,
@@ -2912,8 +2998,9 @@ class Handler(BaseHTTPRequestHandler):
                 "_last_b": 0,
             }
         error = None
+        keep_partial = False
         try:
-            with open(temp_path, "wb") as out:
+            with open(temp_path, "ab" if offset > 0 else "wb") as out:
                 for chunk in self._read_body(length, chunked):
                     out.write(chunk)
                     now = time.time()
@@ -2934,10 +3021,17 @@ class Handler(BaseHTTPRequestHandler):
                                 )
                                 active["_last_t"] = now
                                 active["_last_b"] = active["received"]
+            if expected_size >= 0 and os.path.getsize(temp_path) != expected_size:
+                raise IOError("incomplete upload")
             os.replace(temp_path, final_path)
             os.chmod(final_path, 0o644)
         except ValueError as exc:
             error = "too_large" if str(exc) == "too_large" else "write_failed"
+        except OSError as exc:
+            # Network interruption or short body: keep the .part so the phone can resume.
+            error = "write_failed"
+            keep_partial = True
+            log(f"transfer from {from_name} interrupted: {exc}")
         except Exception as exc:
             error = "write_failed"
             log(f"transfer from {from_name} failed: {exc}")
@@ -2945,10 +3039,11 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 TRANSFERS.pop(transfer_id, None)
         if error is not None:
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+            if not keep_partial:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
             self.close_connection = True
             if error == "too_large":
                 return self._send_json(413, {"ok": False, "error": "too_large"})
@@ -3548,6 +3643,7 @@ def main():
     os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
     STATE = load_state()
     save_state()
+    sweep_stale_parts()
     port = listening_port()
     try:
         httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,7 +73,7 @@ fun SettingsTab(
     )
     val showPersonalization = matches(
         q,
-        "Personalization colors colour accent spectrum rainbow hue theme dark background background glow corner roundness shape square round animations stars suction force speed presets expressive material you reduce motion tab transitions effects glow haptics vibration vibrator strength feedback touch buzz motor amplitude preview",
+        "Personalization appearance theme light dark system contrast high contrast colors colour accent spectrum rainbow hue theme dark background background glow corner roundness shape square round animations stars suction force speed presets expressive material you reduce motion tab transitions effects glow haptics vibration vibrator strength feedback touch buzz motor amplitude preview",
     )
     val showPerformance = matches(
         q,
@@ -86,12 +87,16 @@ fun SettingsTab(
         q,
         "Experimental features labs experiment unfinished test tests beta preview bug bugs wifi direct device tab",
     )
+    val showData = matches(
+        q,
+        "Your data data storage clear delete erase received files history cache temporary clipboard devices privacy what is stored",
+    )
     val showAbout = matches(
         q,
         "About version build updates update check update upgrade what's new changelog info",
     )
     val anything = showDevices || showStatus || showPersonalization || showPerformance ||
-        showIsland || showExperimental || showAbout
+        showIsland || showExperimental || showData || showAbout
 
     fun closeAnd(action: () -> Unit) {
         keyboard?.hide()
@@ -201,8 +206,8 @@ fun SettingsTab(
                 }
             }
 
-            // SYSTEM: performance, island and experimental features.
-            if (showPerformance || showIsland || showExperimental) {
+            // SYSTEM: performance, island, experimental features and data.
+            if (showPerformance || showIsland || showExperimental || showData) {
                 SettingsSection("SYSTEM")
                 if (showPerformance) {
                     SettingsCategoryRow(
@@ -239,6 +244,17 @@ fun SettingsTab(
                         delay = 160,
                     ) {
                         closeAnd { onOpenPanel(SettingsPanel.Experimental) }
+                    }
+                }
+                if (showData) {
+                    SettingsCategoryRow(
+                        haptics = haptics,
+                        title = "Your data",
+                        subtitle = "Stored files, history, cache and what to clear",
+                        icon = Icons.Rounded.Storage,
+                        delay = 170,
+                    ) {
+                        closeAnd { onOpenPanel(SettingsPanel.Data) }
                     }
                 }
             }

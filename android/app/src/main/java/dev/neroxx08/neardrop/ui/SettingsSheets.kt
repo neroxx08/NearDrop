@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 
 /** Menus opened from the Settings categories. */
 enum class SettingsPanel {
-    Personalization, Performance, StatusCapabilities, Island, Experimental, About
+    Personalization, Performance, StatusCapabilities, Island, Experimental, Data, About
 }
 
 /**

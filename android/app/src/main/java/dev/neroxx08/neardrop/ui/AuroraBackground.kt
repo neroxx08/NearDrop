@@ -73,6 +73,8 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         if (w <= 0f || h <= 0f) return@Canvas
         val angle = t * 2f * Math.PI.toFloat()
         val radius = maxOf(w, h) * 0.62f
+        // Light surfaces need a touch less color so text stays readable.
+        val alphaScale = if (AppSettings.isDark) 1f else 0.65f
         val c1 = Offset(
             w * (0.18f + 0.10f * kotlin.math.cos(angle)),
             h * (0.15f + 0.06f * kotlin.math.sin(angle)),
@@ -87,7 +89,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(gold.copy(alpha = 0.13f), Color.Transparent),
+                colors = listOf(gold.copy(alpha = 0.13f * alphaScale), Color.Transparent),
                 center = c1,
                 radius = radius,
             ),
@@ -96,7 +98,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(blue.copy(alpha = 0.10f), Color.Transparent),
+                colors = listOf(blue.copy(alpha = 0.10f * alphaScale), Color.Transparent),
                 center = c2,
                 radius = radius * 0.9f,
             ),
@@ -105,7 +107,7 @@ fun AuroraBackground(modifier: Modifier = Modifier) {
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(gold.copy(alpha = 0.07f), Color.Transparent),
+                colors = listOf(gold.copy(alpha = 0.07f * alphaScale), Color.Transparent),
                 center = c3,
                 radius = radius * 0.8f,
             ),

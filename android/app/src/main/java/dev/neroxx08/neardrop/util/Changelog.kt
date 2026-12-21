@@ -13,6 +13,21 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.0-beta.1",
+            summary = "NearDrop 1.5 beta: a send queue with pause, resume and cancel, resumable transfers after a Wi-Fi cut, checks and protocol choice before sending, richer received-file notifications, Your data, a light theme with high contrast, and more Material 3 Expressive motion.",
+            changes = listOf(
+                "Send queue: Transfers shows every send with pause, resume, cancel, retry, speed and time left. One transfer runs at a time, the next waits its turn.",
+                "Resume after a cut: large files now continue where they stopped instead of starting again. Both Android phones and the Linux daemon keep a partial file and the sender resumes from the right offset. Old devices still work normally.",
+                "Before sending: NearDrop checks Wi-Fi, the other device, free space and file access, then shows which protocol it will use (Wi-Fi local or Wi-Fi Direct when the Experimental direct link is active). Send stays disabled while a check fails and explains why.",
+                "Received-file notification: shows the file name, size and sender, with Open and Hide actions.",
+                "Appearance: new System, Dark and Light theme choices and a High contrast option in Personalization → Appearance. Status and navigation bars follow the theme.",
+                "Your data: new Settings → System → Your data page lists received files, transfer history, temporary files, devices and clipboard data with sizes, a Clear action per category and Clear all data with confirmation.",
+                "Material 3 Expressive: buttons can grow with large system fonts, shared motion helpers respect Reduce motion and Lite mode, and the app now has a transfer history in Settings → Your data.",
+                "Linux service, CLI and widget 1.5.0: daemon supports resumable uploads (X-NearDrop-Offset), reports resume and free space in /v1/info, and cleans stale .part files.",
+                "Version 1.5.0-beta.1 (Android versionCode 66).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.3.4",
             summary = "NearDrop 1.3.4 gives every Settings page the same clean layout, merges Permissions and Device capabilities into one Status and capabilities page, and puts main actions within thumb reach.",
             changes = listOf(

@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
@@ -134,6 +135,7 @@ import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.ReceivedItem
 import dev.neroxx08.neardrop.net.TransferProgress
 import dev.neroxx08.neardrop.transfer.HttpTransferService
+import dev.neroxx08.neardrop.transfer.TransferManager
 import dev.neroxx08.neardrop.ui.m3.BrandMark
 import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
 import dev.neroxx08.neardrop.ui.m3.NdButton
@@ -257,6 +259,7 @@ fun AppScreen(
     var showGetStarted by remember { mutableStateOf(false) }
     var showDeviceCheck by remember { mutableStateOf(!AppSettings.deviceCheckDone) }
     var showWifiDirect by remember { mutableStateOf(false) }
+    var showTransferQueue by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var settingsPanel by remember { mutableStateOf<SettingsPanel?>(null) }
     val transfer = remember { HttpTransferService(context.applicationContext) }
@@ -265,9 +268,11 @@ fun AppScreen(
     // Experimental features (Labs): first screen composed -> clear the crash guard,
     // then refresh the remote kill switch (experiments.json) in the background.
     LaunchedEffect(Unit) {
+        TransferManager.init(context)
         Experiments.markHealthy(context)
         Experiments.refreshRemote(context)
     }
+    val queueCount = TransferManager.items.size
     val deviceTabOn = Experiments.isOn(Experiments.DEVICE_TAB)
     val appTabs = if (deviceTabOn) {
         listOf(APP_TABS[0], APP_TABS[1], DEVICE_TAB, APP_TABS[2])
@@ -487,7 +492,7 @@ fun AppScreen(
 
     val wifiDirectHardware = remember { DeviceCapabilitiesDetector.hasWifiDirect(context) }
     val overlayOpen = showWhatsNew || showGetStarted || showDeviceCheck || showWifiDirect || showDevices || sendFiles != null ||
-        showLocalDevices || settingsPanel != null || showAddDevice ||
+        showLocalDevices || settingsPanel != null || showAddDevice || showTransferQueue ||
         renameTarget != null || deleteTarget != null
 
     Surface(
@@ -497,6 +502,7 @@ fun AppScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             AuroraBackground(modifier = Modifier.fillMaxSize())
             BackHandler(enabled = settingsPanel != null) { settingsPanel = null }
+            BackHandler(enabled = showTransferQueue) { showTransferQueue = false }
 
             AnimatedContent(
                 targetState = tab,
@@ -531,6 +537,8 @@ fun AppScreen(
                         onOpenDevices = { showLocalDevices = true },
                         wifiDirectOn = Experiments.isOn(Experiments.WIFI_DIRECT) && wifiDirectHardware,
                         onOpenWifiDirect = { showWifiDirect = true },
+                        queueCount = queueCount,
+                        onOpenQueue = { showTransferQueue = true },
                         onSend = {
                             val dest = destination
                             if (pickedFiles.isNotEmpty() && !shareBurst) {
@@ -704,6 +712,9 @@ fun AppScreen(
                     SettingsPanel.Experimental -> ExperimentalSettingsPage(
                         onBack = { settingsPanel = null },
                     )
+                    SettingsPanel.Data -> DataSettingsPage(
+                        onBack = { settingsPanel = null },
+                    )
                     SettingsPanel.About -> AboutSettingsPage(
                         onBack = { settingsPanel = null },
                     )
@@ -725,6 +736,12 @@ fun AppScreen(
 
             if (showWifiDirect) {
                 WifiDirectSheet(onDismiss = { showWifiDirect = false })
+            }
+
+            if (showTransferQueue) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    TransferQueuePage(onBack = { showTransferQueue = false })
+                }
             }
 
             if (showAddDevice) {
@@ -1401,6 +1418,8 @@ private fun SendTab(
     onOpenDevices: () -> Unit,
     wifiDirectOn: Boolean = false,
     onOpenWifiDirect: () -> Unit = {},
+    queueCount: Int = 0,
+    onOpenQueue: () -> Unit = {},
     onSend: () -> Unit,
     onShare: () -> Unit,
 ) {
@@ -1453,6 +1472,29 @@ private fun SendTab(
                     },
                     center = true,
                 )
+            }
+            if (queueCount > 0) {
+                Spacer(Modifier.height(12.dp))
+                NdButton(
+                    onClick = {
+                        haptics.click()
+                        onOpenQueue()
+                    },
+                    style = NdButtonStyle.Tonal,
+                    height = 40.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Transfers · $queueCount",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
             }
             Spacer(Modifier.height(30.dp))
             Box(

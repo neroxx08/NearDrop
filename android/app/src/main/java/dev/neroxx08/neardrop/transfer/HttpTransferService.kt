@@ -6,12 +6,17 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.data.TransferStore
 import dev.neroxx08.neardrop.net.NearDropAuthException
 import dev.neroxx08.neardrop.net.NearDropBlockedException
+import dev.neroxx08.neardrop.net.NearDropCancelledException
 import dev.neroxx08.neardrop.net.NearDropClient
 import dev.neroxx08.neardrop.net.NearDropException
+import dev.neroxx08.neardrop.net.NearDropOffsetMismatchException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -33,6 +38,7 @@ class HttpTransferService(private val context: Context) : TransferService {
         destination: Device,
         onProgress: (SendProgress) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        val sendContext = currentCoroutineContext()
         val host = destination.host
         if (host.isNullOrBlank()) {
             throw NearDropException("This device has no Wi-Fi address. Check the Wi-Fi.")
@@ -113,58 +119,114 @@ class HttpTransferService(private val context: Context) : TransferService {
             }
         }
 
+        val resumeSupported = NearDropClient.receiverInfo(host, destination.port).resume
+
         suspend fun uploadBatch(token: String, reqId: String?) {
             var sentBefore = 0L
             for ((offset, uri) in files.withIndex()) {
                 val fileName = displayName(uri) ?: "file_${System.currentTimeMillis()}_${offset + 1}"
                 val mime = resolver.getType(uri) ?: "application/octet-stream"
+                val fileSize = sizes[offset]
                 var lastFileSent = 0L
                 var lastEmit = 0L
                 var lastPercent = -1
-                val fileSize = sizes[offset]
-                val name = NearDropClient.upload(
-                    host = host,
-                    port = destination.port,
-                    token = token,
-                    deviceId = deviceId,
-                    fromName = fromName,
-                    fileName = fileName,
-                    mimeType = mime,
-                    size = sizes[offset],
-                    batchId = batchId,
-                    batchIndex = offset + 1,
-                    batchTotal = total,
-                    batchBytes = knownTotal,
-                    requestId = reqId,
-                    onBytes = { fileSent ->
-                        lastFileSent = fileSent
-                        // Throttle UI updates: big files would otherwise post
-                        // progress thousands of times and slow the screen down.
-                        val now = SystemClock.elapsedRealtime()
-                        val percent = if (fileSize > 0) ((fileSent * 100) / fileSize).toInt().coerceIn(0, 100) else -1
-                        val done = fileSize > 0 && fileSent >= fileSize
-                        val due = now - lastEmit >= 80
-                        if (done || (due && (fileSize <= 0 || percent != lastPercent))) {
-                            lastPercent = percent
-                            lastEmit = now
-                            onProgress(
-                                SendProgress(
-                                    fileIndex = offset + 1,
-                                    fileCount = total,
-                                    fileName = fileName,
-                                    fileSent = fileSent,
-                                    fileSize = fileSize,
-                                    sent = sentBefore + fileSent,
-                                    total = knownTotal,
-                                ),
-                            )
-                        }
-                    },
-                ) {
-                    resolver.openInputStream(uri) ?: throw NearDropException("Could not read this file.")
+                var lastSavedAt = 0L
+                var lastSavedBytes = 0L
+                var pcNameResult: String? = null
+                val resumeKey = if (resumeSupported && fileSize > 0L) {
+                    "${destination.id}|$fileName|$fileSize"
+                } else {
+                    null
                 }
-                if (name != null) pcName = name
-                sentBefore += if (sizes[offset] > 0) sizes[offset] else lastFileSent
+                var resumeOffset = if (resumeKey != null) {
+                    TransferStore.resumeHint(context, resumeKey).coerceIn(0L, fileSize - 1L)
+                } else {
+                    0L
+                }
+                var attempt = 0
+                while (true) {
+                    lastFileSent = resumeOffset
+                    val name = try {
+                        NearDropClient.upload(
+                            host = host,
+                            port = destination.port,
+                            token = token,
+                            deviceId = deviceId,
+                            fromName = fromName,
+                            fileName = fileName,
+                            mimeType = mime,
+                            size = fileSize,
+                            batchId = batchId,
+                            batchIndex = offset + 1,
+                            batchTotal = total,
+                            batchBytes = knownTotal,
+                            requestId = reqId,
+                            offset = resumeOffset,
+                            isCancelled = { !sendContext.isActive },
+                            onBytes = { fileSent ->
+                                lastFileSent = fileSent
+                                if (resumeKey != null) {
+                                    val nowSave = SystemClock.elapsedRealtime()
+                                    if (fileSent - lastSavedBytes >= 1_000_000L || nowSave - lastSavedAt >= 1500L) {
+                                        TransferStore.setResumeHint(context, resumeKey, fileSent)
+                                        lastSavedBytes = fileSent
+                                        lastSavedAt = nowSave
+                                    }
+                                }
+                                // Throttle UI updates: big files would otherwise post
+                                // progress thousands of times and slow the screen down.
+                                val now = SystemClock.elapsedRealtime()
+                                val percent = if (fileSize > 0) ((fileSent * 100) / fileSize).toInt().coerceIn(0, 100) else -1
+                                val done = fileSize > 0 && fileSent >= fileSize
+                                val due = now - lastEmit >= 80
+                                if (done || (due && (fileSize <= 0 || percent != lastPercent))) {
+                                    lastPercent = percent
+                                    lastEmit = now
+                                    onProgress(
+                                        SendProgress(
+                                            fileIndex = offset + 1,
+                                            fileCount = total,
+                                            fileName = fileName,
+                                            fileSent = fileSent,
+                                            fileSize = fileSize,
+                                            sent = sentBefore + fileSent,
+                                            total = knownTotal,
+                                        ),
+                                    )
+                                }
+                            },
+                        ) {
+                            resolver.openInputStream(uri) ?: throw NearDropException("Could not read this file.")
+                        }
+                    } catch (e: NearDropOffsetMismatchException) {
+                        attempt++
+                        val next = if (e.serverOffset in 0L until fileSize) e.serverOffset else 0L
+                        if (next == resumeOffset || attempt > 2) {
+                            if (resumeOffset == 0L) {
+                                if (resumeKey != null) TransferStore.clearResumeHint(context, resumeKey)
+                                throw NearDropException("Could not send this file. Try again.")
+                            }
+                            resumeOffset = 0L
+                            if (resumeKey != null) TransferStore.clearResumeHint(context, resumeKey)
+                        } else {
+                            resumeOffset = next
+                        }
+                        continue
+                    } catch (e: NearDropCancelledException) {
+                        if (resumeKey != null) TransferStore.setResumeHint(context, resumeKey, lastFileSent)
+                        throw e
+                    } catch (e: NearDropException) {
+                        if (resumeKey != null && lastFileSent > 0L) {
+                            TransferStore.setResumeHint(context, resumeKey, lastFileSent)
+                        }
+                        throw e
+                    }
+                    pcNameResult = name
+                    if (resumeKey != null) TransferStore.clearResumeHint(context, resumeKey)
+                    break
+                }
+                if (pcNameResult != null) pcName = pcNameResult
+                sentBefore += if (fileSize > 0) fileSize else lastFileSent
                 if (offset < total - 1) delay(80)
             }
         }

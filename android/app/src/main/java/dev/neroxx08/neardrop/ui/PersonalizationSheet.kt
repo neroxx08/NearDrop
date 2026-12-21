@@ -46,7 +46,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.abs
 
 private enum class PersonalizationRoute {
-    Home, Colors, Haptics, Animations, StarRendering, OtherAnimations, Effects
+    Home, Appearance, Colors, Haptics, Animations, StarRendering, OtherAnimations, Effects
 }
 
 private val ACCENT_PRESETS = listOf(
@@ -80,6 +80,9 @@ fun PersonalizationSettingsPage(
             onBack = onBack,
             onOpen = { route = it },
         )
+        PersonalizationRoute.Appearance -> AppearanceSettingsPage(
+            onBack = { route = PersonalizationRoute.Home },
+        )
         PersonalizationRoute.Colors -> ColorsSettingsPage(
             onBack = { route = PersonalizationRoute.Home },
         )
@@ -112,9 +115,19 @@ private fun PersonalizationHomePage(
     val hapticsSupported = remember { AppSettings.hapticsSupported }
     SettingsPage(
         title = "Personalization",
-        subtitle = "Colors, haptics, animations and effects.",
+        subtitle = "Appearance, colors, haptics, animations and effects.",
         onBack = onBack,
     ) {
+        SettingsNavCard(
+            title = "Appearance",
+            subtitle = "Theme, contrast and text size",
+            icon = Icons.Rounded.Palette,
+            onClick = {
+                haptics.click()
+                onOpen(PersonalizationRoute.Appearance)
+            },
+        )
+        Spacer(Modifier.height(10.dp))
         SettingsNavCard(
             title = "Colors",
             subtitle = "Accent color, background and corner roundness",
@@ -157,6 +170,69 @@ private fun PersonalizationHomePage(
             },
         )
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun AppearanceSettingsPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val modes = listOf("system" to "System", "dark" to "Dark", "light" to "Light")
+    SettingsPage(
+        title = "Appearance",
+        subtitle = "Theme, contrast and text size.",
+        onBack = onBack,
+    ) {
+        SheetCard {
+            SheetCardTitle("Theme", "System follows your phone. Dark keeps the classic NearDrop look.")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                modes.forEach { (id, label) ->
+                    val active = AppSettings.themeMode == id
+                    NdButton(
+                        onClick = {
+                            haptics.select()
+                            AppSettings.setThemeMode(context, id)
+                        },
+                        style = if (active) NdButtonStyle.Primary else NdButtonStyle.Outlined,
+                        height = 40.dp,
+                        contentPadding = androidx.compose.material3.ButtonDefaults.TextButtonContentPadding,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        SheetCard {
+            SheetToggleRow(
+                title = "High contrast",
+                subtitle = "Stronger outlines and clearer secondary text in both themes.",
+                selected = AppSettings.highContrast,
+                onSelect = { enabled ->
+                    if (enabled) haptics.select() else haptics.tick()
+                    AppSettings.setHighContrast(context, enabled)
+                },
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        SheetNote(
+            "Text size follows your Android font size setting. Change it in Android Settings, Display, Font size. NearDrop layouts grow with it.",
+        )
+        Spacer(Modifier.height(6.dp))
     }
 }
 

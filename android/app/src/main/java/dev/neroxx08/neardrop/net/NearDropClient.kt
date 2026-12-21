@@ -62,6 +62,18 @@ class NearDropAuthException(message: String) : NearDropException(message)
 
 class NearDropBlockedException(message: String) : NearDropException(message)
 
+/** The user paused or cancelled a transfer. */
+class NearDropCancelledException : NearDropException("Transfer cancelled.")
+
+/** The receiver's partial file does not match our resume offset. */
+class NearDropOffsetMismatchException(val serverOffset: Long) : NearDropException("Resume offset mismatch.")
+
+/** Optional receiver capabilities advertised by GET /v1/info. */
+data class ReceiverInfo(
+    val resume: Boolean = false,
+    val freeBytes: Long = -1L,
+)
+
 /**
  * Talks to the NearDrop service on the PC (see NearDrop/pc):
  * UDP broadcast discovery, HTTP pairing and HTTP file transfer.
@@ -336,6 +348,33 @@ object NearDropClient {
         }
     }
 
+    /** Reads GET /v1/info. Returns null when the device cannot be reached or is not NearDrop. */
+    fun probe(host: String, port: Int, connectTimeoutMs: Int = 1800, readTimeoutMs: Int = 2200): ReceiverInfo? {
+        return try {
+            val connection = (URL("http://$host:$port/v1/info").openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                requestMethod = "GET"
+            }
+            try {
+                if (connection.responseCode != 200) return null
+                val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val json = JSONObject(text)
+                ReceiverInfo(
+                    resume = json.optBoolean("resume", false),
+                    freeBytes = json.optLong("free_bytes", -1L),
+                )
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Reads the optional resume / free space fields from GET /v1/info. Never throws. */
+    fun receiverInfo(host: String, port: Int): ReceiverInfo = probe(host, port) ?: ReceiverInfo()
+
     fun upload(
         host: String,
         port: Int,
@@ -351,15 +390,22 @@ object NearDropClient {
         batchBytes: Long = -1L,
         requestId: String? = null,
         archive: Boolean = false,
+        offset: Long = 0L,
+        isCancelled: () -> Boolean = { false },
         onBytes: ((Long) -> Unit)? = null,
         open: () -> InputStream,
     ): String? {
+        if (isCancelled()) throw NearDropCancelledException()
         // Open the local file first so a revoked or missing file is reported as such,
         // not as a Wi-Fi / connection problem.
         val source = try {
             open()
         } catch (_: Throwable) {
             throw NearDropException("Could not read this file.")
+        }
+        if (isCancelled()) {
+            runCatching { source.close() }
+            throw NearDropCancelledException()
         }
         val connection = try {
             (URL("http://$host:$port/v1/transfer").openConnection() as HttpURLConnection).apply {
@@ -382,27 +428,56 @@ object NearDropClient {
             connection.setRequestProperty("X-NearDrop-Name", encodeHeader(fileName))
             connection.setRequestProperty("X-NearDrop-Mime", mimeType)
             connection.setRequestProperty("X-NearDrop-From", encodeHeader(fromName))
+            if (offset > 0L) connection.setRequestProperty("X-NearDrop-Offset", offset.toString())
             if (batchId != null && batchTotal > 0) {
                 connection.setRequestProperty("X-NearDrop-Batch", batchId)
                 connection.setRequestProperty("X-NearDrop-Batch-Index", batchIndex.toString())
                 connection.setRequestProperty("X-NearDrop-Batch-Total", batchTotal.toString())
                 if (batchBytes > 0) connection.setRequestProperty("X-NearDrop-Batch-Bytes", batchBytes.toString())
             }
+            if (size >= 0L && offset >= size) {
+                throw NearDropException("This file has already been sent.")
+            }
             // Stream the body directly: never buffer a whole file in memory.
-            if (size >= 0) connection.setFixedLengthStreamingMode(size) else connection.setChunkedStreamingMode(64 * 1024)
+            val remaining = if (size >= 0L) (size - offset).coerceAtLeast(0L) else -1L
+            if (remaining >= 0L) {
+                connection.setFixedLengthStreamingMode(remaining)
+            } else {
+                connection.setChunkedStreamingMode(64 * 1024)
+            }
             connection.outputStream.use { out ->
                 source.use { input ->
+                    // Resume: skip the bytes the receiver already has.
+                    var toSkip = offset
+                    while (toSkip > 0L) {
+                        if (isCancelled()) throw NearDropCancelledException()
+                        val skipped = try {
+                            input.skip(toSkip)
+                        } catch (_: Throwable) {
+                            -1L
+                        }
+                        if (skipped > 0L) {
+                            toSkip -= skipped
+                        } else if (input.read() >= 0) {
+                            toSkip -= 1L
+                        } else {
+                            break
+                        }
+                    }
+                    if (toSkip > 0L) throw NearDropOffsetMismatchException(-1L)
                     val buffer = ByteArray(64 * 1024)
                     var sent = 0L
                     while (true) {
+                        if (isCancelled()) throw NearDropCancelledException()
                         val read = input.read(buffer)
                         if (read < 0) break
                         out.write(buffer, 0, read)
                         sent += read
-                        onBytes?.invoke(sent)
+                        onBytes?.invoke(offset + sent)
                     }
                 }
             }
+            if (isCancelled()) throw NearDropCancelledException()
             val status = connection.responseCode
             if (status == 200) {
                 return try {
@@ -424,6 +499,14 @@ object NearDropClient {
                 ""
             }
             when {
+                status == 409 || errorCode == "offset_mismatch" || errorCode == "bad_offset" -> {
+                    val serverOffset = try {
+                        JSONObject(errorBody).optLong("offset", 0L)
+                    } catch (_: Throwable) {
+                        0L
+                    }
+                    throw NearDropOffsetMismatchException(serverOffset)
+                }
                 status == 413 -> throw NearDropException("This file is too big for NearDrop.")
                 errorCode == "blocked" -> throw NearDropBlockedException("This device blocked your transfer.")
                 status == 401 || (status == 403 && errorCode == "approval_required") ->

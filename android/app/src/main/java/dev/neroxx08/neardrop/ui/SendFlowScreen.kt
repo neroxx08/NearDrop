@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Smartphone
@@ -98,8 +100,12 @@ import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
 import dev.neroxx08.neardrop.net.DiscoveredPc
 import dev.neroxx08.neardrop.net.NearDropClient
+import dev.neroxx08.neardrop.transfer.Preflight
+import dev.neroxx08.neardrop.transfer.PreflightResult
 import dev.neroxx08.neardrop.transfer.SendProgress
+import dev.neroxx08.neardrop.transfer.TransferManager
 import dev.neroxx08.neardrop.transfer.TransferService
+import dev.neroxx08.neardrop.transfer.TransferStatus
 import dev.neroxx08.neardrop.ui.m3.BrandMark
 import dev.neroxx08.neardrop.ui.m3.DeviceKindGlyph
 import dev.neroxx08.neardrop.ui.m3.NdButton
@@ -193,10 +199,14 @@ fun SendFlowScreen(
     var showAddDevice by remember { mutableStateOf(false) }
     var deviceTick by remember { mutableIntStateOf(0) }
 
-    var lastBytes by remember { mutableStateOf(0L) }
-    var lastTime by remember { mutableStateOf(0L) }
     var speedBytesPerSec by remember { mutableStateOf(0.0) }
+    var etaSeconds by remember { mutableStateOf<Long?>(null) }
     var awaitingApproval by remember { mutableStateOf(false) }
+    var pausedByUser by remember { mutableStateOf(false) }
+    var preflight by remember { mutableStateOf<PreflightResult?>(null) }
+    var checkingPreflight by remember { mutableStateOf(false) }
+    var activeJobId by remember { mutableStateOf<String?>(null) }
+    val trackedItem = activeJobId?.let { id -> TransferManager.items.firstOrNull { it.id == id } }
 
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -233,19 +243,71 @@ fun SendFlowScreen(
         TargetKind.Android -> androidTarget
     }
 
-    // Smooth speed estimate from progress updates.
-    LaunchedEffect(progress) {
-        val p = progress ?: return@LaunchedEffect
-        val now = SystemClock.elapsedRealtime()
-        val sent = p.sent.takeIf { it >= 0 } ?: p.fileSent
-        if (lastTime > 0L && now > lastTime) {
-            val dt = (now - lastTime) / 1000.0
-            val db = (sent - lastBytes).coerceAtLeast(0L).toDouble()
-            val instant = db / dt
-            speedBytesPerSec = if (speedBytesPerSec <= 0.0) instant else speedBytesPerSec * 0.65 + instant * 0.35
+    // Check the connection, free space and protocol whenever the target changes.
+    LaunchedEffect(kind, target?.id, target?.host, target?.port, files.size, scanRound, deviceTick, phase) {
+        if (phase != FlowPhase.Choose) return@LaunchedEffect
+        val dest = target
+        if (dest == null) {
+            preflight = null
+            checkingPreflight = false
+            return@LaunchedEffect
         }
-        lastBytes = sent
-        lastTime = now
+        checkingPreflight = true
+        preflight = null
+        val result = withContext(Dispatchers.IO) { Preflight.check(context, files, dest) }
+        preflight = result
+        checkingPreflight = false
+    }
+
+    // Follow the job in the shared queue: progress, pause and result.
+    LaunchedEffect(trackedItem?.status, trackedItem?.progress?.sent, trackedItem?.progress?.fileIndex) {
+        val item = trackedItem ?: return@LaunchedEffect
+        if (item.progress != null) awaitingApproval = false
+        progressFlow.value = item.progress
+        speedBytesPerSec = item.speedBytesPerSec
+        etaSeconds = item.etaSeconds
+        pausedByUser = item.status == TransferStatus.Paused
+        when (item.status) {
+            TransferStatus.Completed -> {
+                awaitingApproval = false
+                val names = if (metas.isNotEmpty()) metas.map { it.name } else item.fileNames.ifEmpty { files.map { "file" } }
+                sentNames = names
+                val now = System.currentTimeMillis()
+                val totalSize = if (item.totalBytes > 0L) item.totalBytes else item.sentBytes
+                store.addSent(
+                    names.map { name ->
+                        DeviceStore.SentEntry(
+                            name = name,
+                            to = item.destinationName,
+                            size = if (names.size == 1) totalSize else 0L,
+                            at = now,
+                        )
+                    },
+                )
+                phase = FlowPhase.Success
+                haptics.success()
+                onSent()
+                activeJobId = null
+            }
+            TransferStatus.Failed -> {
+                awaitingApproval = false
+                pausedByUser = false
+                errorMessage = item.error?.takeIf { it.isNotBlank() }
+                    ?: "Could not send. Check the Wi-Fi and try again."
+                phase = FlowPhase.Error
+                haptics.error()
+                activeJobId = null
+            }
+            TransferStatus.Cancelled -> {
+                awaitingApproval = false
+                pausedByUser = false
+                errorMessage = "Transfer cancelled."
+                phase = FlowPhase.Error
+                haptics.error()
+                activeJobId = null
+            }
+            else -> Unit
+        }
     }
 
     fun startSend() {
@@ -261,45 +323,25 @@ fun SendFlowScreen(
         phase = FlowPhase.Sending
         errorMessage = null
         progressFlow.value = null
-        lastBytes = 0L
-        lastTime = 0L
         speedBytesPerSec = 0.0
-        awaitingApproval = dest.token.isNullOrBlank()
+        etaSeconds = null
+        awaitingApproval = false
+        pausedByUser = false
+        activeJobId = null
         scope.launch {
             haptics.sendStart()
-            try {
-                transfer.send(files, dest) { p ->
-                    awaitingApproval = false
-                    progressFlow.value = p
+            val check = withContext(Dispatchers.IO) { Preflight.check(context, files, dest) }
+            preflight = check
+            if (!check.ok) {
+                errorMessage = check.problems.joinToString("\n").ifBlank {
+                    "Check the Wi-Fi and try again."
                 }
-                awaitingApproval = false
-                val names = if (metas.isNotEmpty()) metas.map { it.name } else files.map { "file" }
-                sentNames = names
-                val now = System.currentTimeMillis()
-                val totalKnown = metas.all { it.size > 0 }
-                val totalSize = if (totalKnown) metas.sumOf { it.size } else (progressFlow.value?.total ?: 0L)
-                store.addSent(
-                    names.map { name ->
-                        DeviceStore.SentEntry(
-                            name = name,
-                            to = dest.name,
-                            size = if (names.size == 1) totalSize else 0L,
-                            at = now,
-                        )
-                    },
-                )
-                phase = FlowPhase.Success
-                haptics.success()
-                onSent()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (t: Throwable) {
-                awaitingApproval = false
-                errorMessage = t.message?.takeIf { it.isNotBlank() }
-                    ?: "Could not send. Check the Wi-Fi and try again."
                 phase = FlowPhase.Error
                 haptics.error()
+                return@launch
             }
+            awaitingApproval = dest.token.isNullOrBlank()
+            activeJobId = TransferManager.enqueue(context, files, dest, check.protocol)
         }
     }
 
@@ -377,6 +419,8 @@ fun SendFlowScreen(
                         onScanAndroid = { scanRound++ },
                         onAddDevice = { showAddDevice = true },
                         targetName = target?.name,
+                        preflight = preflight,
+                        checkingPreflight = checkingPreflight,
                         onSend = { startSend() },
                         onClose = onClose,
                     )
@@ -387,8 +431,14 @@ fun SendFlowScreen(
                         destinationName = activeName,
                         progress = progress,
                         speedBytesPerSec = speedBytesPerSec,
+                        etaSeconds = etaSeconds,
                         awaitingApproval = awaitingApproval,
+                        paused = pausedByUser,
+                        protocol = preflight?.protocol ?: trackedItem?.protocol ?: "Wi-Fi local",
                         targetName = target?.name,
+                        onPause = { activeJobId?.let { TransferManager.pause(it) } },
+                        onResume = { activeJobId?.let { TransferManager.resume(it) } },
+                        onCancel = { activeJobId?.let { TransferManager.cancel(it) } },
                     )
 
                     FlowPhase.Success -> SuccessContent(
@@ -456,6 +506,8 @@ private fun ChooseContent(
     onScanAndroid: () -> Unit,
     onAddDevice: () -> Unit,
     targetName: String?,
+    preflight: PreflightResult?,
+    checkingPreflight: Boolean,
     onSend: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -526,6 +578,8 @@ private fun ChooseContent(
             onScanAndroid = onScanAndroid,
             onAddDevice = onAddDevice,
             targetName = targetName,
+            preflight = preflight,
+            checkingPreflight = checkingPreflight,
             onSend = onSend,
             onClose = onClose,
         )
@@ -652,6 +706,8 @@ private fun DeviceDock(
     onScanAndroid: () -> Unit,
     onAddDevice: () -> Unit,
     targetName: String?,
+    preflight: PreflightResult?,
+    checkingPreflight: Boolean,
     onSend: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -844,13 +900,57 @@ private fun DeviceDock(
 
         Spacer(Modifier.height(12.dp))
 
+        if (targetName != null) {
+            val pf = preflight
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when {
+                    checkingPreflight -> {
+                        NdLoadingIndicator(modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Checking connection, space and protocol…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    pf != null -> {
+                        NdTag(
+                            text = pf.protocol,
+                            containerColor = if (pf.ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                            contentColor = if (pf.ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = if (pf.ok) pf.reason else (pf.problems.firstOrNull() ?: pf.reason),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (pf.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "NearDrop checks the connection before sending.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
         // Expressive split button: primary Send + trailing quick action.
         SplitButtonLayout(
             modifier = Modifier.fillMaxWidth(),
             leadingButton = {
                 NdButton(
                     onClick = { onSend() },
-                    enabled = targetName != null,
+                    enabled = targetName != null && !checkingPreflight && (preflight?.ok == true),
                     style = NdButtonStyle.Primary,
                     height = 56.dp,
                     modifier = Modifier.fillMaxWidth(),
@@ -1005,8 +1105,14 @@ private fun SendingContent(
     destinationName: String?,
     progress: SendProgress?,
     speedBytesPerSec: Double,
+    etaSeconds: Long? = null,
     awaitingApproval: Boolean,
+    paused: Boolean = false,
+    protocol: String = "Wi-Fi local",
     targetName: String?,
+    onPause: (() -> Unit)? = null,
+    onResume: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
 ) {
     val p = progress
     val total = p?.total ?: -1L
@@ -1048,18 +1154,26 @@ private fun SendingContent(
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (awaitingApproval) "Waiting for approval" else "Sending",
+                    text = when {
+                        paused -> "Paused"
+                        awaitingApproval -> "Waiting for approval"
+                        else -> "Sending"
+                    },
                     style = MaterialTheme.typography.headlineMediumEmphasized,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = destinationName?.let { "to $it" } ?: "to your device",
+                    text = destinationName?.let { "to $it · $protocol" } ?: protocol,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             NdTag(
-                text = if (awaitingApproval) "?" else (targetName ?: "Sending"),
+                text = when {
+                    paused -> "Paused"
+                    awaitingApproval -> "?"
+                    else -> targetName ?: "Sending"
+                },
                 containerColor = if (awaitingApproval) MaterialTheme.colorScheme.tertiaryContainer
                 else MaterialTheme.colorScheme.primaryContainer,
                 contentColor = if (awaitingApproval) MaterialTheme.colorScheme.onTertiaryContainer
@@ -1144,7 +1258,8 @@ private fun SendingContent(
                     ) {
                         Text(
                             text = when {
-                                awaitingApproval -> "Waiting for approval on the PC…"
+                                paused -> "Paused — tap Resume to continue"
+                                awaitingApproval -> "Waiting for approval on the device…"
                                 total > 0L && sent >= 0L -> "${formatBytes(sent)} / ${formatBytes(total)}"
                                 sent > 0L -> formatBytes(sent)
                                 else -> "Waiting for the device…"
@@ -1154,11 +1269,18 @@ private fun SendingContent(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        if (speedBytesPerSec > 0.0 && !awaitingApproval) {
+                        if (speedBytesPerSec > 0.0 && !awaitingApproval && !paused) {
                             Text(
                                 text = "· " + String.format(Locale.US, "%.1f MB/s", speedBytesPerSec / (1024.0 * 1024.0)),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (etaSeconds != null && etaSeconds > 0L && !awaitingApproval && !paused) {
+                            Text(
+                                text = "· ${etaSeconds}s left",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -1214,9 +1336,65 @@ private fun SendingContent(
         ) {
             FileListCard(files, metas, limit = 5, title = "In this send")
         }
-        Spacer(Modifier.height(12.dp))
+        if (onPause != null || onResume != null || onCancel != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (paused) {
+                    NdButton(
+                        onClick = { onResume?.invoke() },
+                        style = NdButtonStyle.Primary,
+                        height = 48.dp,
+                        enabled = onResume != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Resume", style = MaterialTheme.typography.labelLargeEmphasized)
+                    }
+                } else {
+                    NdButton(
+                        onClick = { onPause?.invoke() },
+                        style = NdButtonStyle.Tonal,
+                        height = 48.dp,
+                        enabled = onPause != null && !awaitingApproval,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pause", style = MaterialTheme.typography.labelLargeEmphasized)
+                    }
+                }
+                NdButton(
+                    onClick = { onCancel?.invoke() },
+                    style = NdButtonStyle.Outlined,
+                    height = 48.dp,
+                    enabled = onCancel != null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cancel", style = MaterialTheme.typography.labelLargeEmphasized)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         Text(
-            text = "Keep NearDrop open until the send finishes.",
+            text = "Pause, resume or cancel here or from Transfers. A cut Wi-Fi resumes where it stopped.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             modifier = Modifier.fillMaxWidth(),

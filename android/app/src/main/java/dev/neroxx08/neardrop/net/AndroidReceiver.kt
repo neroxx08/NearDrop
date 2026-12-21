@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import dev.neroxx08.neardrop.BuildConfig
 import dev.neroxx08.neardrop.data.Device
 import dev.neroxx08.neardrop.data.DeviceStore
+import dev.neroxx08.neardrop.data.TransferHistoryEntry
+import dev.neroxx08.neardrop.data.TransferStore
 import dev.neroxx08.neardrop.nfc.NfcPayload
 import dev.neroxx08.neardrop.nfc.NfcPhone
 import dev.neroxx08.neardrop.util.ImageLoader
@@ -360,6 +363,8 @@ object AndroidReceiver {
                         .put("name", store.thisDeviceName)
                         .put("port", port)
                         .put("kind", "android")
+                        .put("resume", true)
+                        .put("free_bytes", freeBytes(context))
                         .toString()
                     respond(output, 200, body)
                     return
@@ -473,10 +478,39 @@ object AndroidReceiver {
                         )
                         return
                     }
-                    val destination = openDestination(context, displayName, mime)
-                    if (destination == null) {
-                        respond(output, 500, """{"error":"storage"}""")
+                    val offsetHeader = headers["x-neardrop-offset"]
+                    val resumeOffset = offsetHeader?.trim()?.toLongOrNull() ?: 0L
+                    if (offsetHeader != null && (resumeOffset < 0L || (resumeOffset > 0L && chunked))) {
+                        respond(output, 400, """{"error":"bad_offset"}""")
                         return
+                    }
+                    // Fixed-length uploads go to a private .part file first so a
+                    // dropped connection can resume where it stopped. Chunked
+                    // uploads (unknown size) still work but cannot resume.
+                    val incomingDir = File(context.filesDir, "incoming").apply { mkdirs() }
+                    val tempFile = if (chunked) {
+                        File(incomingDir, "chunked-${UUID.randomUUID()}.part")
+                    } else {
+                        val senderKey = fromId.ifBlank { from.ifBlank { "unknown" } }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                            .digest("$senderKey|$displayName|$fileSize".toByteArray(Charsets.UTF_8))
+                            .joinToString("") { "%02x".format(it) }
+                            .take(32)
+                        File(incomingDir, "$digest.part")
+                    }
+                    if (!chunked && resumeOffset > 0L) {
+                        val have = if (tempFile.exists()) tempFile.length() else 0L
+                        if (have != resumeOffset) {
+                            respond(
+                                output,
+                                409,
+                                JSONObject()
+                                    .put("error", "offset_mismatch")
+                                    .put("offset", have)
+                                    .toString(),
+                            )
+                            return
+                        }
                     }
                     startTransferState(
                         file = displayName,
@@ -487,13 +521,41 @@ object AndroidReceiver {
                         batchBefore = batchBefore,
                         batchTotalBytes = batchTotalBytes,
                     )
-                    val bytesWritten = try {
-                        val copied = if (chunked) {
-                            copyChunked(input, destination.stream) { sent -> updateTransferState(sent) }
-                        } else {
-                            copyFixed(input, destination.stream, fixedLength ?: 0L) { sent -> updateTransferState(sent) }
+                    if (!chunked && resumeOffset > 0L) updateTransferState(resumeOffset)
+                    try {
+                        FileOutputStream(tempFile, !chunked && resumeOffset > 0L).use { out ->
+                            if (chunked) {
+                                copyChunked(input, out) { sent -> updateTransferState(sent) }
+                            } else {
+                                copyFixed(input, out, fixedLength ?: 0L) { sent ->
+                                    updateTransferState(resumeOffset + sent)
+                                }
+                            }
                         }
-                        destination.stream.close()
+                    } catch (t: Throwable) {
+                        // Keep a fixed-length .part so the sender can resume later.
+                        finishTransferState()
+                        if (chunked) runCatching { tempFile.delete() }
+                        respond(output, 500, """{"error":"write"}""")
+                        return
+                    }
+                    val expectedTotal = if (chunked) -1L else resumeOffset + (fixedLength ?: 0L)
+                    if (expectedTotal >= 0L && tempFile.length() != expectedTotal) {
+                        finishTransferState()
+                        respond(output, 500, """{"error":"write"}""")
+                        return
+                    }
+                    val bytesWritten = tempFile.length()
+                    val destination = openDestination(context, displayName, mime)
+                    if (destination == null) {
+                        finishTransferState()
+                        respond(output, 500, """{"error":"storage"}""")
+                        return
+                    }
+                    try {
+                        tempFile.inputStream().use { src ->
+                            destination.stream.use { dst -> src.copyTo(dst, 64 * 1024) }
+                        }
                         if (destination.fromMediaStore) {
                             val values = ContentValues().apply {
                                 put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -502,18 +564,13 @@ object AndroidReceiver {
                                 context.contentResolver.update(destination.uri, values, null, null)
                             }
                         }
-                        copied
                     } catch (t: Throwable) {
                         finishTransferState()
-                        runCatching { destination.stream.close() }
-                        if (destination.fromMediaStore) {
-                            runCatching { context.contentResolver.delete(destination.uri, null, null) }
-                        } else {
-                            runCatching { File(destination.uri.path ?: "").delete() }
-                        }
-                        respond(output, 500, """{"error":"write"}""")
+                        runCatching { if (destination.fromMediaStore) context.contentResolver.delete(destination.uri, null, null) else File(destination.uri.path ?: "").delete() }
+                        respond(output, 500, """{"error":"storage"}""")
                         return
                     }
+                    runCatching { tempFile.delete() }
                     if (batchId.isNotBlank()) {
                         synchronized(batchLock) {
                             batchDone[batchId] = (batchDone[batchId] ?: 0L) + bytesWritten
@@ -535,6 +592,20 @@ object AndroidReceiver {
                         onArrival?.invoke(item)
                     }
                     loadPreview(context, item)
+                    runCatching {
+                        TransferStore.addHistory(
+                            context,
+                            TransferHistoryEntry(
+                                id = item.id,
+                                name = item.name,
+                                size = item.size,
+                                deviceName = item.from,
+                                direction = "received",
+                                ok = true,
+                                at = item.at,
+                            ),
+                        )
+                    }
                     respond(
                         output,
                         200,
@@ -1067,6 +1138,11 @@ object AndroidReceiver {
             null
         }
     }
+
+    private fun freeBytes(context: Context): Long = runCatching {
+        val dir = File(context.filesDir, "incoming").apply { mkdirs() }
+        StatFs(dir.absolutePath).availableBytes
+    }.getOrDefault(-1L)
 
     private fun sameToken(a: String, b: String): Boolean {
         if (a.isEmpty() || b.isEmpty()) return false

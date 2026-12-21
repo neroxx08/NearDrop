@@ -68,6 +68,10 @@ class BackgroundReceiveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_DISMISS_RECEIVED) {
+            runCatching { NotificationManagerCompat.from(this).cancel(NOTIF_RECEIVED) }
+            return START_STICKY
+        }
         when (intent?.action) {
             ACTION_REQUEST_ALLOW, ACTION_REQUEST_TRUST, ACTION_REQUEST_DENY, ACTION_REQUEST_BLOCK -> {
                 val id = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
@@ -330,17 +334,31 @@ class BackgroundReceiveService : Service() {
         if (!manager.areNotificationsEnabled()) return
         val sender = item.from.ifBlank { null }
         val title = if (receivedCount == 1) "File received" else "$receivedCount files received"
-        val text = if (sender == null) "${item.name} saved" else "${item.name} from $sender"
+        val size = formatBytes(item.size)
+        val text = buildString {
+            append(item.name.take(60))
+            if (size.isNotBlank()) append(" · $size")
+            if (sender != null) append(" · from $sender")
+        }
+        val open = openAppIntent()
+        val hide = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, BackgroundReceiveService::class.java).setAction(ACTION_DISMISS_RECEIVED),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val builder = NotificationCompat.Builder(this, CHANNEL_RECEIVED)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(openAppIntent())
+            .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .addAction(R.drawable.ic_notification, "Open", open)
+            .addAction(R.drawable.ic_notification, "Hide", hide)
         val island = IslandSupport.received(this, title, text)
         runCatching { manager.notify(NOTIF_RECEIVED, IslandSupport.withIsland(builder, island)) }
     }
@@ -376,6 +394,7 @@ class BackgroundReceiveService : Service() {
         const val ACTION_REQUEST_DENY = "dev.neroxx08.neardrop.action.REQUEST_DENY"
         const val ACTION_REQUEST_TRUST = "dev.neroxx08.neardrop.action.REQUEST_TRUST"
         const val ACTION_REQUEST_BLOCK = "dev.neroxx08.neardrop.action.REQUEST_BLOCK"
+        const val ACTION_DISMISS_RECEIVED = "dev.neroxx08.neardrop.action.DISMISS_RECEIVED"
         const val EXTRA_REQUEST_ID = "request_id"
         private const val CHANNEL_STATUS = "background_mode"
         private const val CHANNEL_RECEIVED = "received_files"

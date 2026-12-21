@@ -24,6 +24,7 @@ object AppSettings {
     private const val KEY_THEME = "theme"
     private const val KEY_ACCENT_HUE = "accent_hue"
     private const val KEY_MODE = "theme_mode"
+    private const val KEY_HIGH_CONTRAST = "high_contrast"
     private const val KEY_DARK_BG = "dark_bg_level"
     private const val KEY_LAST_SEEN = "last_seen_version"
     private const val KEY_ANIM_SPEED = "anim_speed"
@@ -182,9 +183,25 @@ object AppSettings {
     var islandShowSize by mutableStateOf(true)
         private set
 
-    /** NearDrop always uses dark colours. */
-    var isDark by mutableStateOf(true)
+    /** Appearance mode: "system" follows Android, "light" and "dark" force a theme. */
+    var themeMode by mutableStateOf("dark")
         private set
+
+    /** Boosts outlines and secondary text contrast in both themes. */
+    var highContrast by mutableStateOf(false)
+        private set
+
+    /** Last known Android night-mode value, updated by NearDropTheme. */
+    var systemDark by mutableStateOf(true)
+        private set
+
+    /** Resolved darkness used by the theme colour getters and custom painters. */
+    val isDark: Boolean
+        get() = when (themeMode) {
+            "light" -> false
+            "dark" -> true
+            else -> systemDark
+        }
 
     private var loaded = false
 
@@ -244,7 +261,10 @@ object AppSettings {
         islandGlow = prefs.getBoolean(KEY_ISLAND_GLOW, true)
         islandTimeoutMs = prefs.getInt(KEY_ISLAND_TIMEOUT, 15_000).coerceIn(5000, 60000)
         islandShowSize = prefs.getBoolean(KEY_ISLAND_SHOW_SIZE, true)
-        isDark = true
+        themeMode = prefs.getString(KEY_MODE, "dark")
+            ?.takeIf { it == "system" || it == "light" || it == "dark" }
+            ?: "dark"
+        highContrast = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
         loaded = true
     }
 
@@ -494,6 +514,24 @@ object AppSettings {
         if (next == darkBackground) return
         darkBackground = next
         prefs(context).edit().putFloat(KEY_DARK_BG, next).apply()
+    }
+
+    fun setThemeMode(context: Context, mode: String) {
+        val clean = mode.takeIf { it == "system" || it == "light" || it == "dark" } ?: "dark"
+        if (clean == themeMode) return
+        themeMode = clean
+        prefs(context).edit().putString(KEY_MODE, clean).apply()
+    }
+
+    fun setHighContrast(context: Context, enabled: Boolean) {
+        if (enabled == highContrast) return
+        highContrast = enabled
+        prefs(context).edit().putBoolean(KEY_HIGH_CONTRAST, enabled).apply()
+    }
+
+    /** Called by NearDropTheme when Android's night mode is known. */
+    fun updateSystemDark(dark: Boolean) {
+        if (systemDark != dark) systemDark = dark
     }
 
     private fun prefs(context: Context) =

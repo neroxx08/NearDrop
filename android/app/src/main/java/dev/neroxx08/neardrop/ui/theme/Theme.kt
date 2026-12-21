@@ -1,6 +1,7 @@
 package dev.neroxx08.neardrop.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -8,6 +9,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -19,8 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import dev.neroxx08.neardrop.data.AppSettings
 
-// Material 3 Expressive roles. NearDrop uses a dark-only scheme, with surfaces
-// derived from the background slider (AMOLED black at 0, soft charcoal at 1).
+// Material 3 Expressive roles. Dark surfaces follow the background slider
+// (AMOLED black at 0, soft charcoal at 1); light mode uses clean tonal surfaces.
+// Both support a high-contrast variant.
 val Night: Color
     get() = if (AppSettings.isDark) {
         lerp(Color(0xFF08090C), Color(0xFF22242B), AppSettings.darkBackground)
@@ -126,41 +129,41 @@ val NearDropShapes: Shapes
     }
 
 /** Material 3 tonal dark scheme built from the chosen accent hue. */
-private fun expressiveDarkScheme(hue: Float, background: Float): ColorScheme {
+private fun expressiveDarkScheme(hue: Float, background: Float, highContrast: Boolean): ColorScheme {
     val bg = lerp(Color(0xFF08090C), Color(0xFF22242B), background.coerceIn(0f, 1f))
     fun step(fraction: Float): Color = lerp(bg, Color.White, fraction)
     return darkColorScheme(
         primary = hsvColor(hue, 0.50f, 1f),
-        onPrimary = hsvColor(hue, 0.72f, 0.17f),
-        primaryContainer = hsvColor(hue, 0.68f, 0.40f),
+        onPrimary = hsvColor(hue, 0.72f, if (highContrast) 0.10f else 0.17f),
+        primaryContainer = hsvColor(hue, 0.68f, if (highContrast) 0.46f else 0.40f),
         onPrimaryContainer = hsvColor(hue, 0.24f, 1f),
         inversePrimary = hsvColor(hue, 0.70f, 0.42f),
         secondary = hsvColor(hue + 52f, 0.32f, 0.96f),
         onSecondary = hsvColor(hue + 52f, 0.55f, 0.18f),
-        secondaryContainer = hsvColor(hue + 52f, 0.42f, 0.29f),
+        secondaryContainer = hsvColor(hue + 52f, 0.42f, if (highContrast) 0.34f else 0.29f),
         onSecondaryContainer = hsvColor(hue + 52f, 0.22f, 0.96f),
         tertiary = hsvColor(hue + 128f, 0.40f, 0.95f),
         onTertiary = hsvColor(hue + 128f, 0.55f, 0.17f),
-        tertiaryContainer = hsvColor(hue + 128f, 0.44f, 0.29f),
+        tertiaryContainer = hsvColor(hue + 128f, 0.44f, if (highContrast) 0.34f else 0.29f),
         onTertiaryContainer = hsvColor(hue + 128f, 0.22f, 0.96f),
         background = bg,
-        onBackground = Color(0xFFF3F5FA),
+        onBackground = if (highContrast) Color.White else Color(0xFFF3F5FA),
         surface = bg,
-        onSurface = Color(0xFFF3F5FA),
-        surfaceVariant = step(0.08f),
-        onSurfaceVariant = Color(0xFFB3BAC8),
+        onSurface = if (highContrast) Color.White else Color(0xFFF3F5FA),
+        surfaceVariant = step(if (highContrast) 0.14f else 0.08f),
+        onSurfaceVariant = if (highContrast) Color(0xFFE0E5EF) else Color(0xFFB3BAC8),
         surfaceTint = hsvColor(hue, 0.50f, 1f),
         inverseSurface = Color(0xFFE4E6EC),
         inverseOnSurface = Color(0xFF1A1C22),
-        outline = Color(0xFF838B9B),
-        outlineVariant = step(0.14f),
-        surfaceBright = step(0.16f),
+        outline = if (highContrast) Color(0xFFC3CAD8) else Color(0xFF838B9B),
+        outlineVariant = step(if (highContrast) 0.30f else 0.14f),
+        surfaceBright = step(if (highContrast) 0.20f else 0.16f),
         surfaceDim = bg,
         surfaceContainerLowest = lerp(bg, Color.Black, 0.25f),
-        surfaceContainerLow = step(0.035f),
-        surfaceContainer = step(0.06f),
-        surfaceContainerHigh = step(0.09f),
-        surfaceContainerHighest = step(0.13f),
+        surfaceContainerLow = step(if (highContrast) 0.06f else 0.035f),
+        surfaceContainer = step(if (highContrast) 0.10f else 0.06f),
+        surfaceContainerHigh = step(if (highContrast) 0.15f else 0.09f),
+        surfaceContainerHighest = step(if (highContrast) 0.21f else 0.13f),
         error = Color(0xFFFFB4AB),
         onError = Color(0xFF690005),
         errorContainer = Color(0xFF93000A),
@@ -169,23 +172,82 @@ private fun expressiveDarkScheme(hue: Float, background: Float): ColorScheme {
     )
 }
 
+/** Material 3 tonal light scheme built from the same accent hue. */
+private fun expressiveLightScheme(hue: Float, highContrast: Boolean): ColorScheme {
+    val bg = Color(0xFFF8F9FC)
+    val ink = Color(0xFF12151B)
+    val primary = hsvColor(hue, 0.80f, if (highContrast) 0.38f else 0.46f)
+    return lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        primaryContainer = hsvColor(hue, 0.44f, if (highContrast) 0.88f else 0.93f),
+        onPrimaryContainer = hsvColor(hue, 0.78f, if (highContrast) 0.13f else 0.20f),
+        inversePrimary = hsvColor(hue, 0.55f, 0.92f),
+        secondary = hsvColor(hue + 52f, 0.45f, if (highContrast) 0.34f else 0.42f),
+        onSecondary = Color.White,
+        secondaryContainer = hsvColor(hue + 52f, 0.40f, if (highContrast) 0.86f else 0.92f),
+        onSecondaryContainer = hsvColor(hue + 52f, 0.62f, if (highContrast) 0.13f else 0.20f),
+        tertiary = hsvColor(hue + 128f, 0.45f, if (highContrast) 0.34f else 0.42f),
+        onTertiary = Color.White,
+        tertiaryContainer = hsvColor(hue + 128f, 0.38f, if (highContrast) 0.86f else 0.92f),
+        onTertiaryContainer = hsvColor(hue + 128f, 0.60f, if (highContrast) 0.13f else 0.20f),
+        background = bg,
+        onBackground = ink,
+        surface = bg,
+        onSurface = ink,
+        surfaceVariant = Color(0xFFE5E8EF),
+        onSurfaceVariant = if (highContrast) Color(0xFF1F242D) else Color(0xFF4B5363),
+        surfaceTint = primary,
+        inverseSurface = Color(0xFF2A2E37),
+        inverseOnSurface = Color(0xFFF1F3F8),
+        outline = if (highContrast) Color(0xFF1F242D) else Color(0xFF7A8394),
+        outlineVariant = if (highContrast) Color(0xFF6A7383) else Color(0xFFC7CCD8),
+        surfaceBright = Color(0xFFFFFFFF),
+        surfaceDim = Color(0xFFE2E5EC),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF3F5F9),
+        surfaceContainer = Color(0xFFEEF1F6),
+        surfaceContainerHigh = Color(0xFFE8ECF3),
+        surfaceContainerHighest = Color(0xFFE0E5EE),
+        error = Color(0xFFB3261E),
+        onError = Color.White,
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF5F1410),
+        scrim = Color.Black,
+    )
+}
+
 @Composable
 fun NearDropTheme(content: @Composable () -> Unit) {
     val theme = AppSettings.theme
     val darkBackground = AppSettings.darkBackground
+    val highContrast = AppSettings.highContrast
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (AppSettings.themeMode) {
+        "light" -> false
+        "dark" -> true
+        else -> systemDark
+    }
     val view = LocalView.current
+    SideEffect {
+        AppSettings.updateSystemDark(systemDark)
+    }
+    val colors = remember(theme, darkBackground, dark, highContrast) {
+        if (dark) {
+            expressiveDarkScheme(theme.hue, darkBackground, highContrast)
+        } else {
+            expressiveLightScheme(theme.hue, highContrast)
+        }
+    }
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
         window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
+            android.graphics.drawable.ColorDrawable(colors.background.toArgb()),
         )
-    }
-    val colors = remember(theme, darkBackground) {
-        expressiveDarkScheme(theme.hue, darkBackground)
     }
     MaterialExpressiveTheme(
         colorScheme = colors,
