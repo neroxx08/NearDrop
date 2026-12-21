@@ -22,7 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="neardropd"
 PORT_TCP=8787
 PORT_UDP=8787
-PLUGIN_FILES="plugin.json NearDropIcon.png NearDropSparkles.qml NearDropPill.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropDeviceTab.qml NearDropSettingsTab.qml NearDropSettings.qml"
+PLUGIN_FILES="plugin.json NearDropIcon.png NearDropSparkles.qml NearDropPill.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropDeviceTab.qml NearDropSettingsTab.qml NearDropSettings.qml assets/NearDropLogo.png assets/NearDropLogoDark.png"
 
 BIN_DIR="${NEARDROP_BIN_DIR:-$HOME/.local/bin}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -282,7 +282,7 @@ install_plugin() {
                 rm -rf "$tmp"
                 return 1
             fi
-            if ! install -m 0644 "$src" "$tmp/$name"; then
+            if ! install -D -m 0644 "$src" "$tmp/$name"; then
                 fail "Could not copy $name"
                 rm -rf "$tmp"
                 return 1
@@ -301,15 +301,33 @@ install_plugin() {
             rm -rf "$tmp"
             return 1
         fi
-        # Replace the whole folder so no stale QML file from an older version remains.
-        rm -rf "$dir"
+        # Swap the folder in two quick moves (no window without a plugin folder) and keep
+        # the old copy until the new one is in place, so a failure can be rolled back.
+        old="$parent/.NearDrop.old.$$"
+        rm -rf "$old"
+        if [ -d "$dir" ]; then
+            if ! mv "$dir" "$old"; then
+                fail "Could not move the old plugin away from $dir"
+                rm -rf "$tmp"
+                return 1
+            fi
+        fi
         if ! mv "$tmp" "$dir"; then
             fail "Could not move the new plugin into $dir"
+            [ -d "$old" ] && mv "$old" "$dir"
             rm -rf "$tmp"
             return 1
         fi
+        rm -rf "$old"
         ok "DMS plugin $(source_version) installed in $dir"
     done < <(plugin_targets)
+}
+
+mark_plugin_reloaded() {
+    # Tells the new neardropd service that the running shell already reloaded the plugin,
+    # so its post-update safety reload can be skipped.
+    mkdir -p "$NEARDROP_CONFIG_DIR" 2>/dev/null || return 0
+    printf '%s\n' "$(source_version)" > "$NEARDROP_CONFIG_DIR/plugin.reloaded" 2>/dev/null || true
 }
 
 reload_dms_plugin() {
@@ -317,14 +335,23 @@ reload_dms_plugin() {
         return 0
     fi
     # Reload the plugin in the running shell. Command names differ between DMS versions.
+    # Each call gets a timeout so a busy shell can never block the update until the wrapper
+    # kills it before it writes its result marker.
     local args
     for args in \
         "ipc call plugins reload nearDrop" \
         "ipc plugin-scan reload nearDrop" \
         "ipc call plugin-scan reload nearDrop" \
         "ipc plugin-scan rescan nearDrop"; do
-        if dms $args >/dev/null 2>&1; then
+        if command -v timeout >/dev/null 2>&1; then
+            if timeout 8 dms $args >/dev/null 2>&1; then
+                info "DMS plugin reloaded"
+                mark_plugin_reloaded
+                return 0
+            fi
+        elif dms $args >/dev/null 2>&1; then
             info "DMS plugin reloaded"
+            mark_plugin_reloaded
             return 0
         fi
     done
@@ -345,6 +372,12 @@ ufw_active() {
 
 setup_firewall() {
     local handled=0 need=0 ufw_status=""
+    # In the automatic update the installer runs without a terminal: never let sudo wait
+    # for a password, use non-interactive sudo there. A manual ./install.sh can still ask.
+    local sudo_cmd="sudo"
+    if [ ! -t 0 ]; then
+        sudo_cmd="sudo -n"
+    fi
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         handled=1
         if firewall-cmd --query-port="$PORT_TCP/tcp" >/dev/null 2>&1 \
@@ -352,8 +385,8 @@ setup_firewall() {
             ok "firewalld: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
         else
             step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld (sudo may ask your password)"
-            if sudo firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" >/dev/null 2>&1; then
-                sudo firewall-cmd --reload >/dev/null 2>&1 || true
+            if $sudo_cmd firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" >/dev/null 2>&1; then
+                $sudo_cmd firewall-cmd --reload >/dev/null 2>&1 || true
                 ok "firewalld: ports opened"
             else
                 warn "Could not open the firewalld ports. Run:"
@@ -374,7 +407,7 @@ setup_firewall() {
             ok "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
         else
             step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in ufw (sudo may ask your password)"
-            if sudo ufw allow "$PORT_TCP/tcp" >/dev/null 2>&1 && sudo ufw allow "$PORT_UDP/udp" >/dev/null 2>&1; then
+            if $sudo_cmd ufw allow "$PORT_TCP/tcp" >/dev/null 2>&1 && $sudo_cmd ufw allow "$PORT_UDP/udp" >/dev/null 2>&1; then
                 ok "ufw: ports opened"
             else
                 warn "Could not open the ufw ports. Run:"

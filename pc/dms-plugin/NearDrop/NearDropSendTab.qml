@@ -148,7 +148,7 @@ Item {
 
             StyledText {
                 width: parent.width
-                text: "You can also drop files on the NearDrop pill or right-click a file and choose Send with NearDrop."
+                text: "You can also hold a file on the NearDrop pill for 2 seconds, then drop it here to choose a device. Right-click a file and choose Send with NearDrop also works."
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.surfaceVariantText
                 wrapMode: Text.WordWrap
@@ -266,14 +266,14 @@ Item {
                 }
             }
 
-            // Nearby phones.
+            // Nearby phones: the title asks to pick a device once files are staged.
             RowLayout {
                 width: parent.width
                 spacing: Theme.spacingS
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: "Nearby phones"
+                    text: tab.staged.length > 0 ? "Choose device" : "Nearby phones"
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Font.DemiBold
                     color: Theme.surfaceText

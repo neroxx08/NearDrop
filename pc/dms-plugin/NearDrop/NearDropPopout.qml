@@ -15,6 +15,7 @@ PopoutComponent {
     property bool online: true
     property string notice: ""
     property string updatePhase: "idle"
+    property int sendOpenTick: 0
     property bool starsEnabled: true
     property real starDensity: 1.0
     property real starSpeed: 1.0
@@ -152,6 +153,14 @@ PopoutComponent {
         if (requestsSig.length > 0) {
             activeTab = "receive";
             starsBurstKey = "req-" + requestsSig + "-" + Date.now();
+        }
+    }
+
+    // Files dropped on the collapsed widget open the Send page on the device list.
+    onSendOpenTickChanged: {
+        if (sendOpenTick > 0) {
+            activeTab = "send";
+            refreshNearby();
         }
     }
 

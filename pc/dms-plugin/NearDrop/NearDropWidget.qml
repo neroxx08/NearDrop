@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.5.1-beta.6"
+    readonly property string pluginVersion: "1.5.1-beta.7"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -40,6 +40,8 @@ PluginComponent {
     property real nextCheckAt: 0
     property bool updateAccepted: false
     property string updateFailure: ""
+    property bool autoReloadTried: false
+    property int sendOpenTick: 0
     readonly property bool updateInProgress: updatePhase === "checking" || updatePhase === "installing"
     readonly property var pluginInfo: status.plugin || ({})
     readonly property bool pluginMismatch: hasStatus && online && (pluginInfo.complete === false || (!!pluginInfo.version && String(pluginInfo.version) !== pluginVersion))
@@ -172,7 +174,7 @@ PluginComponent {
         case "waiting":
             return "Waiting";
         case "request":
-            return "Request";
+            return "NearDrop request";
         case "error":
             return "Failed";
         case "sent":
@@ -215,8 +217,19 @@ PluginComponent {
     // has to replace itself while a transfer or an update is running.
     readonly property bool pillUpdating: updateLabel.length > 0
     readonly property string pillIcon: !pillUpdating ? stateIcon : (updatePhase === "error" ? "error" : updatePhase === "done" ? "check_circle" : "sync")
-    // Closed pill: the NearDrop app icon for the idle and request states.
-    readonly property string pillIconSource: !pillUpdating && (activity === "idle" || activity === "request") ? Qt.resolvedUrl("NearDropIcon.png") : ""
+    // Bar theme: surfaceText is dark on light bars and light on dark bars.
+    readonly property bool barIsLight: {
+        var c = Theme.surfaceText || "#FFFFFF";
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55;
+    }
+    // Closed pill: the NearDrop logo mark (transparent background) for idle and request.
+    readonly property string pillLogoSource: barIsLight
+        ? Qt.resolvedUrl("assets/NearDropLogoDark.png")
+        : Qt.resolvedUrl("assets/NearDropLogo.png")
+    // Dark mark drawn on the white request flash.
+    readonly property string pillFlashLogoSource: Qt.resolvedUrl("assets/NearDropLogoDark.png")
+    readonly property color pillInk: barIsLight ? "#0F141C" : "#FFFFFF"
+    readonly property string pillIconSource: !pillUpdating && (activity === "idle" || activity === "request") ? pillLogoSource : ""
     readonly property string pillLabel: pillUpdating ? updateLabel : stateText
     readonly property color pillAccent: !pillUpdating
         ? (stateBlink ? "#FFFFFF" : stateAccent)
@@ -277,6 +290,15 @@ PluginComponent {
         interval: 850
         repeat: false
         onTriggered: root.startInstall()
+    }
+
+    // After an update, if the DMS hot reload failed while installing, the old widget asks
+    // for one more reload once the service and plugin files agree on the new version.
+    Timer {
+        id: staleReloadTimer
+        interval: 1800
+        repeat: false
+        onTriggered: root.autoReloadStaleWidget()
     }
 
     Timer {
@@ -443,6 +465,7 @@ PluginComponent {
         // Also run when the status is identical: the install result can
         // arrive without any other field changing.
         handleAfterStatus(data);
+        scheduleStaleReload();
     }
 
     function refreshStatus() {
@@ -527,6 +550,30 @@ PluginComponent {
         nextCheckAt = Date.now() + (ok ? 21600000 : 1800000);
         setNotice(detail);
         resultTimer.restart();
+        if (ok)
+            scheduleStaleReload();
+    }
+
+    // The service and plugin files are on one version, but this loaded widget is older:
+    // ask DMS once to hot-reload the plugin so the new widget files are loaded.
+    function scheduleStaleReload() {
+        if (autoReloadTried || updateInProgress || staleReloadTimer.running)
+            return;
+        var files = normalizeVersion(pluginInfo.version);
+        var svc = normalizeVersion(status.version);
+        if (pluginInfo.complete === true && files.length > 0 && files === svc && normalizeVersion(pluginVersion) !== files)
+            staleReloadTimer.restart();
+    }
+
+    function autoReloadStaleWidget() {
+        if (autoReloadTried || updateInProgress)
+            return;
+        var files = normalizeVersion(pluginInfo.version);
+        var svc = normalizeVersion(status.version);
+        if (!(pluginInfo.complete === true && files.length > 0 && files === svc && normalizeVersion(pluginVersion) !== files))
+            return;
+        autoReloadTried = true;
+        requestJson("POST", "/plugin/reload", {}, function(code, data) {}, 10000);
     }
 
     function autoUpdateTick() {
@@ -631,10 +678,12 @@ PluginComponent {
                 setNotice("");
                 refreshStatus();
                 refreshNearby();
+                root.sendOpenTick = root.sendOpenTick + 1;
                 if (!root.interactionActive)
                     root.triggerPopout();
             } else {
                 setNotice(friendlyError(data, code));
+                root.sendOpenTick = root.sendOpenTick + 1;
                 if (!root.interactionActive)
                     root.triggerPopout();
             }
@@ -990,6 +1039,8 @@ PluginComponent {
             textPx: root.pillTextPx
             iconName: root.pillIcon
             iconSource: root.pillIconSource
+            flashIconSource: root.pillFlashLogoSource
+            inkColor: root.pillInk
             label: root.pillLabel
             accentColor: root.pillAccent
             blink: root.pillBlink
@@ -999,10 +1050,6 @@ PluginComponent {
             stateKey: root.pillStateKey
 
             onUrlsDropped: urls => root.handleDropUrls(urls)
-            onDragHoverStarted: {
-                if (!root.interactionActive)
-                    root.triggerPopout();
-            }
         }
     }
 
@@ -1013,6 +1060,8 @@ PluginComponent {
             textPx: root.pillTextPx
             iconName: root.pillIcon
             iconSource: root.pillIconSource
+            flashIconSource: root.pillFlashLogoSource
+            inkColor: root.pillInk
             label: root.pillLabel
             accentColor: root.pillAccent
             blink: root.pillBlink
@@ -1022,10 +1071,6 @@ PluginComponent {
             stateKey: root.pillStateKey
 
             onUrlsDropped: urls => root.handleDropUrls(urls)
-            onDragHoverStarted: {
-                if (!root.interactionActive)
-                    root.triggerPopout();
-            }
         }
     }
 
@@ -1041,6 +1086,7 @@ PluginComponent {
             online: root.online
             notice: root.notice
             updatePhase: root.updatePhase
+            sendOpenTick: root.sendOpenTick
             starsEnabled: root.starsEnabled
             starDensity: root.starDensity
             starSpeed: root.starSpeed

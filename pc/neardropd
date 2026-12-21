@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.1-beta.6"
+VERSION = "1.5.1-beta.7"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -128,6 +128,11 @@ PLUGIN_FILES = (
     "NearDropDeviceTab.qml",
     "NearDropSettingsTab.qml",
     "NearDropSettings.qml",
+    # New files live in a subdirectory: DMS hot reload cannot pick up new files added to a
+    # directory the running shell already loaded (Qt caches directory listings), while a
+    # new subdirectory loads fine without dms restart.
+    "assets/NearDropLogo.png",
+    "assets/NearDropLogoDark.png",
 )
 PLUGIN_RELOAD_LOCK = threading.Lock()
 PLUGIN_RELOAD_STATE = {"at": 0.0, "ok": False, "output": ""}
@@ -1496,7 +1501,12 @@ def reload_dms_plugin(force=False):
     output = ""
     for cmd in attempts:
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            # Run from the home folder: the service may have been restarted while its old
+            # working directory (an extracted update folder) was being removed.
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=8,
+                cwd=os.path.expanduser("~") or "/",
+            )
         except Exception as exc:
             output = str(exc)
             continue
@@ -1512,8 +1522,35 @@ def reload_dms_plugin(force=False):
     with PLUGIN_RELOAD_LOCK:
         PLUGIN_RELOAD_STATE.update({"at": time.time(), "ok": ok, "output": output[:400]})
         snap = dict(PLUGIN_RELOAD_STATE)
+    if ok:
+        _mark_plugin_reloaded()
     log(f"plugin reload: {'ok' if ok else 'failed'}{(' (' + output[:120] + ')') if output else ''}")
     return snap
+
+
+def _plugin_reloaded_marker_path():
+    return os.path.join(CONFIG_DIR, "plugin.reloaded")
+
+
+def _mark_plugin_reloaded():
+    """Record that the running shell reloaded the plugin on this version."""
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(_plugin_reloaded_marker_path(), "w", encoding="utf-8") as handle:
+            handle.write(VERSION)
+    except OSError:
+        pass
+
+
+def _plugin_reloaded_recently():
+    try:
+        path = _plugin_reloaded_marker_path()
+        st = os.stat(path)
+        with open(path, "r", encoding="utf-8") as handle:
+            version = handle.read().strip()
+        return version == VERSION and time.time() - float(st.st_mtime) < 180.0
+    except OSError:
+        return False
 
 
 def check_update(force=False):
@@ -1571,6 +1608,51 @@ def check_update(force=False):
     elif state["error"]:
         log(f"update check failed: {state['error']}")
     return state
+
+
+def post_update_reload_loop(stop_event):
+    """After a daemon-driven update, retry the DMS plugin reload when install.sh could not.
+
+    install.sh reloads the plugin right after restarting the service. If that reload failed
+    (busy shell, older DMS command...), the new service retries a few times so the new
+    widget files load without a full dms restart.
+    """
+    try:
+        st = os.stat(update_log_path())
+    except OSError:
+        return
+    if time.time() - float(st.st_mtime) > 180.0:
+        return
+    # The installer may still be finishing right after the service restart: wait for its
+    # result marker instead of checking only once at startup.
+    result = {}
+    for _ in range(60):
+        if stop_event.is_set():
+            return
+        result = update_last_result()
+        if not result.get("running") and float(result.get("at") or 0) > 0:
+            break
+        if stop_event.wait(0.75):
+            return
+    if result.get("ok") is not True:
+        return
+    # Give install.sh's own reload a moment to take effect first.
+    if stop_event.wait(3.0):
+        return
+    if _plugin_reloaded_recently():
+        log("plugin already reloaded after update")
+        return
+    plugin = plugin_public_state()
+    if not (plugin.get("complete") and str(plugin.get("version")) == VERSION):
+        return
+    for _ in range(3):
+        if stop_event.is_set():
+            return
+        if reload_dms_plugin(force=True).get("ok"):
+            log("post-update plugin reload ok")
+            return
+        if stop_event.wait(4.0):
+            return
 
 
 def update_auto_loop(stop_event):
@@ -3787,6 +3869,7 @@ def main():
     threading.Thread(target=udp_loop, args=(_discover_port(), stop), daemon=True).start()
     threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=update_auto_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=post_update_reload_loop, args=(stop,), daemon=True).start()
 
     def on_signal(signum, frame):
         stop.set()
