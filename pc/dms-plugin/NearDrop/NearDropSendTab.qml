@@ -122,8 +122,7 @@ Item {
                         density: tab.starDensity * 1.8
                         speed: tab.starSpeed
                         maxAlpha: 0.6
-                        starColor: Theme.primary
-                        accentColor: Theme.tertiary
+                        starColor: Theme.tertiary
                         coolColor: Theme.secondary
                         burstOriginX: 0.2
                         burstOriginY: 0.5

@@ -147,7 +147,6 @@ Item {
                         speed: tab.starSpeed
                         maxAlpha: tab.requests.length > 0 ? 1.0 : 0.75
                         starColor: Theme.tertiary
-                        accentColor: Theme.primary
                         coolColor: Theme.secondary
                         burstKey: tab.burstKey
                         burstOriginX: 0.5

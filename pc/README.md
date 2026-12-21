@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.1-beta.2
+# NearDrop for Linux (PC) — 1.5.1-beta.3
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,7 +12,12 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.5.1-beta.2 (beta)
+## What is new in 1.5.1-beta.3 (beta)
+
+- **Fix: the widget loads again in DMS/Dux.** `NearDropSendTab.qml` and `NearDropReceiveTab.qml` set `accentColor` twice on `NearDropSparkles`. Newer Qt versions reject a property bound twice (`Property value set multiple times`), so `NearDropSendTab`, then `NearDropPopout`, then `NearDropWidget` could not load. Each star block now sets `accentColor` once, to the tab accent color. The Send stars keep their palette: `starColor` is `Theme.tertiary` (was `Theme.primary`), `coolColor` stays `Theme.secondary`.
+- **Version 1.5.1-beta.3** for the service, CLI and widget.
+
+## What is new in 1.5.1-beta.2 (previous beta)
 
 - **Automatic updates.** The widget checks for a new `linux-v` release every 15 seconds while the service is online. When a version is available and no transfer, send, staged file, prepare job or pending request is running, it installs by itself. The bar pill shows **Updating…**, **Upgrading…**, **Update OK** or **Update Error** and returns to its normal state. The next check is 6 hours after an update or an up-to-date answer, and 30 minutes after an error.
 - **The widget no longer reloads itself during an update.** It sends the install request, waits for the result in `/v1/admin/status` (`update.installing`, `update.last`, `version`, `plugin.version`, `plugin.complete`) with a 3-minute deadline, and does not call `/plugin/reload` automatically. The installer reloads the plugin at the end. The manual **Reload widget** / **Reload** buttons still call `/plugin/reload`.
@@ -218,7 +223,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.5.1-beta.2), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.5.1-beta.3), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running. If DMS shows `Property value set multiple times`, the widget files set a property twice and must be replaced with `./install.sh plugin`.
 - Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → About & version → Update and version settings**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (`sudo ufw allow 8787`, or `./install.sh firewall`; `./install.sh doctor` checks it).
 
@@ -229,5 +234,6 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - The 1.3.2-beta.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check over all plugin files, and a live daemon smoke test (version 1.3.2-beta.1, `/v1/info`, `/v1/admin/status`, `GET /v1/admin/capabilities` item list and protocols, `POST /v1/admin/capabilities {done:true}` persisted after restart, 415 on non-JSON). The new Settings layout, dropdown and device-check screen were not rendered in a QML/DMS runtime here.
 - The 1.3.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check, and a live daemon smoke test (version 1.3.1, `/v1/admin/appearance` defaults, POST with `accent_hue`, `corners`, `glow`, `motion`, `trail`, `tab_animation`, `status.appearance` persistence, clamping and bad-type rejection, 415 on non-JSON). The new QML animations and personalization controls were not rendered in a QML/DMS runtime here.
 - The 1.3.0 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n` on `install.sh` / `uninstall.sh`, a live daemon smoke test (version 1.3.0, `/v1/admin/trust`, `/v1/clip` POST/GET/history/too long/bad token, `status.clip`, admin 415 / 403, UDP discovery reply on the discovery port with the advertised HTTP port), and a QML brace/paren balance check. The clipboard tools `wl-copy` / `xclip` / `xsel` were not installed here, so the copy to the desktop clipboard itself is best effort and not checked.
-- The 1.5.1-beta.2 changes were checked statically: QML brace/paren/bracket balance on the changed widget files, checks of every field against the daemon (`update.installing`, `update.last`, `plugin.version`, `plugin.complete`), and `python3 -m py_compile` on `neardropd` / `neardropctl`. `qmllint` is not available here and the new automatic update was not run in a live DMS/Dux session.
+- The 1.5.1-beta.2 changes were checked statically: QML brace/paren/bracket balance on the changed widget files, checks of every field against the daemon (`update.installing`, `update.last`, `plugin.version`, `plugin.complete`), and `python3 -m py_compile` on `neardropd` / `neardropctl`. The new automatic update was not run in a live DMS/Dux session.
+- The 1.5.1-beta.3 fix was checked with Qt 6.12 QML tooling (PySide6). Compiling the 1.5.1-beta.2 `NearDropSendTab.qml` and `NearDropReceiveTab.qml` with `QQmlComponent` reproduced `Property value set multiple times` at 133:25 and 159:25; the fixed files report no duplicate binding and no syntax error (only the missing QtQuick graphics libraries in this container). `qmllint --bare` reported no syntax errors, and a duplicate-binding scan over all 9 plugin QML files found no other property bound twice. The widget still was not loaded in a live DMS/Dux session.
 - **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live automatic update (GitHub release → installer → service restart → plugin reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.
