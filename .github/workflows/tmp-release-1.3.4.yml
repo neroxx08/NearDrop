@@ -1,0 +1,81 @@
+name: Temporary 1.3.4 release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch payload and assets
+        run: |
+          set -euo pipefail
+          get_dl() {
+            curl -sL -A 'Mozilla/5.0' "$1" | grep -oE 'https://tmpfiles\.org/dl/[^"<> ]+' | head -n1
+          }
+          PAYLOAD=$(get_dl 'https://tmpfiles.org/wVAshW2m5dC1/nd-payload-1.3.4.tar.gz')
+          APK=$(get_dl 'https://tmpfiles.org/wSAFhx2R5ymJ/neardrop-android-1.3.4.apk')
+          LINUX=$(get_dl 'https://tmpfiles.org/wdAuhX255lNL/neardrop-linux-1.3.4.tar.gz')
+          test -n "$PAYLOAD" && test -n "$APK" && test -n "$LINUX"
+          curl -fL -A 'Mozilla/5.0' "$PAYLOAD" -o /tmp/payload.tar.gz
+          curl -fL -A 'Mozilla/5.0' "$APK" -o /tmp/NearDrop-android-1.3.4.apk
+          curl -fL -A 'Mozilla/5.0' "$LINUX" -o /tmp/NearDrop-linux-1.3.4.tar.gz
+          echo '8d67e65151b73132f800dec4c1611a21bc0afc78851170118c8c57b35d080a44  /tmp/NearDrop-android-1.3.4.apk' | sha256sum -c -
+          echo '5a5096513e82aa55c31a6e759e94b0544cb20699e24005378f2c942513d13f1a  /tmp/NearDrop-linux-1.3.4.tar.gz' | sha256sum -c -
+      - name: Apply payload
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nd-payload && mkdir -p /tmp/nd-payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/nd-payload
+          rsync -a --delete \
+            --exclude='.git' --exclude='.github' \
+            --exclude='android/.gradle' --exclude='android/.kotlin' \
+            --exclude='android/build' --exclude='android/app/build' \
+            --exclude='android/local.properties' \
+            /tmp/nd-payload/ ./
+          git status --short
+      - name: Commit and push main
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release 1.3.4: shared Settings layout, Status and capabilities, Phone model in report'
+            git push origin HEAD:main
+          fi
+      - name: Create releases
+        run: |
+          set -euo pipefail
+          cat > /tmp/android-notes.md <<'EOF'
+          NearDrop 1.3.4 gives every Settings page the same clean layout, merges Permissions and Device capabilities into one Status and capabilities page, and puts main actions within thumb reach.
+
+          - All Settings pages share one layout: the Back button now shows the text Back, the page title sits at the top beside it (no longer below the button), the content scrolls in between, and main action buttons stay pinned at the bottom within thumb reach.
+          - About: the Check update button is pinned at the bottom; the logo, app name, version and build stay at the top. An update still opens the Update available panel with Update now and Update later.
+          - Permissions and Device capabilities are merged into one Settings, Sharing, Status and capabilities page: permissions with live statuses, then device capabilities and the protocols NearDrop uses.
+          - Device capabilities now uses the same cards and row style as the other settings pages, and it is removed from Performance. Performance is now only the Use high refresh rate switch.
+          - Report a problem sits at the bottom of Status and capabilities and now has a new editable Phone model field, prefilled with the detected model, added to the GitHub issue or copied report.
+          - Haptics: Test vibration is pinned at the bottom of the page.
+
+          Version 1.3.4 (Android versionCode 65).
+          EOF
+          cat > /tmp/linux-notes.md <<'EOF'
+          NearDrop for Linux 1.3.4 aligns the service, CLI and widget version with Android 1.3.4.
+
+          - Version 1.3.4 for the service, CLI and widget.
+          - No Linux feature changes; the 1.3.4 changes are in the Android app.
+
+          Install: extract the tar, cd NearDrop-linux-1.3.4, then run ./install.sh.
+          EOF
+          gh release create android-v1.3.4 /tmp/NearDrop-android-1.3.4.apk --title 'NearDrop for Android 1.3.4' --notes-file /tmp/android-notes.md --latest
+          gh release create linux-v1.3.4 /tmp/NearDrop-linux-1.3.4.tar.gz --title 'NearDrop for Linux 1.3.4' --notes-file /tmp/linux-notes.md --latest=false
