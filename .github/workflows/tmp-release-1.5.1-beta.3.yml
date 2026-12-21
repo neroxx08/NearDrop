@@ -1,0 +1,64 @@
+name: Temporary 1.5.1-beta.3 release
+
+on:
+  push:
+    paths:
+      - .github/workflows/tmp-release-1.5.1-beta.3.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and verify assets
+        run: |
+          set -euo pipefail
+          resolve() {
+            curl -fsSL -A "Mozilla/5.0" "$1" | grep -oE 'https://tmpfiles\.org/dl/[^"<> ]+' | head -1
+          }
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/payload.tar.gz "$(resolve https://tmpfiles.org/wYAzhQNApyo1/nd-payload-1.5.1-beta.3.tar.gz)"
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/NearDrop-linux-1.5.1-beta.3.tar.gz "$(resolve https://tmpfiles.org/wzA2hKN1pw55/neardrop-linux-1.5.1-beta.3.tar.gz)"
+          echo "37e6bba6b8d680946009cc727e4b4e6e9c999e03fa09705f56863936d34cbaf9  /tmp/payload.tar.gz" | sha256sum -c -
+          echo "ebc3fdd68fa7211567159ba169fd7e6ba4865d110c9e49258606784786622ba0  /tmp/NearDrop-linux-1.5.1-beta.3.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+      - name: Commit source files
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git' --exclude='.github' \
+            --exclude='android/.gradle' --exclude='android/.kotlin' --exclude='android/.idea' \
+            --exclude='android/build' --exclude='android/app/build' --exclude='android/local.properties' \
+            /tmp/payload/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes"
+          else
+            git commit -m "Release 1.5.1-beta.3: fix duplicate accentColor binding in the widget stars"
+            git push origin main
+          fi
+      - name: Publish Linux beta release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes-linux.md <<'EOF'
+          NearDrop for Linux 1.5.1-beta.3
+
+          Beta fix for Linux: the widget now loads in DMS/Dux again. Replaces 1.5.1-beta.2, whose widget could not load.
+
+          What's new
+          - Fix: the widget loads again in DMS/Dux. NearDropSendTab.qml and NearDropReceiveTab.qml set accentColor twice on NearDropSparkles. Newer Qt versions reject a property bound twice (Property value set multiple times), so NearDropSendTab, then NearDropPopout, then NearDropWidget could not load. Each star block now sets accentColor once, to the tab accent color. The Send stars keep their palette: starColor is Theme.tertiary (was Theme.primary), coolColor stays Theme.secondary.
+          - Version 1.5.1-beta.3 for the service, CLI and widget.
+
+          Archive: `NearDrop-linux-1.5.1-beta.3.tar.gz` (service, CLI and widget 1.5.1-beta.3).
+          EOF
+          gh release create linux-v1.5.1-beta.3 /tmp/NearDrop-linux-1.5.1-beta.3.tar.gz --title "NearDrop for Linux 1.5.1-beta.3" --notes-file /tmp/notes-linux.md --prerelease --latest=false
