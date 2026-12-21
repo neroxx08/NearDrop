@@ -1,0 +1,59 @@
+name: Release 1.5.1-beta.4 and 1.5.1-beta.8
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.5.1-beta.4.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync payload
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/payload.tar.gz 'https://tmpfiles.org/dl/1797874812.8f96e041a3e75975/wTA7kXe96gL8/nd-payload-1.5.1-beta.4.tar.gz'
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          rsync -a --delete --exclude .git --exclude '.github' --exclude android/app/build --exclude android/build --exclude android/.gradle /tmp/payload/ ./
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release 1.5.1-beta.4 (Android) and 1.5.1-beta.8 (Linux)'
+            git push origin main
+          fi
+      - name: Publish releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-android-1.5.1-beta.4.apk 'https://tmpfiles.org/dl/1797874813.6e4a6a81ab6a1149/wsALk7eo6Bow/neardrop-android-1.5.1-beta.4.apk'
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-linux-1.5.1-beta.8.tar.gz 'https://tmpfiles.org/dl/1797874812.81744c0be19c98eb/wJA3kleg6hT1/neardrop-linux-1.5.1-beta.8.tar.gz'
+          echo '218a0aed322051b0e013e75a90d9854b613bafa6af2d249b8c11cd94bddb5078  /tmp/NearDrop-android-1.5.1-beta.4.apk' | sha256sum -c -
+          echo 'd6214990139ab9552c7dd0644121f6c483084853aa2e2b4feea3f2493788c899  /tmp/NearDrop-linux-1.5.1-beta.8.tar.gz' | sha256sum -c -
+          cat > /tmp/notes-android.md <<'EOF'
+          NearDrop for Android 1.5.1-beta.4 (versionCode 71).
+
+          - Hyper Island: folded file card shows File received (short title, no clipping); expanded card shows Transfer finished successfully with the details.
+          - Hyper Island: folded request shows Request (short title); expanded request no longer repeats NearDrop request: title NearDrop request, second line only the file size.
+          - Hyper Island: the status notification no longer stays at Receiving… 100% under the final bubble; it returns to NearDrop is ready.
+          - Denied instead of Failed: when the receiver refuses a transfer, the send screen and the Transfers list show Denied with the message The receiver denied the transfer.
+
+          APK: `NearDrop-android-1.5.1-beta.4.apk`
+          SHA-256: `218a0aed322051b0e013e75a90d9854b613bafa6af2d249b8c11cd94bddb5078`
+          EOF
+          cat > /tmp/notes-linux.md <<'EOF'
+          NearDrop for Linux 1.5.1-beta.8 (service, CLI and widget).
+
+          - Denied instead of Failed: when the phone refuses a send, the bar pill shows Denied with a block icon, and the send page title shows Denied with the detail Denied on the phone.
+          - Older answers that say declined or denied are both recognized.
+
+          Archive: `NearDrop-linux-1.5.1-beta.8.tar.gz`
+          SHA-256: `d6214990139ab9552c7dd0644121f6c483084853aa2e2b4feea3f2493788c899`
+          EOF
+          gh release create android-v1.5.1-beta.4 /tmp/NearDrop-android-1.5.1-beta.4.apk --target main --title 'NearDrop for Android 1.5.1-beta.4' --notes-file /tmp/notes-android.md --prerelease --latest=false
+          gh release create linux-v1.5.1-beta.8 /tmp/NearDrop-linux-1.5.1-beta.8.tar.gz --target main --title 'NearDrop for Linux 1.5.1-beta.8' --notes-file /tmp/notes-linux.md --prerelease --latest=false
