@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.3",
+            summary = "Beta 1.5.1-beta.3 reworks the background receive cards on Hyper Island and adds a compact card over other apps when there is no Hyper Island.",
+            changes = listOf(
+                "Hyper Island keeps one bubble at a time. A request stays folded and shows just NearDrop request with the file size and Accept / Deny (Always trust and Block are removed).",
+                "Hyper Island transfer bubble shows the percentage, speed and time left. The final bubble shows File received with a green check and stays until you expand it and tap Dismiss; expanded shows Transfer finished successfully, average speed, duration and transfer method (Wi-Fi or Wi-Fi Direct).",
+                "Request wording: one file shows its name; several files show kind counts, for example 3 photos and 1 folder. Android senders and the Linux daemon now send photo and folder counts; older senders fall back to the photo file extensions.",
+                "Without Hyper Island (or with the Island off), a small non-blocking card over other apps shows the same three steps: sender, files and size with Accept / Deny, then percentage, speed and time left, then File received with the green check. The finished card hides after 10 seconds unless you tap it; expanded, it stays until Dismiss.",
+                "Beta build 1.5.1-beta.3 (Android versionCode 70; Linux service, CLI and widget 1.5.1-beta.6). Linux 1.5.1-beta.6 adds photo and folder counts to phone transfer requests.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.2",
             summary = "Beta 1.5.1-beta.2 fixes the Hyper Island request and received notifications in background mode.",
             changes = listOf(

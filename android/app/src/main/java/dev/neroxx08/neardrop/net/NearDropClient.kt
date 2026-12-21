@@ -159,6 +159,8 @@ object NearDropClient {
         totalBytes: Long,
         firstFile: String,
         names: List<String>,
+        photos: Int = 0,
+        folders: Int = 0,
     ): RequestReply {
         val body = JSONObject()
             .put("device_id", phoneId)
@@ -168,6 +170,8 @@ object NearDropClient {
             .put("bytes", totalBytes.coerceAtLeast(0L))
             .put("first_file", firstFile)
             .put("names", JSONArray(names.take(8)))
+            .put("photos", photos.coerceAtLeast(0))
+            .put("folders", folders.coerceAtLeast(0))
             .toString()
             .toByteArray(Charsets.UTF_8)
         val connection = try {

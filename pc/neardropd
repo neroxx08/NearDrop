@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.1-beta.5"
+VERSION = "1.5.1-beta.6"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -1951,6 +1951,11 @@ def _phone_request_access(device, items, total_bytes):
     Returns (request_id, trust_token). trust_token is non-empty when the phone
     trusts this PC (Always trust), so next sends go straight through.
     """
+    photos = sum(
+        1 for item in items
+        if not item.get("archive") and str(item.get("mime") or "").startswith("image/")
+    )
+    folders = sum(1 for item in items if item.get("archive"))
     body = {
         "device_id": str(STATE.get("id") or "pc"),
         "device_name": str(STATE.get("name") or "PC"),
@@ -1959,6 +1964,8 @@ def _phone_request_access(device, items, total_bytes):
         "bytes": total_bytes,
         "first_file": items[0]["name"] if items else "",
         "names": [item["name"] for item in items[:8]],
+        "photos": photos,
+        "folders": folders,
     }
     try:
         status, data = _phone_request_call(device, "POST", "/v1/request", body)

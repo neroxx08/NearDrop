@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.neroxx08.neardrop.ui.ReceiveOverlay
+import dev.neroxx08.neardrop.ui.TransferOverlay
 import dev.neroxx08.neardrop.util.ImageLoader
 import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
 import kotlinx.coroutines.runBlocking
@@ -35,22 +37,29 @@ import dev.neroxx08.neardrop.R
  */
 class BackgroundReceiveService : Service() {
     private var receivedCount = 0
+    private var lastProgressNotify = 0L
 
     override fun onCreate() {
         super.onCreate()
         AndroidReceiver.ensureStarted(applicationContext)
         AndroidReceiver.setBackgroundActive(true)
-        AndroidReceiver.onArrival = { item -> onArrival(item) }
+        AndroidReceiver.onArrival = { item, summary -> onArrival(item, summary) }
         AndroidReceiver.onRequest = { request -> onRequest(request) }
-        AndroidReceiver.onRequestResolved = { id -> cancelRequestNotification(id) }
+        AndroidReceiver.onRequestResolved = { id -> onRequestResolved(id) }
         AndroidReceiver.onTransferUpdate = { progress -> updateTransferNotification(progress) }
-        AndroidReceiver.onTransferFinished = { updateStatusNotification(AndroidReceiver.transfer) }
+        AndroidReceiver.onTransferFinished = {
+            updateStatusNotification(AndroidReceiver.transfer)
+            TransferOverlay.onProgressEnded()
+        }
         // A request that arrived while the app was open must still show in the island
         // (and as a notification) when the user leaves the app before answering it.
         AndroidReceiver.onUiHidden = {
             AndroidReceiver.pendingRequests.toList().forEach { request -> onRequest(request) }
         }
-        AndroidReceiver.onUiShown = { cancelAllRequestNotifications() }
+        AndroidReceiver.onUiShown = {
+            cancelAllRequestNotifications()
+            TransferOverlay.hideAll()
+        }
         createChannels()
         running = true
         val started = runCatching { startInForeground() }.isSuccess
@@ -75,19 +84,15 @@ class BackgroundReceiveService : Service() {
         }
         if (intent?.action == ACTION_DISMISS_RECEIVED) {
             runCatching { NotificationManagerCompat.from(this).cancel(NOTIF_RECEIVED) }
+            TransferOverlay.dismissDone()
             return START_STICKY
         }
         when (intent?.action) {
-            ACTION_REQUEST_ALLOW, ACTION_REQUEST_TRUST, ACTION_REQUEST_DENY, ACTION_REQUEST_BLOCK -> {
+            ACTION_REQUEST_ALLOW, ACTION_REQUEST_DENY -> {
                 val id = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
-                val decision = when (intent.action) {
-                    ACTION_REQUEST_TRUST -> "trust"
-                    ACTION_REQUEST_BLOCK -> "block"
-                    ACTION_REQUEST_DENY -> "deny"
-                    else -> "once"
-                }
+                val decision = if (intent.action == ACTION_REQUEST_DENY) "deny" else "once"
                 AndroidReceiver.resolveRequest(id, decision)
-                cancelRequestNotification(id)
+                onRequestResolved(id)
             }
         }
         return START_STICKY
@@ -95,6 +100,7 @@ class BackgroundReceiveService : Service() {
 
     override fun onDestroy() {
         running = false
+        TransferOverlay.hideAll()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         AndroidReceiver.onArrival = null
         AndroidReceiver.onRequest = null
@@ -174,13 +180,13 @@ class BackgroundReceiveService : Service() {
             .addAction(R.drawable.ic_notification, "Turn off", stop)
         if (progress.active) {
             val percent = progress.percent.toInt().coerceIn(0, 100)
-            val speed = formatSpeed(progress.speed)
             val title = "Receiving… $percent%"
+            val progressDetail = TransferText.progressDetail(progress.speed, progress.etaSec)
             val detail = buildString {
                 if (progress.file.isNotBlank()) append(progress.file)
-                if (speed.isNotBlank()) {
+                if (progressDetail.isNotBlank()) {
                     if (isNotEmpty()) append(" · ")
-                    append(speed)
+                    append(progressDetail)
                 }
                 if (progress.from.isNotBlank()) {
                     if (isNotEmpty()) append(" · ")
@@ -191,8 +197,13 @@ class BackgroundReceiveService : Service() {
             builder.setContentTitle(title)
                 .setContentText(detailText)
                 .setProgress(100, percent, false)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            island = IslandSupport.progress(this, percent, title, detailText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detailText))
+            island = IslandSupport.progress(
+                this,
+                percent,
+                title,
+                progressDetail.ifBlank { progress.file.ifBlank { "Incoming file" } },
+            )
         } else {
             builder.setContentTitle("NearDrop is ready")
                 .setContentText("Receiving files in the background")
@@ -208,6 +219,15 @@ class BackgroundReceiveService : Service() {
 
     private fun updateTransferNotification(progress: TransferProgress) {
         if (!progress.active) return
+        // No Hyper Island: show the compact transfer card over other apps.
+        if (!IslandSupport.isActive(this) && TransferOverlay.canShow(this)) {
+            TransferOverlay.showProgress(this, progress)
+            return
+        }
+        // Hyper Island / notification fallback: throttle updates to a few per second.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastProgressNotify < 350L) return
+        lastProgressNotify = now
         updateStatusNotification(progress)
     }
 
@@ -216,7 +236,18 @@ class BackgroundReceiveService : Service() {
         showRequestNotification(request)
     }
 
+    private fun onRequestResolved(id: String) {
+        cancelRequestNotification(id)
+        TransferOverlay.dismissRequest(id)
+    }
+
     private fun showRequestNotification(request: IncomingRequest) {
+        val islandMode = IslandSupport.isActive(this)
+        // No Hyper Island: a compact card over other apps replaces the high-priority notification.
+        if (!islandMode && TransferOverlay.canShow(this)) {
+            TransferOverlay.showRequest(this, request)
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -235,12 +266,15 @@ class BackgroundReceiveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val allowOnce = actionIntent(ACTION_REQUEST_ALLOW, 0)
-        val alwaysTrust = actionIntent(ACTION_REQUEST_TRUST, 1)
-        val block = actionIntent(ACTION_REQUEST_BLOCK, 2)
         val deny = actionIntent(ACTION_REQUEST_DENY, 3)
-        val count = if (request.files == 1) "1 file" else "${request.files} files"
-        val size = if (request.bytes > 0) " · ${formatBytes(request.bytes)}" else ""
-        val text = "${request.fromName} wants to send $count$size"
+        val summary = request.summaryText()
+        val sizeLabel = if (request.bytes > 0) TransferText.bytes(request.bytes) else ""
+        val text = buildString {
+            append(request.fromName)
+            append(" wants to send you ")
+            append(summary)
+            if (sizeLabel.isNotBlank()) append(" · ").append(sizeLabel)
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL_REQUEST)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("NearDrop request")
@@ -252,23 +286,9 @@ class BackgroundReceiveService : Service() {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(R.drawable.ic_notification, "Allow once", allowOnce)
-            .addAction(R.drawable.ic_notification, "Always trust", alwaysTrust)
+            .addAction(R.drawable.ic_notification, "Accept", allowOnce)
             .addAction(R.drawable.ic_notification, "Deny", deny)
-        // Block only appears after more than 3 requests from the same device in 5 minutes.
-        if (request.canBlock) {
-            builder.addAction(R.drawable.ic_notification, "Block", block)
-        }
-        val island = IslandSupport.request(
-            this,
-            request.fromName,
-            count,
-            size,
-            allowOnce,
-            alwaysTrust,
-            deny,
-            if (request.canBlock) block else null,
-        )
+        val island = IslandSupport.request(this, summary, sizeLabel, allowOnce, deny)
         runCatching { manager.notify(requestNotificationId(request.id), IslandSupport.withIsland(builder, island)) }
     }
 
@@ -323,7 +343,7 @@ class BackgroundReceiveService : Service() {
         return "$bytes B"
     }
 
-    private fun onArrival(item: ReceivedItem) {
+    private fun onArrival(item: ReceivedItem, summary: TransferSummary) {
         if (isAppInForeground()) return
         receivedCount++
         // Star animation over the current app, when the overlay permission is on.
@@ -341,6 +361,12 @@ class BackgroundReceiveService : Service() {
                 ReceiveOverlay.show(applicationContext, item, preview)
             }.start()
         }
+        val islandMode = IslandSupport.isActive(this)
+        // No Hyper Island: the compact card shows the green check and the transfer details.
+        if (!islandMode && TransferOverlay.canShow(this)) {
+            TransferOverlay.showDone(this, item, summary)
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -350,15 +376,16 @@ class BackgroundReceiveService : Service() {
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
         val sender = item.from.ifBlank { null }
-        val title = if (receivedCount == 1) "File received" else "$receivedCount files received"
-        val size = formatBytes(item.size)
+        val title = "File received"
+        val size = TransferText.bytes(item.size)
+        val details = TransferText.summaryDetail(summary)
         val text = buildString {
             append(item.name.take(60))
             if (size.isNotBlank()) append(" · $size")
             if (sender != null) append(" · from $sender")
         }
         val open = openAppIntent()
-        val hide = PendingIntent.getService(
+        val dismiss = PendingIntent.getService(
             this,
             3,
             Intent(this, BackgroundReceiveService::class.java).setAction(ACTION_DISMISS_RECEIVED),
@@ -368,15 +395,15 @@ class BackgroundReceiveService : Service() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Transfer finished successfully\n$details\n$text"))
             .setContentIntent(open)
-            .setAutoCancel(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .addAction(R.drawable.ic_notification, "Open", open)
-            .addAction(R.drawable.ic_notification, "Hide", hide)
-        val island = IslandSupport.received(this, title, text)
+            .addAction(R.drawable.ic_notification, "Dismiss", dismiss)
+        val island = IslandSupport.received(this, summary, dismiss)
         runCatching { manager.notify(NOTIF_RECEIVED, IslandSupport.withIsland(builder, island)) }
     }
 
@@ -405,8 +432,6 @@ class BackgroundReceiveService : Service() {
         const val ACTION_REFRESH = "dev.neroxx08.neardrop.action.REFRESH_BACKGROUND"
         const val ACTION_REQUEST_ALLOW = "dev.neroxx08.neardrop.action.REQUEST_ALLOW"
         const val ACTION_REQUEST_DENY = "dev.neroxx08.neardrop.action.REQUEST_DENY"
-        const val ACTION_REQUEST_TRUST = "dev.neroxx08.neardrop.action.REQUEST_TRUST"
-        const val ACTION_REQUEST_BLOCK = "dev.neroxx08.neardrop.action.REQUEST_BLOCK"
         const val ACTION_DISMISS_RECEIVED = "dev.neroxx08.neardrop.action.DISMISS_RECEIVED"
         const val EXTRA_REQUEST_ID = "request_id"
         private const val CHANNEL_STATUS = "background_mode"

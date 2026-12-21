@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.1-beta.5
+# NearDrop for Linux (PC) — 1.5.1-beta.6
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -11,6 +11,11 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 - `systemd/neardropd.service` — user service unit.
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+
+## What is new in 1.5.1-beta.6 (beta)
+
+- **Phone request counts.** The daemon adds `photos` and `folders` counts to the request sent to phones, so Android shows "3 photos and 1 file" instead of a plain file count. Older Android versions ignore the new fields.
+- **Version 1.5.1-beta.6** for the service, CLI and widget (Android 1.5.1-beta.3).
 
 ## What is new in 1.5.1-beta.5 (beta)
 

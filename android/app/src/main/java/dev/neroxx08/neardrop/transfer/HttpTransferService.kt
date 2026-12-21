@@ -66,6 +66,9 @@ class HttpTransferService(private val context: Context) : TransferService {
         val knownTotal = if (sizes.isNotEmpty() && sizes.all { it > 0 } && sizes.sum() > 0) sizes.sum() else -1L
         val names = files.take(8).map { uri -> displayName(uri) ?: "file" }
         val firstName = names.firstOrNull() ?: "file"
+        val photoCount = files.count { uri ->
+            runCatching { resolver.getType(uri) }.getOrNull()?.startsWith("image/") == true
+        }
         var pcName: String? = null
         var activeTokenSelected = existingPeerToken ?: ""
         var requestId: String? = null
@@ -81,6 +84,8 @@ class HttpTransferService(private val context: Context) : TransferService {
                 totalBytes = if (knownTotal > 0) knownTotal else 0L,
                 firstFile = firstName,
                 names = names,
+                photos = photoCount,
+                folders = 0,
             )
             fun accepted(token: String?, fallbackRequestId: String): Access {
                 val clean = token?.takeIf { it.isNotBlank() }

@@ -78,9 +78,15 @@ data class IncomingRequest(
     val kind: String = "pc",
     /** Requests from this device in the last 5 minutes, including this one. */
     val recent: Int = 1,
+    /** File kind counts used by the request cards ("3 photos and 1 file"). */
+    val photos: Int = 0,
+    val folders: Int = 0,
 ) {
     /** Block is offered only after more than 3 requests from the same device in 5 minutes. */
     val canBlock: Boolean get() = recent > SPAM_BLOCK_AFTER
+
+    /** Short text after "wants to send you": the file name for one file, counts for several. */
+    fun summaryText(): String = TransferText.summary(files, photos, folders, firstFile)
 
     companion object {
         const val SPAM_WINDOW_MS = 5 * 60_000L
@@ -99,6 +105,17 @@ data class TransferProgress(
     val size: Long = 0L,
     val percent: Float = 0f,
     val speed: Long = 0L,
+    /** Seconds left, or -1 when the speed or the total size is not known. */
+    val etaSec: Long = -1L,
+)
+
+/** Result of a finished receive, shown by the "File received" bubble and the overlay details. */
+data class TransferSummary(
+    val files: Int = 1,
+    val bytes: Long = 0L,
+    val durationMs: Long = 0L,
+    val averageSpeed: Long = 0L,
+    val method: String = "Wi-Fi",
 )
 
 private data class RequestRecord(
@@ -109,6 +126,8 @@ private data class RequestRecord(
     var files: Int,
     var bytes: Long,
     var firstFile: String,
+    var photos: Int = 0,
+    var folders: Int = 0,
     var status: String,
     val createdAt: Long,
     var updatedAt: Long,
@@ -154,9 +173,9 @@ object AndroidReceiver {
         backgroundActive = active
     }
 
-    /** Called on the main thread after a file is saved (used for notifications). */
+    /** Called on the main thread after a file is saved (used for notifications and the overlay). */
     @Volatile
-    var onArrival: ((ReceivedItem) -> Unit)? = null
+    var onArrival: ((ReceivedItem, TransferSummary) -> Unit)? = null
 
     /** Received files, newest first. Kept for the current app session. */
     val received = mutableStateListOf<ReceivedItem>()
@@ -221,6 +240,15 @@ object AndroidReceiver {
     private var trSize = -1L
     private var trBatchBefore = 0L
     private var trBatchTotal = -1L
+
+    // Batch metrics for the "File received" details (average speed, duration, method).
+    private val summaryLock = Any()
+    private var sumStart = 0L
+    private var sumBytes = 0L
+    private var sumFiles = 0
+    private var sumBatchId = ""
+    private var sumMethod = "Wi-Fi"
+    private var sumLastAt = 0L
 
     fun ensureStarted(context: Context) {
         val app = context.applicationContext
@@ -385,6 +413,7 @@ object AndroidReceiver {
                 }
                 // Headers are in: a large file may legitimately pause for a while between chunks.
                 s.soTimeout = 120000
+                val transferMethod = transferMethodFor(s.localAddress?.hostAddress)
                 if (method == "GET" && path == "/v1/info") {
                     val store = DeviceStore(context)
                     val body = JSONObject()
@@ -459,6 +488,8 @@ object AndroidReceiver {
                             size = fileSize,
                             batchBefore = batchBefore,
                             batchTotalBytes = batchTotalBytes,
+                            batchId = batchId,
+                            method = transferMethod,
                         )
                         val archiveBytes = try {
                             var copied = 0L
@@ -495,9 +526,10 @@ object AndroidReceiver {
                                 batchDone[batchId] = (batchDone[batchId] ?: 0L) + archiveBytes
                             }
                         }
+                        val summary = recordTransferDone(archiveBytes, saved.size.coerceAtLeast(1), batchId)
                         mainHandler.post {
                             for (item in saved.asReversed()) received.add(0, item)
-                            saved.forEach { onArrival?.invoke(it) }
+                            onArrival?.invoke(saved.first(), summary)
                         }
                         saved.forEach { loadPreview(context, it) }
                         saved.forEach { item ->
@@ -582,6 +614,8 @@ object AndroidReceiver {
                         size = fullSize,
                         batchBefore = batchBefore,
                         batchTotalBytes = batchTotalBytes,
+                        batchId = batchId,
+                        method = transferMethod,
                     )
                     if (!chunked && resumeOffset > 0L) updateTransferState(resumeOffset)
                     try {
@@ -639,6 +673,7 @@ object AndroidReceiver {
                         }
                     }
                     finishTransferState()
+                    val summary = recordTransferDone(bytesWritten, 1, batchId)
                     val item = ReceivedItem(
                         id = UUID.randomUUID().toString(),
                         name = destination.name,
@@ -651,7 +686,7 @@ object AndroidReceiver {
                     )
                     mainHandler.post {
                         received.add(0, item)
-                        onArrival?.invoke(item)
+                        onArrival?.invoke(item, summary)
                     }
                     loadPreview(context, item)
                     runCatching {
@@ -871,6 +906,21 @@ object AndroidReceiver {
         val files = json.optInt("files", 1).coerceIn(1, 999)
         val bytes = json.optLong("bytes", 0L).coerceAtLeast(0L)
         val firstFile = json.optString("first_file").take(120)
+        // New senders send photo and folder counts. Older senders only send names:
+        // fall back to the photo extensions in those names.
+        val names = json.optJSONArray("names")?.let { array ->
+            (0 until minOf(array.length(), 16)).mapNotNull { index ->
+                array.optString(index).takeIf { it.isNotBlank() }
+            }
+        } ?: emptyList()
+        val photosRaw = json.optInt("photos", -1)
+        val foldersRaw = json.optInt("folders", -1)
+        val photos = if (photosRaw >= 0) {
+            photosRaw.coerceIn(0, files)
+        } else {
+            names.count { TransferText.isPhotoName(it) }.coerceAtMost(files)
+        }
+        val folders = if (foldersRaw >= 0) foldersRaw.coerceIn(0, files - photos) else 0
         val now = System.currentTimeMillis()
         val store = DeviceStore(context)
 
@@ -921,7 +971,8 @@ object AndroidReceiver {
                 }
                 requests[rid] = RequestRecord(
                     id = rid, fromId = fromId, fromName = fromName, kind = kind,
-                    files = files, bytes = bytes, firstFile = firstFile, status = "allowed",
+                    files = files, bytes = bytes, firstFile = firstFile, photos = photos, folders = folders,
+                    status = "allowed",
                     createdAt = now, updatedAt = now, expiresAt = now + REQUEST_ALLOW_MS,
                     allowUntil = now + REQUEST_ALLOW_MS, token = token,
                 )
@@ -954,21 +1005,25 @@ object AndroidReceiver {
                 existing.files = files
                 existing.bytes = bytes
                 existing.firstFile = firstFile
+                existing.photos = photos
+                existing.folders = folders
                 existing.updatedAt = now
                 existing.expiresAt = now + REQUEST_TIMEOUT_MS
                 created = IncomingRequest(
                     existing.id, fromId, fromName, files, bytes, firstFile, existing.createdAt, kind, recent,
+                    photos, folders,
                 )
                 Pair(existing.id, "pending")
             } else {
                 val rid = "req-" + UUID.randomUUID().toString().take(16)
                 requests[rid] = RequestRecord(
                     id = rid, fromId = fromId, fromName = fromName, kind = kind,
-                    files = files, bytes = bytes, firstFile = firstFile, status = "pending",
+                    files = files, bytes = bytes, firstFile = firstFile, photos = photos, folders = folders,
+                    status = "pending",
                     createdAt = now, updatedAt = now, expiresAt = now + REQUEST_TIMEOUT_MS,
                     allowUntil = 0L, token = null,
                 )
-                created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now, kind, recent)
+                created = IncomingRequest(rid, fromId, fromName, files, bytes, firstFile, now, kind, recent, photos, folders)
                 Pair(rid, "pending")
             }
         }
@@ -1037,8 +1092,11 @@ object AndroidReceiver {
         size: Long,
         batchBefore: Long,
         batchTotalBytes: Long,
+        batchId: String,
+        method: String,
     ) {
         val snapshot: TransferProgress
+        val now = System.currentTimeMillis()
         synchronized(progressLock) {
             trFile = file
             trFrom = from
@@ -1047,7 +1105,7 @@ object AndroidReceiver {
             trSize = size
             trBatchBefore = batchBefore
             trBatchTotal = batchTotalBytes
-            trLastTime = System.currentTimeMillis()
+            trLastTime = now
             trLastBytes = 0L
             trSpeed = 0.0
             trLastEmit = 0L
@@ -1064,10 +1122,62 @@ object AndroidReceiver {
                     ((batchBefore.toDouble() * 100.0 / totalKnown).coerceIn(0.0, 100.0)).toFloat()
                 } else 0f,
                 speed = 0L,
+                etaSec = -1L,
             )
+        }
+        synchronized(summaryLock) {
+            val freshBatch = batchId.isNotBlank() && batchId != sumBatchId
+            val freshSingle = batchId.isBlank() && (sumFiles > 0 || now - sumLastAt > 20_000L)
+            if (sumStart == 0L || now - sumLastAt > 20_000L || freshBatch || freshSingle) {
+                sumStart = now
+                sumBytes = batchBefore.coerceAtLeast(0L)
+                sumFiles = 0
+                sumBatchId = batchId
+                sumMethod = method.ifBlank { "Wi-Fi" }
+            }
+            sumLastAt = now
         }
         mainHandler.post { transfer = snapshot }
         onTransferUpdate?.invoke(snapshot)
+    }
+
+    /** Adds the bytes of a saved file to the current transfer session and returns its totals. */
+    private fun recordTransferDone(bytes: Long, files: Int, batchId: String): TransferSummary {
+        synchronized(summaryLock) {
+            val now = System.currentTimeMillis()
+            if (sumStart == 0L) sumStart = now
+            sumBytes += bytes.coerceAtLeast(0L)
+            sumFiles += files.coerceAtLeast(1)
+            sumLastAt = now
+            if (batchId.isNotBlank()) sumBatchId = batchId
+            val duration = (now - sumStart).coerceAtLeast(1L)
+            val average = if (sumBytes > 0L) sumBytes * 1000L / duration else 0L
+            return TransferSummary(
+                files = sumFiles,
+                bytes = sumBytes,
+                durationMs = duration,
+                averageSpeed = average,
+                method = sumMethod.ifBlank { "Wi-Fi" },
+            )
+        }
+    }
+
+    /** Labels the link as Wi-Fi Direct when the upload landed on a p2p interface. */
+    private fun transferMethodFor(localHost: String?): String {
+        if (localHost.isNullOrBlank()) return "Wi-Fi"
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "Wi-Fi"
+            for (networkInterface in interfaces) {
+                if (!networkInterface.isUp) continue
+                val addresses = networkInterface.inetAddresses.toList()
+                    .filterIsInstance<Inet4Address>()
+                    .mapNotNull { it.hostAddress }
+                if (localHost in addresses && networkInterface.name.startsWith("p2p", ignoreCase = true)) {
+                    return "Wi-Fi Direct"
+                }
+            }
+            "Wi-Fi"
+        }.getOrDefault("Wi-Fi")
     }
 
     private fun updateTransferState(fileReceived: Long) {
@@ -1091,6 +1201,12 @@ object AndroidReceiver {
                 val percent = if (totalKnown > 0) {
                     ((overall.toDouble() * 100.0 / totalKnown).coerceIn(0.0, 100.0)).toFloat()
                 } else 0f
+                val remaining = if (totalKnown > 0) (totalKnown - overall).coerceAtLeast(0L) else 0L
+                val eta = if (trSpeed > 1.0 && remaining > 0L) {
+                    (remaining / trSpeed).toLong().coerceIn(0L, 86_400L)
+                } else {
+                    -1L
+                }
                 snapshot = TransferProgress(
                     active = true,
                     file = trFile,
@@ -1101,6 +1217,7 @@ object AndroidReceiver {
                     size = if (totalKnown > 0) totalKnown else 0L,
                     percent = percent,
                     speed = trSpeed.toLong(),
+                    etaSec = eta,
                 )
             }
         }

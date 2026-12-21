@@ -51,6 +51,7 @@ object IslandSupport {
 
     private const val CHANNEL_REQUEST = "transfer_requests"
     private const val ISLAND_PIC = "neardrop_icon"
+    private const val ISLAND_CHECK_PIC = "neardrop_check"
 
     // Material 3 color roles for the request pills that do not depend on the accent.
     private const val M3_ERROR_CONTAINER = "#FFDAD6"
@@ -144,6 +145,7 @@ object IslandSupport {
     private fun islandBuilder(context: Context, ticker: String): HyperIslandNotification =
         HyperIslandNotification.Builder(context.applicationContext, "neardrop", ticker)
             .addPicture(HyperPicture(ISLAND_PIC, context.applicationContext, R.drawable.ic_island_icon))
+            .addPicture(HyperPicture(ISLAND_CHECK_PIC, context.applicationContext, R.drawable.ic_island_check))
             .setSmallWindowTarget("${context.packageName}.MainActivity")
 
     private fun glowColor(): String? {
@@ -151,62 +153,28 @@ object IslandSupport {
     }
 
     /**
-     * Incoming request: collapsed island shows the white NearDrop mark with "NearDrop request",
-     * expanded island puts the sender and file count on the left and the size on the right,
-     * with Allow once / Always trust and Deny (or Block after repeated requests).
+     * Incoming request: a folded island that shows only "NearDrop request" and the file size,
+     * with Accept and Deny. It does not expand by itself (islandFirstFloat = false) and stays
+     * until the request is answered, denied or expires.
      */
     fun request(
         context: Context,
-        fromName: String,
-        count: String,
+        summary: String,
         size: String,
         allowOnce: PendingIntent,
-        alwaysTrust: PendingIntent,
         deny: PendingIntent,
-        block: PendingIntent?,
     ): HyperIslandNotification? {
         val app = context.applicationContext
         AppSettings.load(app)
         if (!isActive(app)) return null
         val accent = accent(AppSettings.islandAccent)
         val solid = AppSettings.islandStyle == "solid"
-        // Material 3 Expressive pills: filled primary, tonal secondary and a neutral tonal
-        // Deny (or tonal error Block when the same device keeps asking), with separate light
-        // and dark color roles. The Solid style fills the buttons with strong colors.
         val allowAction = HyperAction(
-            key = "allow_once", title = "Allow once", pendingIntent = allowOnce, actionIntentType = 3,
+            key = "allow_once", title = "Accept", pendingIntent = allowOnce, actionIntentType = 3,
             bgColor = accent.primary, bgColorDark = accent.primaryDark,
             titleColor = accent.onPrimary, titleColorDark = accent.onPrimaryDark,
         )
-        val trustAction = if (solid) {
-            HyperAction(
-                key = "always_trust", title = "Always trust", pendingIntent = alwaysTrust, actionIntentType = 3,
-                bgColor = accent.accent, bgColorDark = accent.accent,
-                titleColor = accent.onPrimary, titleColorDark = accent.onPrimaryDark,
-            )
-        } else {
-            HyperAction(
-                key = "always_trust", title = "Always trust", pendingIntent = alwaysTrust, actionIntentType = 3,
-                bgColor = accent.container, bgColorDark = accent.containerDark,
-                titleColor = accent.onContainer, titleColorDark = accent.onContainerDark,
-            )
-        }
-        // Block is only offered when this device sent more than 3 requests in 5 minutes.
-        val guardAction = if (block != null) {
-            if (solid) {
-                HyperAction(
-                    key = "block", title = "Block", pendingIntent = block, actionIntentType = 3,
-                    bgColor = SOLID_BLOCK, bgColorDark = SOLID_BLOCK_DARK,
-                    titleColor = SOLID_ON, titleColorDark = SOLID_ON,
-                )
-            } else {
-                HyperAction(
-                    key = "block", title = "Block", pendingIntent = block, actionIntentType = 3,
-                    bgColor = M3_ERROR_CONTAINER, bgColorDark = M3_ERROR_CONTAINER_DARK,
-                    titleColor = M3_ON_ERROR_CONTAINER, titleColorDark = M3_ON_ERROR_CONTAINER_DARK,
-                )
-            }
-        } else if (solid) {
+        val denyAction = if (solid) {
             HyperAction(
                 key = "deny", title = "Deny", pendingIntent = deny, actionIntentType = 3,
                 bgColor = SOLID_DENY, bgColorDark = SOLID_DENY_DARK,
@@ -220,45 +188,37 @@ object IslandSupport {
             )
         }
         val ask = "NearDrop request"
-        val sender = fromName.ifBlank { "NearDrop device" }
         val sizeLabel = size.trim().removePrefix("·").trim()
         val showSize = AppSettings.islandShowSize && sizeLabel.isNotBlank()
-        val from = buildString {
-            append(count)
-            append(" · ")
-            append(sender)
-            if (showSize) append(" · ").append(sizeLabel)
-        }
-        val right = if (showSize) {
-            ImageTextInfoRight(type = 2, textInfo = TextInfo(title = sizeLabel))
-        } else null
-        // Collapsed island: white NearDrop mark plus the short ticker text "NearDrop request".
+        val ticker = if (showSize) "$ask · $sizeLabel" else ask
+        val content = if (showSize) sizeLabel else summary.take(40)
         // Hidden actions register the PendingIntents in the bundle used by the island text buttons.
-        return islandBuilder(app, ask)
+        return islandBuilder(app, ticker)
             .addHiddenAction(allowAction)
-            .addHiddenAction(trustAction)
-            .addHiddenAction(guardAction)
-            .setBaseInfo(title = ask, content = from, pictureKey = ISLAND_PIC, type = 2)
-            .setTextButtons(allowAction, trustAction, guardAction)
+            .addHiddenAction(denyAction)
+            .setBaseInfo(title = ask, content = ticker, pictureKey = ISLAND_PIC, type = 2)
+            .setTextButtons(allowAction, denyAction)
             .setSmallIsland(ISLAND_PIC)
             .setBigIslandInfo(
                 left = ImageTextInfoLeft(
                     type = 1,
                     picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = sender.take(22), content = count),
+                    textInfo = TextInfo(title = ask, content = content),
                 ),
-                right = right,
             )
             .setIslandConfig(
                 priority = 2,
-                timeout = AppSettings.islandTimeoutMs.coerceIn(5000, 60000),
+                timeout = null,
                 dismissible = true,
+                maxSize = false,
                 highlightColor = glowColor(),
                 needCloseAnimation = true,
             )
-            .setEnableFloat(true)
+            .setIslandFirstFloat(false)
+            .setEnableFloat(false)
     }
 
+    /** Transfer in progress: folded island with the progress ring; expanded shows % speed and ETA. */
     fun progress(context: Context, percent: Int, title: String, detail: String): HyperIslandNotification? {
         val app = context.applicationContext
         AppSettings.load(app)
@@ -281,33 +241,54 @@ object IslandSupport {
             )
             .setIslandConfig(
                 priority = 2,
+                timeout = null,
                 dismissible = false,
+                maxSize = false,
                 highlightColor = glowColor(),
                 needCloseAnimation = true,
             )
+            .setIslandFirstFloat(false)
+            .setEnableFloat(false)
     }
 
-    fun received(context: Context, title: String, text: String): HyperIslandNotification? {
+    /**
+     * Finished transfer: folded island shows a green check and "File received". It stays until
+     * the user expands it and taps Dismiss. Expanded shows the average speed, duration and method.
+     */
+    fun received(context: Context, summary: TransferSummary, dismiss: PendingIntent): HyperIslandNotification? {
         val app = context.applicationContext
         AppSettings.load(app)
         if (!isActive(app)) return null
-        return islandBuilder(app, "NearDrop · $title")
-            .setBaseInfo(title = title, content = text, pictureKey = ISLAND_PIC, type = 2)
-            .setSmallIsland(ISLAND_PIC)
+        val details = TransferText.summaryDetail(summary)
+        val title = "File received"
+        val doneTitle = "Transfer finished successfully"
+        val dismissAction = HyperAction(
+            key = "dismiss", title = "Dismiss", pendingIntent = dismiss, actionIntentType = 3,
+            bgColor = DENY_TONAL, bgColorDark = DENY_TONAL_DARK,
+            titleColor = DENY_ON_TONAL, titleColorDark = DENY_ON_TONAL_DARK,
+        )
+        return islandBuilder(app, title)
+            .addHiddenAction(dismissAction)
+            .setBaseInfo(title = title, content = details, pictureKey = ISLAND_CHECK_PIC, type = 2)
+            .setSmallIsland(ISLAND_CHECK_PIC)
+            .setTextButtons(dismissAction)
             .setBigIslandInfo(
                 left = ImageTextInfoLeft(
                     type = 1,
-                    picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = title, content = text.take(60)),
+                    picInfo = PicInfo(type = 1, pic = ISLAND_CHECK_PIC),
+                    textInfo = TextInfo(title = doneTitle, content = details.take(60)),
                 ),
             )
             .setIslandConfig(
                 priority = 2,
-                timeout = 6000,
+                timeout = null,
                 dismissible = true,
+                maxSize = false,
                 highlightColor = glowColor(),
                 needCloseAnimation = true,
             )
+            .setIslandFirstFloat(false)
+            .setEnableFloat(false)
     }
 
     /** True when NearDrop may post notifications right now. */
@@ -344,11 +325,11 @@ object IslandSupport {
         if (!isXiaomiPhone() || !AppSettings.islandEnabled || !isSupported(app)) return false
         if (!canPostNotifications(app)) return false
         ensureRequestChannel(app)
-        val count = "2 files"
         val size = " · 12.4 MB"
         val fromName = "NearDrop Test"
         val ask = "NearDrop request"
-        val from = "$count · " + fromName + if (AppSettings.islandShowSize) " · 12.4 MB" else ""
+        val summary = TransferText.summary(3, 2, 0, "photo.jpg")
+        val from = "$fromName wants to send you $summary" + if (AppSettings.islandShowSize) " · 12.4 MB" else ""
         fun actionIntent(offset: Int): PendingIntent = PendingIntent.getBroadcast(
             app,
             9000 + offset,
@@ -358,7 +339,7 @@ object IslandSupport {
         val allowOnce = actionIntent(0)
         val alwaysTrust = actionIntent(1)
         val deny = actionIntent(2)
-        val island = request(app, fromName, count, size, allowOnce, alwaysTrust, deny, block = null)
+        val island = request(app, summary, size, allowOnce, deny)
         val open = PendingIntent.getActivity(
             app,
             1,

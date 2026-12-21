@@ -209,7 +209,7 @@ fun StatusCapabilitiesPage(
         PermissionItem(
             key = "overlay",
             title = "Receive animation",
-            detail = "Show the star animation over other apps when a file arrives in the background.",
+            detail = "Show the receive card (request, progress, received) and the star animation over other apps when a file arrives in the background.",
             status = if (overlayAllowed) "Allowed" else "Not allowed",
             tone = if (overlayAllowed) PermissionTone.Ok else PermissionTone.Neutral,
             glyph = 3,

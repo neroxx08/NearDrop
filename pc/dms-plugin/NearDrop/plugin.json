@@ -2,7 +2,7 @@
     "id": "nearDrop",
     "name": "NearDrop",
     "description": "AirDrop-like file and folder transfer between this PC and Android over Wi-Fi. Android-like layout with a bottom navigation bar (Send, Receive, optional Device, Settings), settings menu with sub-pages (This PC, Trusted & blocked, Appearance, Updates, Labs, About), app icon and blinking Request pill, event-driven status (no refresh every second), trusted and blocked devices, shared text and received history.",
-    "version": "1.5.1-beta.5",
+    "version": "1.5.1-beta.6",
     "author": "neroxx08",
     "type": "widget",
     "capabilities": [
