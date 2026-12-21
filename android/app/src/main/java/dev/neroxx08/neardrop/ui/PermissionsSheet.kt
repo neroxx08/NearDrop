@@ -14,10 +14,11 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -50,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -69,7 +72,6 @@ import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
 import dev.neroxx08.neardrop.ui.m3.NdSwitch
 import dev.neroxx08.neardrop.ui.m3.PulsingDot
 import dev.neroxx08.neardrop.ui.m3.StatusDot
-import dev.neroxx08.neardrop.ui.m3.rememberEnter
 import dev.neroxx08.neardrop.ui.theme.Success
 import dev.neroxx08.neardrop.util.Haptics
 import dev.neroxx08.neardrop.util.rememberHaptics
@@ -100,8 +102,9 @@ fun StatusCapabilitiesPage(
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
-    val scan = rememberDeviceCapabilitiesScan()
+    val scan = rememberDeviceCapabilitiesScan(autoStart = false)
     var showReport by remember { mutableStateOf(false) }
+    var permissionsExpanded by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var askedNotifications by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -316,7 +319,14 @@ fun StatusCapabilitiesPage(
         ),
     )
     val allItems = backgroundItems + items
+    val enabledCount = allItems.count { it.tone == PermissionTone.Ok }
     val needsAttention = allItems.count { it.tone == PermissionTone.Attention }
+    val allReady = enabledCount == allItems.size
+    val expandRotation by animateFloatAsState(
+        targetValue = if (permissionsExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "permissions-chevron",
+    )
 
     SettingsPage(
         title = "Status and capabilities",
@@ -330,7 +340,7 @@ fun StatusCapabilitiesPage(
                 },
                 style = NdButtonStyle.Tonal,
                 height = 52.dp,
-                enabled = !scan.scanning,
+                enabled = scan.started && !scan.scanning,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(
@@ -346,13 +356,21 @@ fun StatusCapabilitiesPage(
             }
         },
     ) {
+        // Permissions header card: X/X enabled, tap to open the dropdown list.
         NdCard(
             modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                haptics.click()
+                permissionsExpanded = !permissionsExpanded
+            },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = MaterialTheme.shapes.extraLarge,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 NdIconBadge(
                     size = 46.dp,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -368,66 +386,68 @@ fun StatusCapabilitiesPage(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PulsingDot(
-                            color = if (needsAttention == 0) Success else MaterialTheme.colorScheme.primary,
+                            color = if (allReady) Success else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
                             active = true,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (needsAttention == 0) {
-                                "Everything is ready"
-                            } else {
-                                "$needsAttention ${if (needsAttention == 1) "permission needs" else "permissions need"} attention"
-                            },
+                            text = "Permissions",
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Statuses refresh when you come back from Android settings.",
+                        text = "$enabledCount/${allItems.size} enabled",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = if (allReady) Success else MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            allReady -> "Everything is ready. Tap to view all permissions."
+                            needsAttention == 1 -> "1 permission needs attention. Tap to enable it."
+                            else -> "$needsAttention permissions need attention. Tap to enable them."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (permissionsExpanded) "Hide permissions" else "Show permissions",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .rotate(expandRotation),
+                )
+            }
+        }
+        AnimatedVisibility(visible = permissionsExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                allItems.forEach { item ->
+                    PermissionCard(item = item, haptics = haptics)
                 }
             }
         }
 
         Spacer(Modifier.height(16.dp))
-        NdSectionLabel("BACKGROUND")
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            backgroundItems.forEachIndexed { index, item ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .rememberEnter(delayMillis = 40 + index * 45, slide = 12.dp),
-                ) {
-                    PermissionCard(item = item, haptics = haptics)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        NdSectionLabel("PERMISSIONS")
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items.forEachIndexed { index, item ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .rememberEnter(
-                            delayMillis = 40 + (backgroundItems.size + index) * 45,
-                            slide = 12.dp,
-                        ),
-                ) {
-                    PermissionCard(item = item, haptics = haptics)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
         NdSectionLabel("CAPABILITIES")
         Spacer(Modifier.height(8.dp))
-        CapabilityChecksCard(scan)
+        CapabilityChecksCard(
+            scan = scan,
+            onCheck = {
+                haptics.click()
+                scan.start()
+            },
+        )
         Spacer(Modifier.height(10.dp))
         CapabilityProtocolsCard(scan)
         Spacer(Modifier.height(6.dp))
@@ -464,8 +484,27 @@ private fun PermissionCard(
         animationSpec = tween(durationMillis = 260),
         label = "permission-tone",
     )
+    val toggle = item.onToggle
+    val action = item.onAction
+    // Tapping anywhere on the card enables the permission too.
+    val cardClick: (() -> Unit)? = when {
+        toggle != null -> {
+            {
+                haptics.click()
+                toggle(!(item.toggleValue == true))
+            }
+        }
+        action != null -> {
+            {
+                haptics.click()
+                action.invoke()
+            }
+        }
+        else -> null
+    }
     NdCard(
         modifier = Modifier.fillMaxWidth(),
+        onClick = cardClick,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.extraLarge,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -515,8 +554,6 @@ private fun PermissionCard(
                     )
                 }
             }
-            val toggle = item.onToggle
-            val action = item.onAction
             if (toggle != null) {
                 Spacer(Modifier.width(8.dp))
                 NdSwitch(

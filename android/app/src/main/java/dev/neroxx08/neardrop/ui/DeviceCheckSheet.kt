@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -27,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +55,14 @@ import kotlinx.coroutines.withContext
 class DeviceCapabilitiesScan {
     var items by mutableStateOf(emptyList<CapabilityCheck>())
     var protocols by mutableStateOf(emptyList<String>())
-    var scanning by mutableStateOf(true)
+    var scanning by mutableStateOf(false)
+    var started by mutableStateOf(false)
+    var runId by mutableIntStateOf(0)
+
+    /** Starts a new capability check run. */
+    fun start() {
+        runId++
+    }
 }
 
 private fun capabilityLabel(id: String): String = when (id) {
@@ -68,14 +77,26 @@ private fun capabilityLabel(id: String): String = when (id) {
     else -> id
 }
 
-/** Runs the capability checks once and exposes the results as Compose state. */
+/**
+ * Runs the capability checks and exposes the results as Compose state. With
+ * autoStart = false the checks wait until start() is called.
+ */
 @Composable
-fun rememberDeviceCapabilitiesScan(): DeviceCapabilitiesScan {
+fun rememberDeviceCapabilitiesScan(autoStart: Boolean = true): DeviceCapabilitiesScan {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val checkIds = DeviceCapabilitiesDetector.checkIds
-    val scan = remember { DeviceCapabilitiesScan() }
-    LaunchedEffect(Unit) {
+    val scan = remember {
+        DeviceCapabilitiesScan().apply {
+            if (autoStart) {
+                scanning = true
+                started = true
+            }
+        }
+    }
+    LaunchedEffect(scan.runId) {
+        if (!autoStart && scan.runId == 0) return@LaunchedEffect
+        scan.started = true
         scan.items = emptyList()
         scan.protocols = emptyList()
         scan.scanning = true
@@ -135,7 +156,10 @@ fun DeviceCheckSheet(onDone: () -> Unit) {
 
 /** Device capabilities card: progress while scanning, then each check result. */
 @Composable
-internal fun CapabilityChecksCard(scan: DeviceCapabilitiesScan) {
+internal fun CapabilityChecksCard(
+    scan: DeviceCapabilitiesScan,
+    onCheck: (() -> Unit)? = null,
+) {
     val total = DeviceCapabilitiesDetector.checkIds.size
     val count = scan.items.size
     val targetProgress = if (total == 0) 1f else count.toFloat() / total
@@ -148,10 +172,10 @@ internal fun CapabilityChecksCard(scan: DeviceCapabilitiesScan) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             SheetCardTitle(
                 title = "Device capabilities",
-                subtitle = if (scan.scanning) {
-                    "Checking this phone… $count of $total checks"
-                } else {
-                    "$count checks on this phone."
+                subtitle = when {
+                    scan.scanning -> "Checking this phone… $count of $total checks"
+                    !scan.started -> "Check what this phone supports and which protocols NearDrop uses."
+                    else -> "$count checks on this phone."
                 },
             )
             if (scan.scanning) {
@@ -184,7 +208,34 @@ internal fun CapabilityChecksCard(scan: DeviceCapabilitiesScan) {
             scan.items.forEach { item ->
                 CapabilityRow(item = item)
             }
-            if (!scan.scanning) Spacer(Modifier.height(8.dp))
+            if (!scan.scanning && onCheck == null) Spacer(Modifier.height(8.dp))
+            if (!scan.scanning && onCheck != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 6.dp, bottom = 12.dp),
+                ) {
+                    NdButton(
+                        onClick = onCheck,
+                        style = NdButtonStyle.Tonal,
+                        height = 46.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FactCheck,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Check device capabilities",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

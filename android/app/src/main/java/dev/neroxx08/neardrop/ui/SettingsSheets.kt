@@ -2,31 +2,32 @@ package dev.neroxx08.neardrop.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,16 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.neroxx08.neardrop.BuildConfig
+import dev.neroxx08.neardrop.R
 import dev.neroxx08.neardrop.data.AppSettings
 import dev.neroxx08.neardrop.ui.m3.NdButton
 import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
@@ -68,10 +67,12 @@ enum class SettingsPanel {
 }
 
 /**
- * About page: big NearDrop logo, app name, version and build, then only the
- * Check update button. When an update exists, a bottom panel shows Update
- * available with What's new and two buttons: Update now and Update later.
+ * About page: static NearDrop app icon, app name, version and build, then a
+ * split "Search for update" button whose three-dot menu holds Receive Beta
+ * Version. When an update exists, a bottom panel shows Update available with
+ * What's new and two buttons: Update now and Update later.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutSettingsPage(
     onBack: () -> Unit,
@@ -82,7 +83,7 @@ fun AboutSettingsPage(
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var panelInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var showUpdatePanel by remember { mutableStateOf(false) }
-    var showAboutSettings by remember { mutableStateOf(false) }
+    var betaMenuOpen by remember { mutableStateOf(false) }
 
     fun installReady(file: File) {
         if (AppUpdater.installApk(context, file)) {
@@ -186,20 +187,6 @@ fun AboutSettingsPage(
     SettingsPage(
         title = "About",
         onBack = onBack,
-        headerAction = {
-            IconButton(
-                onClick = {
-                    haptics.click()
-                    showAboutSettings = true
-                },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "About settings",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
         bottomBar = {
             Column {
                 if (state is UpdateState.Ready) {
@@ -220,17 +207,64 @@ fun AboutSettingsPage(
                     }
                     Spacer(Modifier.height(10.dp))
                 }
-                NdButton(
-                    onClick = { checkUpdates() },
-                    style = NdButtonStyle.Primary,
-                    height = 56.dp,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Check update",
-                        style = MaterialTheme.typography.titleMediumEmphasized,
+                // Split button like Pick Files: Search for update + three-dot menu.
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    SplitButtonLayout(
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingButton = {
+                            SplitButtonDefaults.LeadingButton(
+                                onClick = {
+                                    betaMenuOpen = false
+                                    checkUpdates()
+                                },
+                                enabled = !busy,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Search for update",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    maxLines = 1,
+                                )
+                            }
+                        },
+                        trailingButton = {
+                            SplitButtonDefaults.TrailingButton(
+                                onClick = {
+                                    haptics.tick()
+                                    betaMenuOpen = true
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More update options",
+                                )
+                            }
+                        },
                     )
+                    DropdownMenu(
+                        expanded = betaMenuOpen,
+                        onDismissRequest = { betaMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Receive Beta Version") },
+                            trailingIcon = {
+                                Switch(
+                                    checked = AppSettings.updateBeta,
+                                    onCheckedChange = null,
+                                )
+                            },
+                            onClick = {
+                                val enabled = !AppSettings.updateBeta
+                                if (enabled) haptics.select() else haptics.tick()
+                                AppSettings.setUpdateBeta(context, enabled)
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -241,7 +275,7 @@ fun AboutSettingsPage(
                 .padding(top = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnimatedAppIcon(size = 112.dp, busy = busy)
+            AppIcon(size = 112.dp)
             Spacer(Modifier.height(20.dp))
             Text(
                 text = "NearDrop",
@@ -317,107 +351,28 @@ fun AboutSettingsPage(
             onInstall = { file -> installReady(file) },
         )
     }
-
-    if (showAboutSettings) {
-        NdBottomSheet(onDismiss = { showAboutSettings = false }) {
-            SheetTitle("About settings", "Choose which NearDrop updates you receive.")
-            Spacer(Modifier.height(14.dp))
-            SheetCard {
-                SheetToggleRow(
-                    title = "Receive beta versions",
-                    subtitle = "Get beta builds from GitHub before stable. Beta builds can be less stable.",
-                    selected = AppSettings.updateBeta,
-                    onSelect = { enabled ->
-                        if (enabled) haptics.select() else haptics.tick()
-                        AppSettings.setUpdateBeta(context, enabled)
-                    },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-    }
 }
 
 /**
- * The NearDrop app icon (rounded dark tile, white ring and up arrow), animated
- * with a soft breathing scale, a pulsing ring glow and a gentle arrow lift.
- * Used in About only; static when Reduce motion or Lite mode is on.
+ * The NearDrop app icon, same art as the launcher icon (dark tile, white ring
+ * and up arrow), shown static. Used in About only.
  */
 @Composable
-private fun AnimatedAppIcon(size: Dp, busy: Boolean, modifier: Modifier = Modifier) {
-    val quiet = AppSettings.reduceMotion || AppSettings.liteMode
-    val transition = rememberInfiniteTransition(label = "about-app-icon")
-    val pulse by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (busy) 650 else 2000,
-                easing = FastOutSlowInEasing,
-            ),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "about-app-icon-pulse",
-    )
-    val t = if (quiet) 0.55f else pulse
-    val scale = if (quiet) 1f else 1.02f + t * 0.05f
+private fun AppIcon(size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(Color(0xFF0B0F17)),
+            .background(colorResource(R.color.ic_launcher_bg)),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val s = this.size.minDimension
-            val c = Offset(s * 0.5f, s * 0.5f)
-            val ringRadius = s * 0.30f
-            // Soft moving glow around the ring.
-            drawCircle(
-                color = Color.White.copy(alpha = 0.04f + t * 0.10f),
-                radius = ringRadius * (1.02f + t * 0.07f),
-                center = c,
-                style = Stroke(width = s * 0.11f),
-            )
-            // Inner subtle ring.
-            drawCircle(
-                color = Color.White.copy(alpha = 0.22f + t * 0.14f),
-                radius = s * 0.205f,
-                center = c,
-                style = Stroke(width = s * 0.04f),
-            )
-            // Outer white ring.
-            drawCircle(
-                color = Color.White,
-                radius = ringRadius,
-                center = c,
-                style = Stroke(width = s * 0.052f),
-            )
-            // Up arrow, lifted slightly as the glow pulses.
-            val lift = if (quiet) 0f else (t - 0.55f) * s * 0.05f
-            val arrowStroke = s * 0.052f
-            val tip = Offset(s * 0.5f, s * 0.355f + lift)
-            val base = Offset(s * 0.5f, s * 0.625f + lift)
-            drawLine(Color.White, base, tip, strokeWidth = arrowStroke, cap = StrokeCap.Round)
-            drawLine(
-                Color.White,
-                Offset(s * 0.365f, s * 0.49f + lift),
-                tip,
-                strokeWidth = arrowStroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                Color.White,
-                Offset(s * 0.635f, s * 0.49f + lift),
-                tip,
-                strokeWidth = arrowStroke,
-                cap = StrokeCap.Round,
-            )
-        }
+        // Adaptive icons show the central 72 of 108 dp, so scale the
+        // foreground by 1.5 and let the tile clip the outer bleed.
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.requiredSize(size * 1.5f),
+        )
     }
 }
 

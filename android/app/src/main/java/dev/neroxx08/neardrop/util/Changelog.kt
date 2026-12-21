@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.1",
+            summary = "Beta 1.5.1 improves About, AMOLED mode, Status and capabilities and Personalization after the stable 1.5.0 release.",
+            changes = listOf(
+                "About: a split button with a refresh icon and Search for update replaces the old button. The three-dot menu holds Receive Beta Version. The gear button and the About settings sheet are removed.",
+                "About: the animated icon is replaced by the static NearDrop app icon (the same art as the launcher icon).",
+                "Appearance: AMOLED mode keeps a true black background in dark theme, but cards keep a dark grey surface so they stay visible on the black background.",
+                "Appearance: in light theme, Use AMOLED mode is disabled and shows Switch to dark mode to enable AMOLED mode.",
+                "Status and capabilities: one Permissions card shows X/8 enabled and opens a dropdown list with every permission. Tap a permission card to enable it. Device capabilities no longer scan on open: a Check device capabilities button starts the scan, and Report a problem is enabled after the scan.",
+                "Personalization: the Haptics submenu is removed. Haptics is now a simple on/off switch on the Personalization page (no strength slider, test button or vibrator details).",
+                "Linux 1.5.1-beta.1 aligns the service, CLI and widget version with Android 1.5.1-beta.1 (no Linux feature changes).",
+                "Beta build 1.5.1-beta.1 (Android versionCode 68; Linux service, CLI and widget 1.5.1-beta.1).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.0",
             summary = "NearDrop 1.5 adds a send queue with pause, resume and cancel, resumable transfers after a Wi-Fi cut, checks and protocol choice before sending, richer received-file notifications, Your data, a light theme with high contrast, and more Material 3 Expressive motion.",
             changes = listOf(

@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +45,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.abs
 
 private enum class PersonalizationRoute {
-    Home, Appearance, Haptics, Animations, StarRendering, OtherAnimations, Effects
+    Home, Appearance, Animations, StarRendering, OtherAnimations, Effects
 }
 
 private val ANIMATION_PRESETS = listOf("Expressive", "Calm", "Instant")
@@ -68,9 +67,6 @@ fun PersonalizationSettingsPage(
             onOpen = { route = it },
         )
         PersonalizationRoute.Appearance -> AppearanceSettingsPage(
-            onBack = { route = PersonalizationRoute.Home },
-        )
-        PersonalizationRoute.Haptics -> HapticsSettingsPage(
             onBack = { route = PersonalizationRoute.Home },
         )
         PersonalizationRoute.Animations -> AnimationsSettingsPage(
@@ -95,6 +91,7 @@ private fun PersonalizationHomePage(
     onBack: () -> Unit,
     onOpen: (PersonalizationRoute) -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = rememberHaptics()
     val hapticsSupported = remember { AppSettings.hapticsSupported }
     SettingsPage(
@@ -113,15 +110,22 @@ private fun PersonalizationHomePage(
         )
         Spacer(Modifier.height(10.dp))
         if (hapticsSupported) {
-            SettingsNavCard(
-                title = "Haptics",
-                subtitle = "Vibration strength and test",
-                icon = Icons.Rounded.Vibration,
-                onClick = {
-                    haptics.click()
-                    onOpen(PersonalizationRoute.Haptics)
-                },
-            )
+            SheetCard {
+                SheetToggleRow(
+                    title = "Haptics",
+                    subtitle = "Vibration feedback for taps and actions.",
+                    selected = AppSettings.haptics,
+                    onSelect = { enabled ->
+                        if (enabled) {
+                            AppSettings.setHaptics(context, true)
+                            haptics.select()
+                        } else {
+                            haptics.tick()
+                            AppSettings.setHaptics(context, false)
+                        }
+                    },
+                )
+            }
             Spacer(Modifier.height(10.dp))
         }
         SettingsNavCard(
@@ -151,6 +155,7 @@ private fun PersonalizationHomePage(
 private fun AppearanceSettingsPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    val darkTheme = AppSettings.isDark
     val modes = listOf("system" to "System", "dark" to "Dark", "light" to "Light")
     var cornerValue by remember { mutableFloatStateOf(AppSettings.cornerRoundness) }
     LaunchedEffect(Unit) {
@@ -197,8 +202,13 @@ private fun AppearanceSettingsPage(onBack: () -> Unit) {
         SheetCard {
             SheetToggleRow(
                 title = "Use AMOLED mode",
-                subtitle = "Can use less energy on supported devices.",
-                selected = AppSettings.darkBackground <= 0.01f,
+                subtitle = if (darkTheme) {
+                    "Can use less energy on supported devices."
+                } else {
+                    "Switch to dark mode to enable AMOLED mode"
+                },
+                selected = darkTheme && AppSettings.darkBackground <= 0.01f,
+                enabled = darkTheme,
                 onSelect = { enabled ->
                     if (enabled) haptics.select() else haptics.tick()
                     AppSettings.setDarkBackground(context, if (enabled) 0f else 0.6f)

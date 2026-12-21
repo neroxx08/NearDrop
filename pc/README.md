@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.0
+# NearDrop for Linux (PC) — 1.5.1-beta.1
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,7 +12,12 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.5.0
+## What is new in 1.5.1-beta.1
+
+- **Version aligned with Android 1.5.1-beta.1.** The service, CLI and widget are now 1.5.1-beta.1. This beta has no Linux feature changes; the 1.5.1 changes are in the Android app.
+- **Version 1.5.1-beta.1** for the service, CLI and widget.
+
+## What is new in 1.5.0 (previous stable)
 
 - **Resumable uploads from Android.** `POST /v1/transfer` accepts an optional `X-NearDrop-Offset` header. With an offset, the service appends to the existing `.part` file instead of starting over. A wrong offset returns HTTP 409 `{"ok": false, "error": "offset_mismatch", "offset": <current size>}`. Without the header, uploads work as before.
 - **Interrupted uploads keep their partial file.** A network cut keeps the `.part` file so the phone can resume. Uploads without `Content-Length` (chunked) still work; their final size is not checked.
