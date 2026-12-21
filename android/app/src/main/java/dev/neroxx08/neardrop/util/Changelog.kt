@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.5",
+            summary = "Beta 1.5.1-beta.5 removes the floating receive card over other apps and uses notifications when there is no Hyper Island.",
+            changes = listOf(
+                "The floating card over other apps (request, receiving progress and File received) is removed. It caused display bugs and is replaced by notifications.",
+                "Without Hyper Island, background receiving uses notifications only: a request notification with Accept and Deny, a progress notification (Receiving… with percentage, speed and time left) and a File received notification with Open and Dismiss.",
+                "The Display over other apps permission is now only used for the receive star animation.",
+                "Beta build 1.5.1-beta.5 (Android versionCode 72).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.4",
             summary = "Beta 1.5.1-beta.4 fixes the Hyper Island card texts and shows Denied when the receiver refuses a transfer.",
             changes = listOf(

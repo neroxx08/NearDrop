@@ -21,7 +21,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.neroxx08.neardrop.ui.ReceiveOverlay
-import dev.neroxx08.neardrop.ui.TransferOverlay
 import dev.neroxx08.neardrop.util.ImageLoader
 import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
 import kotlinx.coroutines.runBlocking
@@ -49,7 +48,6 @@ class BackgroundReceiveService : Service() {
         AndroidReceiver.onTransferUpdate = { progress -> updateTransferNotification(progress) }
         AndroidReceiver.onTransferFinished = { progress ->
             updateStatusNotification(progress)
-            TransferOverlay.onProgressEnded()
         }
         // A request that arrived while the app was open must still show in the island
         // (and as a notification) when the user leaves the app before answering it.
@@ -58,7 +56,6 @@ class BackgroundReceiveService : Service() {
         }
         AndroidReceiver.onUiShown = {
             cancelAllRequestNotifications()
-            TransferOverlay.hideAll()
         }
         createChannels()
         running = true
@@ -84,7 +81,6 @@ class BackgroundReceiveService : Service() {
         }
         if (intent?.action == ACTION_DISMISS_RECEIVED) {
             runCatching { NotificationManagerCompat.from(this).cancel(NOTIF_RECEIVED) }
-            TransferOverlay.dismissDone()
             return START_STICKY
         }
         when (intent?.action) {
@@ -100,7 +96,6 @@ class BackgroundReceiveService : Service() {
 
     override fun onDestroy() {
         running = false
-        TransferOverlay.hideAll()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         AndroidReceiver.onArrival = null
         AndroidReceiver.onRequest = null
@@ -219,11 +214,6 @@ class BackgroundReceiveService : Service() {
 
     private fun updateTransferNotification(progress: TransferProgress) {
         if (!progress.active) return
-        // No Hyper Island: show the compact transfer card over other apps.
-        if (!IslandSupport.isActive(this) && TransferOverlay.canShow(this)) {
-            TransferOverlay.showProgress(this, progress)
-            return
-        }
         // Hyper Island / notification fallback: throttle updates to a few per second.
         val now = SystemClock.elapsedRealtime()
         if (now - lastProgressNotify < 350L) return
@@ -238,16 +228,9 @@ class BackgroundReceiveService : Service() {
 
     private fun onRequestResolved(id: String) {
         cancelRequestNotification(id)
-        TransferOverlay.dismissRequest(id)
     }
 
     private fun showRequestNotification(request: IncomingRequest) {
-        val islandMode = IslandSupport.isActive(this)
-        // No Hyper Island: a compact card over other apps replaces the high-priority notification.
-        if (!islandMode && TransferOverlay.canShow(this)) {
-            TransferOverlay.showRequest(this, request)
-            return
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -360,12 +343,6 @@ class BackgroundReceiveService : Service() {
                 }
                 ReceiveOverlay.show(applicationContext, item, preview)
             }.start()
-        }
-        val islandMode = IslandSupport.isActive(this)
-        // No Hyper Island: the compact card shows the green check and the transfer details.
-        if (!islandMode && TransferOverlay.canShow(this)) {
-            TransferOverlay.showDone(this, item, summary)
-            return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
