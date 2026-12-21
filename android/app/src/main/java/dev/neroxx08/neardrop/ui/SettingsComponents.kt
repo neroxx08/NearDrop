@@ -57,6 +57,7 @@ internal fun SettingsPage(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -110,6 +111,10 @@ internal fun SettingsPage(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
+                    if (headerAction != null) {
+                        Spacer(Modifier.width(8.dp))
+                        headerAction()
+                    }
                 }
                 if (subtitle != null) {
                     Spacer(Modifier.height(8.dp))

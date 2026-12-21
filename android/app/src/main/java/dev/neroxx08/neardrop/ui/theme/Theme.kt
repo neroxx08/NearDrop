@@ -21,12 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import dev.neroxx08.neardrop.data.AppSettings
 
-// Material 3 Expressive roles. Dark surfaces follow the background slider
-// (AMOLED black at 0, soft charcoal at 1); light mode uses clean tonal surfaces.
-// Both support a high-contrast variant.
+// Material 3 Expressive roles. Dark surfaces follow the AMOLED switch
+// (pure black at 0, soft charcoal at higher values); light mode uses clean
+// tonal surfaces. Both support a high-contrast variant.
 val Night: Color
     get() = if (AppSettings.isDark) {
-        lerp(Color(0xFF08090C), Color(0xFF22242B), AppSettings.darkBackground)
+        if (AppSettings.darkBackground <= 0.01f) Color.Black
+        else lerp(Color(0xFF08090C), Color(0xFF22242B), AppSettings.darkBackground)
     } else {
         Color(0xFFF2F2F7)
     }
@@ -130,7 +131,8 @@ val NearDropShapes: Shapes
 
 /** Material 3 tonal dark scheme built from the chosen accent hue. */
 private fun expressiveDarkScheme(hue: Float, background: Float, highContrast: Boolean): ColorScheme {
-    val bg = lerp(Color(0xFF08090C), Color(0xFF22242B), background.coerceIn(0f, 1f))
+    val level = background.coerceIn(0f, 1f)
+    val bg = if (level <= 0.01f) Color.Black else lerp(Color(0xFF08090C), Color(0xFF22242B), level)
     fun step(fraction: Float): Color = lerp(bg, Color.White, fraction)
     return darkColorScheme(
         primary = hsvColor(hue, 0.50f, 1f),

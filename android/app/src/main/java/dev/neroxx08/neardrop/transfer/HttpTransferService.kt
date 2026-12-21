@@ -104,6 +104,7 @@ class HttpTransferService(private val context: Context) : TransferService {
                         requestId = reply.id,
                         phoneId = deviceId,
                         discoveryToken = sessionToken,
+                        isCancelled = { !sendContext.isActive },
                     )
                     when (outcome?.status) {
                         "allowed" -> accepted(outcome.token, reply.id)
@@ -139,7 +140,13 @@ class HttpTransferService(private val context: Context) : TransferService {
                     null
                 }
                 var resumeOffset = if (resumeKey != null) {
-                    TransferStore.resumeHint(context, resumeKey).coerceIn(0L, fileSize - 1L)
+                    val hint = TransferStore.resumeHint(context, resumeKey).coerceIn(0L, fileSize - 1L)
+                    // Ask the receiver for its real partial size so the offset always matches.
+                    if (hint > 0L || fileSize >= 1_000_000L) {
+                        NearDropClient.resumeOffset(host, destination.port, deviceId, fileName, fileSize)
+                    } else {
+                        0L
+                    }
                 } else {
                     0L
                 }

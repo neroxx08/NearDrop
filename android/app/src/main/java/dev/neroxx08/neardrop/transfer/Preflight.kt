@@ -39,9 +39,6 @@ object Preflight {
         if (files.isEmpty()) problems.add("Choose at least one file.")
         val sizes = files.map { fileSize(context, it) }
         val total = if (sizes.isNotEmpty() && sizes.all { it > 0L }) sizes.sum() else -1L
-        val wifiOn = wifiEnabled(context)
-        if (!wifiOn) problems.add("Turn on Wi-Fi.")
-
         val host = destination.host
         if (host.isNullOrBlank()) {
             problems.add("This device has no Wi-Fi address. Check the Wi-Fi.")
@@ -68,6 +65,7 @@ object Preflight {
             protocol = "Wi-Fi local"
             reason = "Same Wi-Fi network, direct upload"
         }
+        if (!onDirectLink && !wifiEnabled(context)) problems.add("Turn on Wi-Fi.")
 
         if (info == null) {
             problems.add("Can't reach ${destination.name}. Check that both devices use the same Wi-Fi.")

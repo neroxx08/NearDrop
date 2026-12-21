@@ -713,7 +713,10 @@ fun AppScreen(
                         onBack = { settingsPanel = null },
                     )
                     SettingsPanel.Data -> DataSettingsPage(
-                        onBack = { settingsPanel = null },
+                        onBack = {
+                            settingsPanel = null
+                            refreshDeviceLists()
+                        },
                     )
                     SettingsPanel.About -> AboutSettingsPage(
                         onBack = { settingsPanel = null },

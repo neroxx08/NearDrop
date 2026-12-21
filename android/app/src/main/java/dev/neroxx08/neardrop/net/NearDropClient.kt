@@ -244,9 +244,11 @@ object NearDropClient {
         phoneId: String,
         discoveryToken: String? = null,
         timeoutMs: Long = 65000,
+        isCancelled: () -> Boolean = { false },
     ): RequestReply? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            if (isCancelled()) throw NearDropCancelledException()
             val connection = try {
                 (
                     URL(
@@ -296,6 +298,7 @@ object NearDropClient {
             } catch (_: InterruptedException) {
                 return null
             }
+            if (isCancelled()) throw NearDropCancelledException()
         }
         return null
     }
@@ -375,6 +378,40 @@ object NearDropClient {
     /** Reads the optional resume / free space fields from GET /v1/info. Never throws. */
     fun receiverInfo(host: String, port: Int): ReceiverInfo = probe(host, port) ?: ReceiverInfo()
 
+    /**
+     * Asks the receiver how many bytes of a fixed-length file it already has.
+     * Returns 0 when the receiver has no partial file, the file changed, or
+     * the query failed.
+     */
+    fun resumeOffset(
+        host: String,
+        port: Int,
+        deviceId: String,
+        fileName: String,
+        fileSize: Long,
+    ): Long {
+        if (fileSize <= 0L) return 0L
+        return try {
+            val connection = (URL("http://$host:$port/v1/resume").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 2500
+                setRequestProperty("X-NearDrop-Device", deviceId)
+                setRequestProperty("X-NearDrop-Name", encodeHeader(fileName))
+                setRequestProperty("X-NearDrop-File-Size", fileSize.toString())
+            }
+            try {
+                if (connection.responseCode != 200) return 0L
+                val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                JSONObject(text).optLong("offset", 0L).coerceIn(0L, (fileSize - 1L).coerceAtLeast(0L))
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
     fun upload(
         host: String,
         port: Int,
@@ -428,6 +465,7 @@ object NearDropClient {
             connection.setRequestProperty("X-NearDrop-Name", encodeHeader(fileName))
             connection.setRequestProperty("X-NearDrop-Mime", mimeType)
             connection.setRequestProperty("X-NearDrop-From", encodeHeader(fromName))
+            if (size >= 0L) connection.setRequestProperty("X-NearDrop-File-Size", size.toString())
             if (offset > 0L) connection.setRequestProperty("X-NearDrop-Offset", offset.toString())
             if (batchId != null && batchTotal > 0) {
                 connection.setRequestProperty("X-NearDrop-Batch", batchId)

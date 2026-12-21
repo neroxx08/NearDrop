@@ -126,6 +126,7 @@ val LocalSheetDismiss = staticCompositionLocalOf<() -> Unit> { {} }
 @Composable
 fun NdBottomSheet(
     onDismiss: () -> Unit,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -155,16 +156,38 @@ fun NdBottomSheet(
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         CompositionLocalProvider(LocalSheetDismiss provides dismissSheet) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 760.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 4.dp, bottom = 20.dp)
-                    .navigationBarsPadding(),
-                content = content,
-            )
+            if (footer != null) {
+                // Pinned footer: the content scrolls on its own, actions stay visible.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 760.dp)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp, bottom = 20.dp)
+                        .navigationBarsPadding(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        content = content,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    footer()
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 760.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp, bottom = 20.dp)
+                        .navigationBarsPadding(),
+                    content = content,
+                )
+            }
         }
     }
 }

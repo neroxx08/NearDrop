@@ -46,21 +46,8 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.abs
 
 private enum class PersonalizationRoute {
-    Home, Appearance, Colors, Haptics, Animations, StarRendering, OtherAnimations, Effects
+    Home, Appearance, Haptics, Animations, StarRendering, OtherAnimations, Effects
 }
-
-private val ACCENT_PRESETS = listOf(
-    "Ocean" to 197f,
-    "Violet" to 272f,
-    "Emerald" to 160f,
-    "Sunset" to 26f,
-    "Rose" to 334f,
-    "Amber" to 38f,
-    "Mint" to 173f,
-    "Indigo" to 235f,
-    "Crimson" to 355f,
-    "Lime" to 95f,
-)
 
 private val ANIMATION_PRESETS = listOf("Expressive", "Calm", "Instant")
 
@@ -81,9 +68,6 @@ fun PersonalizationSettingsPage(
             onOpen = { route = it },
         )
         PersonalizationRoute.Appearance -> AppearanceSettingsPage(
-            onBack = { route = PersonalizationRoute.Home },
-        )
-        PersonalizationRoute.Colors -> ColorsSettingsPage(
             onBack = { route = PersonalizationRoute.Home },
         )
         PersonalizationRoute.Haptics -> HapticsSettingsPage(
@@ -120,21 +104,11 @@ private fun PersonalizationHomePage(
     ) {
         SettingsNavCard(
             title = "Appearance",
-            subtitle = "Theme, contrast and text size",
+            subtitle = "Theme, accent color, contrast, AMOLED and corner shape",
             icon = Icons.Rounded.Palette,
             onClick = {
                 haptics.click()
                 onOpen(PersonalizationRoute.Appearance)
-            },
-        )
-        Spacer(Modifier.height(10.dp))
-        SettingsNavCard(
-            title = "Colors",
-            subtitle = "Accent color, background and corner roundness",
-            icon = Icons.Rounded.Palette,
-            onClick = {
-                haptics.click()
-                onOpen(PersonalizationRoute.Colors)
             },
         )
         Spacer(Modifier.height(10.dp))
@@ -178,9 +152,13 @@ private fun AppearanceSettingsPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val modes = listOf("system" to "System", "dark" to "Dark", "light" to "Light")
+    var cornerValue by remember { mutableFloatStateOf(AppSettings.cornerRoundness) }
+    LaunchedEffect(Unit) {
+        cornerValue = AppSettings.cornerRoundness
+    }
     SettingsPage(
         title = "Appearance",
-        subtitle = "Theme, contrast and text size.",
+        subtitle = "Theme, accent color, contrast and shape.",
         onBack = onBack,
     ) {
         SheetCard {
@@ -218,6 +196,16 @@ private fun AppearanceSettingsPage(onBack: () -> Unit) {
 
         SheetCard {
             SheetToggleRow(
+                title = "Use AMOLED mode",
+                subtitle = "Can use less energy on supported devices.",
+                selected = AppSettings.darkBackground <= 0.01f,
+                onSelect = { enabled ->
+                    if (enabled) haptics.select() else haptics.tick()
+                    AppSettings.setDarkBackground(context, if (enabled) 0f else 0.6f)
+                },
+            )
+            SheetDivider()
+            SheetToggleRow(
                 title = "High contrast",
                 subtitle = "Stronger outlines and clearer secondary text in both themes.",
                 selected = AppSettings.highContrast,
@@ -226,71 +214,6 @@ private fun AppearanceSettingsPage(onBack: () -> Unit) {
                     AppSettings.setHighContrast(context, enabled)
                 },
             )
-        }
-
-        Spacer(Modifier.height(10.dp))
-        SheetNote(
-            "Text size follows your Android font size setting. Change it in Android Settings, Display, Font size. NearDrop layouts grow with it.",
-        )
-        Spacer(Modifier.height(6.dp))
-    }
-}
-
-@Composable
-private fun ColorsSettingsPage(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val haptics = rememberHaptics()
-    var bgValue by remember { mutableFloatStateOf(AppSettings.darkBackground) }
-    var cornerValue by remember { mutableFloatStateOf(AppSettings.cornerRoundness) }
-    LaunchedEffect(Unit) {
-        bgValue = AppSettings.darkBackground
-        cornerValue = AppSettings.cornerRoundness
-    }
-    SettingsPage(
-        title = "Colors",
-        subtitle = "Accent color, background and corner shape.",
-        onBack = onBack,
-    ) {
-        SheetCard {
-            SheetCardTitle("Accent presets", "Tap a color, or fine-tune it with the spectrum below.")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ACCENT_PRESETS.forEach { (name, hue) ->
-                    val selected = abs(AppSettings.theme.hue - hue) <= 4f
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(hsvColor(hue, 0.72f, 0.95f))
-                            .then(
-                                if (selected) {
-                                    Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable {
-                                haptics.select()
-                                AppSettings.setAccentHue(context, hue)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (selected) {
-                            Text(
-                                text = name.take(1),
-                                style = MaterialTheme.typography.labelMediumEmphasized,
-                                color = androidx.compose.ui.graphics.Color(0xFF101216),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
         }
 
         Spacer(Modifier.height(10.dp))
@@ -307,25 +230,6 @@ private fun ColorsSettingsPage(onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
 
         SheetCard {
-            SheetSliderBlock(
-                title = "Background",
-                valueText = {
-                    when {
-                        bgValue < 0.34f -> "AMOLED"
-                        bgValue < 0.67f -> "Charcoal"
-                        else -> "Soft"
-                    }
-                },
-                subtitle = "Black saves battery on AMOLED screens; lighter greys soften the contrast.",
-                value = { bgValue },
-                onValueChange = { v ->
-                    bgValue = v
-                    AppSettings.setDarkBackground(context, v)
-                },
-                startLabel = "AMOLED",
-                endLabel = "Soft",
-            )
-            SheetDivider()
             SheetSliderBlock(
                 title = "Corner roundness",
                 valueText = {
@@ -348,8 +252,9 @@ private fun ColorsSettingsPage(onBack: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
         SheetNote(
-            "The accent color drives the Material 3 Expressive color roles across the whole app: buttons, cards, highlights, animations and the navigation bar.",
+            "The accent color drives the Material 3 Expressive color roles across the whole app. AMOLED mode uses a true black background in dark theme. Text size follows your Android font size setting.",
         )
+        Spacer(Modifier.height(6.dp))
     }
 }
 

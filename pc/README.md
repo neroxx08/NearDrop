@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.0-beta.1
+# NearDrop for Linux (PC) — 1.5.0
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,13 +12,18 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.5.0-beta.1
+## What is new in 1.5.0
 
 - **Resumable uploads from Android.** `POST /v1/transfer` accepts an optional `X-NearDrop-Offset` header. With an offset, the service appends to the existing `.part` file instead of starting over. A wrong offset returns HTTP 409 `{"ok": false, "error": "offset_mismatch", "offset": <current size>}`. Without the header, uploads work as before.
 - **Interrupted uploads keep their partial file.** A network cut keeps the `.part` file so the phone can resume. Uploads without `Content-Length` (chunked) still work; their final size is not checked.
 - **Capabilities in `/v1/info`.** The reply now has `"resume": true` and `"free_bytes"` (free space in the receive folder, or -1 if unknown).
+- **Resume probe.** `GET /v1/resume` with headers `X-NearDrop-Name` and `X-NearDrop-File-Size` returns `{"offset": n}` (the size of the existing `.part` file, or 0). The Android app uses it before resuming so the offset always matches the partial file.
 - **Stale partial cleanup.** `.part` files older than 24 hours in the receive folder are removed at startup and periodically.
-- **Version 1.5.0-beta.1** for the service, CLI and widget, aligned with Android 1.5.0-beta.1.
+- **Version 1.5.0** for the service, CLI and widget, aligned with Android 1.5.0.
+
+## What is new in 1.5.0-beta.1 (beta)
+
+- First beta of these changes, aligned with Android 1.5.0-beta.1.
 
 ## What is new in 1.3.4 (previous stable)
 

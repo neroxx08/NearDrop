@@ -39,6 +39,7 @@ data class TransferItem(
     val speedBytesPerSec: Double = 0.0,
     val etaSeconds: Long? = null,
     val error: String? = null,
+    val completedFiles: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     val title: String
@@ -170,6 +171,7 @@ object TransferManager {
     fun remove(id: String) {
         val item = find(id) ?: return
         if (item.status == TransferStatus.Running || item.status == TransferStatus.Queued) return
+        clearResumeHints(item)
         items.removeAll { it.id == id }
     }
 
@@ -205,10 +207,19 @@ object TransferManager {
 
     private fun startNext() {
         if (currentId != null) return
-        val next = items.firstOrNull { it.status == TransferStatus.Queued && it.fileNames.isNotEmpty() } ?: return
+        val next = find(items.firstOrNull { it.status == TransferStatus.Queued && it.fileNames.isNotEmpty() }?.id ?: return) ?: return
         val ctx = appContext ?: return
         currentId = next.id
-        update(next.id) { it.copy(status = TransferStatus.Running, error = null) }
+        update(next.id) { it.copy(status = TransferStatus.Running, error = null, progress = null, speedBytesPerSec = 0.0, etaSeconds = null) }
+        val baseCompleted = next.completedFiles.coerceIn(0, next.uris.size)
+        val pendingUris = next.uris.drop(baseCompleted)
+        if (pendingUris.isEmpty()) {
+            update(next.id) { it.copy(status = TransferStatus.Completed, sentBytes = it.totalBytes.coerceAtLeast(0L), etaSeconds = 0L) }
+            addHistory(ctx, next, false)
+            currentId = null
+            startNext()
+            return
+        }
         val job = scope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             var lastTime = startedAt
@@ -227,7 +238,7 @@ object TransferManager {
             }
             try {
                 val service = HttpTransferService(ctx)
-                service.send(next.uris, next.destination) { p ->
+                service.send(pendingUris, next.destination) { p ->
                     val now = SystemClock.elapsedRealtime()
                     val dt = (now - lastTime) / 1000.0
                     if (dt >= 0.15) {
@@ -238,12 +249,18 @@ object TransferManager {
                     }
                     val remaining = if (p.total > 0L) (p.total - p.sent).coerceAtLeast(0L) else -1L
                     val eta = if (lastSpeed > 1.0 && remaining >= 0L) (remaining / lastSpeed).toLong() else null
+                    val completedInBatch = if (p.fileSize > 0L && p.fileSent >= p.fileSize) {
+                        p.fileIndex
+                    } else {
+                        (p.fileIndex - 1).coerceAtLeast(0)
+                    }
                     update(next.id) { prev ->
                         prev.copy(
                             progress = p,
                             sentBytes = p.sent,
                             speedBytesPerSec = lastSpeed,
                             etaSeconds = eta,
+                            completedFiles = (baseCompleted + completedInBatch).coerceAtMost(prev.uris.size),
                         )
                     }
                 }
@@ -252,6 +269,7 @@ object TransferManager {
                     prev.copy(
                         status = TransferStatus.Completed,
                         sentBytes = total,
+                        completedFiles = prev.uris.size,
                         progress = prev.progress?.copy(sent = total, total = if (total > 0L) total else prev.progress.total),
                         speedBytesPerSec = 0.0,
                         etaSeconds = 0L,

@@ -73,7 +73,7 @@ fun SettingsTab(
     )
     val showPersonalization = matches(
         q,
-        "Personalization appearance theme light dark system contrast high contrast colors colour accent spectrum rainbow hue theme dark background background glow corner roundness shape square round animations stars suction force speed presets expressive material you reduce motion tab transitions effects glow haptics vibration vibrator strength feedback touch buzz motor amplitude preview",
+        "Personalization appearance theme light dark system contrast high contrast amoled black colors colour accent spectrum rainbow hue theme dark background background glow corner roundness shape square round animations stars suction force speed presets expressive material you reduce motion tab transitions effects glow haptics vibration vibrator strength feedback touch buzz motor amplitude preview",
     )
     val showPerformance = matches(
         q,
@@ -198,7 +198,7 @@ fun SettingsTab(
                 SettingsCategoryRow(
                     haptics = haptics,
                     title = "Personalization",
-                    subtitle = "Colors, haptics, animations and effects",
+                                            subtitle = "Appearance, haptics, animations and effects",
                     icon = Icons.Rounded.AutoAwesome,
                     delay = 100,
                 ) {

@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.0-beta.1"
+VERSION = "1.5.0"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -2565,6 +2565,8 @@ class Handler(BaseHTTPRequestHandler):
                     "free_bytes": free_bytes,
                 }
             return self._send_json(200, payload)
+        if path == "/v1/resume":
+            return self._handle_resume_get()
         if path == "/v1/admin/status":
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
@@ -2837,6 +2839,30 @@ class Handler(BaseHTTPRequestHandler):
             return False
         with LOCK:
             return _is_blocked_locked(device_id)
+
+    def _handle_resume_get(self):
+        """Return the size of an existing .part file so a sender can resume."""
+        if self._is_blocked_request():
+            return self._send_json(200, {"offset": 0})
+        raw_name = decode_header_b64(self.headers.get("X-NearDrop-Name", ""))
+        if not raw_name:
+            return self._send_json(200, {"offset": 0})
+        try:
+            total = int(self.headers.get("X-NearDrop-File-Size") or "-1")
+        except ValueError:
+            total = -1
+        offset = 0
+        try:
+            target_dir = receive_dir()
+            final_path = unique_path(target_dir, sanitize_filename(raw_name))
+            temp_path = final_path + ".part"
+            if os.path.isfile(temp_path):
+                offset = os.path.getsize(temp_path)
+        except OSError:
+            offset = 0
+        if total > 0 and (offset <= 0 or offset >= total):
+            offset = 0
+        return self._send_json(200, {"offset": offset})
 
     def _read_body(self, length, chunked):
         """Yield body chunks (fixed length or chunked), capped at MAX_UPLOAD_BYTES."""

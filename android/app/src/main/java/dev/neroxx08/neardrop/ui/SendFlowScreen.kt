@@ -206,6 +206,7 @@ fun SendFlowScreen(
     var preflight by remember { mutableStateOf<PreflightResult?>(null) }
     var checkingPreflight by remember { mutableStateOf(false) }
     var activeJobId by remember { mutableStateOf<String?>(null) }
+    var failedJobId by remember { mutableStateOf<String?>(null) }
     val trackedItem = activeJobId?.let { id -> TransferManager.items.firstOrNull { it.id == id } }
 
     val appear = remember { Animatable(0f) }
@@ -287,6 +288,7 @@ fun SendFlowScreen(
                 phase = FlowPhase.Success
                 haptics.success()
                 onSent()
+                failedJobId = null
                 activeJobId = null
             }
             TransferStatus.Failed -> {
@@ -296,7 +298,7 @@ fun SendFlowScreen(
                     ?: "Could not send. Check the Wi-Fi and try again."
                 phase = FlowPhase.Error
                 haptics.error()
-                activeJobId = null
+                failedJobId = item.id
             }
             TransferStatus.Cancelled -> {
                 awaitingApproval = false
@@ -304,6 +306,7 @@ fun SendFlowScreen(
                 errorMessage = "Transfer cancelled."
                 phase = FlowPhase.Error
                 haptics.error()
+                failedJobId = null
                 activeJobId = null
             }
             else -> Unit
@@ -327,6 +330,7 @@ fun SendFlowScreen(
         etaSeconds = null
         awaitingApproval = false
         pausedByUser = false
+        failedJobId = null
         activeJobId = null
         scope.launch {
             haptics.sendStart()
@@ -454,7 +458,22 @@ fun SendFlowScreen(
                         message = errorMessage,
                         canRetry = target != null,
                         onClose = onClose,
-                        onRetry = { startSend() },
+                        onRetry = {
+                            val failed = failedJobId
+                            if (failed != null) {
+                                failedJobId = null
+                                errorMessage = null
+                                progressFlow.value = null
+                                speedBytesPerSec = 0.0
+                                etaSeconds = null
+                                awaitingApproval = false
+                                pausedByUser = false
+                                phase = FlowPhase.Sending
+                                TransferManager.resume(failed)
+                            } else {
+                                startSend()
+                            }
+                        },
                     )
                 }
             }

@@ -52,12 +52,9 @@ object DataManager {
             ),
         )
     } else {
-        listOf(
-            MediaQuery(
-                MediaStore.Files.getContentUri("external"),
-                "${Environment.DIRECTORY_DOWNLOADS}/NearDrop/",
-            ),
-        )
+        // RELATIVE_PATH only exists from Android 10. Android 9 and older use
+        // the public Downloads/NearDrop folder found by receivedDirs().
+        emptyList()
     }
 
     private fun receivedDirs(context: Context): List<File> {
@@ -170,7 +167,7 @@ object DataManager {
                 id = ID_HISTORY,
                 title = "Transfer history",
                 detail = "The list of recent sent and received transfers.",
-                bytes = history.sumOf { it.size.coerceAtLeast(0L) },
+                bytes = 0L,
                 itemCount = history.size,
             ),
         )
@@ -288,7 +285,14 @@ object DataManager {
             }
             ID_TEMPORARY -> {
                 var failures = 0
+                val now = System.currentTimeMillis()
                 for (file in tempFiles(app)) {
+                    // Keep fresh incoming .part files: an upload may be writing them right now.
+                    if (file.parentFile?.name == "incoming" && file.name.endsWith(".part") &&
+                        now - file.lastModified() < 60L * 60L * 1000L
+                    ) {
+                        continue
+                    }
                     failures += deleteTree(file)
                 }
                 for (file in updateFiles(app)) {

@@ -211,6 +211,13 @@ object AndroidReceiver {
                 sweepExpiredRequests()
             }
         }
+        sweepStaleParts(app)
+        scope.launch {
+            while (true) {
+                delay(60L * 60L * 1000L)
+                sweepStaleParts(app)
+            }
+        }
         scope.launch {
             try {
                 val server = ServerSocket(0)
@@ -377,6 +384,10 @@ object AndroidReceiver {
                     handleRequestGet(headers, query, output)
                     return
                 }
+                if (method == "GET" && path == "/v1/resume") {
+                    handleResumeGet(context, headers, output)
+                    return
+                }
                 if (method == "POST" && path == "/v1/transfer") {
                     val token = headers["x-neardrop-token"].orEmpty()
                     val fromId = headers["x-neardrop-device"].orEmpty()
@@ -467,6 +478,22 @@ object AndroidReceiver {
                             saved.forEach { onArrival?.invoke(it) }
                         }
                         saved.forEach { loadPreview(context, it) }
+                        saved.forEach { item ->
+                            runCatching {
+                                TransferStore.addHistory(
+                                    context,
+                                    TransferHistoryEntry(
+                                        id = item.id,
+                                        name = item.name,
+                                        size = item.size,
+                                        deviceName = item.from,
+                                        direction = "received",
+                                        ok = true,
+                                        at = item.at,
+                                    ),
+                                )
+                            }
+                        }
                         respond(
                             output,
                             200,
@@ -484,6 +511,12 @@ object AndroidReceiver {
                         respond(output, 400, """{"error":"bad_offset"}""")
                         return
                     }
+                    val announcedTotal = headers["x-neardrop-file-size"]?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                    val fullSize = if (chunked) {
+                        -1L
+                    } else {
+                        announcedTotal ?: (resumeOffset + (fixedLength ?: 0L))
+                    }
                     // Fixed-length uploads go to a private .part file first so a
                     // dropped connection can resume where it stopped. Chunked
                     // uploads (unknown size) still work but cannot resume.
@@ -491,12 +524,19 @@ object AndroidReceiver {
                     val tempFile = if (chunked) {
                         File(incomingDir, "chunked-${UUID.randomUUID()}.part")
                     } else {
-                        val senderKey = fromId.ifBlank { from.ifBlank { "unknown" } }
-                        val digest = MessageDigest.getInstance("SHA-256")
-                            .digest("$senderKey|$displayName|$fileSize".toByteArray(Charsets.UTF_8))
-                            .joinToString("") { "%02x".format(it) }
-                            .take(32)
-                        File(incomingDir, "$digest.part")
+                        File(incomingDir, partNameFor(fromId, from, displayName, fullSize))
+                    }
+                    if (!chunked && announcedTotal != null && resumeOffset + (fixedLength ?: 0L) != announcedTotal) {
+                        val have = if (tempFile.exists()) tempFile.length() else 0L
+                        respond(
+                            output,
+                            409,
+                            JSONObject()
+                                .put("error", "offset_mismatch")
+                                .put("offset", have)
+                                .toString(),
+                        )
+                        return
                     }
                     if (!chunked && resumeOffset > 0L) {
                         val have = if (tempFile.exists()) tempFile.length() else 0L
@@ -517,7 +557,7 @@ object AndroidReceiver {
                         from = from,
                         index = batchIndex,
                         total = batchTotal,
-                        size = fileSize,
+                        size = fullSize,
                         batchBefore = batchBefore,
                         batchTotalBytes = batchTotalBytes,
                     )
@@ -539,7 +579,7 @@ object AndroidReceiver {
                         respond(output, 500, """{"error":"write"}""")
                         return
                     }
-                    val expectedTotal = if (chunked) -1L else resumeOffset + (fixedLength ?: 0L)
+                    val expectedTotal = if (chunked) -1L else fullSize
                     if (expectedTotal >= 0L && tempFile.length() != expectedTotal) {
                         finishTransferState()
                         respond(output, 500, """{"error":"write"}""")
@@ -1139,6 +1179,48 @@ object AndroidReceiver {
         }
     }
 
+    private fun partNameFor(fromId: String, from: String, displayName: String, totalSize: Long): String {
+        val senderKey = fromId.ifBlank { from.ifBlank { "unknown" } }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$senderKey|$displayName|$totalSize".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
+        return "$digest.part"
+    }
+
+    /** Tells the sender how many bytes of this file are already stored in its .part file. */
+    private fun handleResumeGet(context: Context, headers: Map<String, String>, output: OutputStream) {
+        val fromId = headers["x-neardrop-device"].orEmpty()
+        val from = decodeHeader(headers["x-neardrop-from"] ?: "").trim()
+        val store = DeviceStore(context)
+        if (fromId.isNotBlank() && store.isBlocked(fromId)) {
+            respond(output, 200, """{"offset":0}""")
+            return
+        }
+        val displayName = sanitizeName(decodeHeader(headers["x-neardrop-name"] ?: ""))
+        val totalSize = headers["x-neardrop-file-size"]?.trim()?.toLongOrNull() ?: -1L
+        if (displayName.isBlank() || totalSize <= 0L) {
+            respond(output, 200, """{"offset":0}""")
+            return
+        }
+        val temp = File(File(context.filesDir, "incoming"), partNameFor(fromId, from, displayName, totalSize))
+        val have = if (temp.exists()) temp.length() else 0L
+        val offset = if (have in 0L until totalSize) have else 0L
+        respond(output, 200, JSONObject().put("offset", offset).toString())
+    }
+
+    private fun sweepStaleParts(context: Context) {
+        runCatching {
+            val dir = File(context.filesDir, "incoming")
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(".part") && file.lastModified() < cutoff) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
     private fun freeBytes(context: Context): Long = runCatching {
         val dir = File(context.filesDir, "incoming").apply { mkdirs() }
         StatFs(dir.absolutePath).availableBytes
@@ -1256,6 +1338,7 @@ object AndroidReceiver {
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
+            409 -> "Conflict"
             411 -> "Length Required"
             else -> "Internal Server Error"
         }
