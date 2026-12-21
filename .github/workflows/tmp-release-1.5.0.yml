@@ -1,0 +1,100 @@
+name: Temporary release 1.5.0
+
+on:
+  push:
+    paths:
+      - .github/workflows/tmp-release-1.5.0.yml
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and verify assets
+        run: |
+          set -euo pipefail
+          resolve() {
+            curl -fsSL -A "Mozilla/5.0" "$1" | grep -oE 'https://tmpfiles\.org/dl/[^"<> ]+' | head -1
+          }
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/payload.tar.gz "$(resolve https://tmpfiles.org/wfAohPsyoEFS/nd-payload-1.5.0.tar.gz)"
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/NearDrop-android-1.5.0.apk "$(resolve https://tmpfiles.org/wBAMhzsKo8Dr/neardrop-android-1.5.0.apk)"
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/NearDrop-linux-1.5.0.tar.gz "$(resolve https://tmpfiles.org/wiA5hes3oLrK/neardrop-linux-1.5.0.tar.gz)"
+          echo "ee2cdd7408806fe6deaff33aa9541427a13698f1db90dc2b183d225d9fd83faa  /tmp/payload.tar.gz" | sha256sum -c -
+          echo "4aefbbbdda2cb8006d6ce06918d1d2eb158adfa8baa7a3bb4ab51ac31dd76500  /tmp/NearDrop-android-1.5.0.apk" | sha256sum -c -
+          echo "a0ddb3f73c9c350a167f173d11eda3eac359f9e85af0a1a3558cff50e16d55b5  /tmp/NearDrop-linux-1.5.0.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+      - name: Commit source files
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git' --exclude='.github' \
+            --exclude='android/.gradle' --exclude='android/.kotlin' --exclude='android/.idea' \
+            --exclude='android/build' --exclude='android/app/build' --exclude='android/local.properties' \
+            /tmp/payload/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes"
+          else
+            git commit -m "Release 1.5.0: About settings, animated app icon, AMOLED, Appearance merge and beta fixes"
+            git push origin main
+          fi
+      - name: Publish releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes-android.md <<'EOF'
+          NearDrop for Android 1.5.0
+
+          Stable release after 1.5.0-beta.1.
+
+          Highlights
+          - Send queue: pause, resume, cancel, retry, speed and time left.
+          - Resume after a Wi-Fi cut: large files continue from the right offset on Android and Linux.
+          - Before sending: checks Wi-Fi, the device, free space and file access, and shows the protocol (Wi-Fi local or Wi-Fi Direct).
+          - Received-file notifications with file name, size, sender, Open and Hide.
+          - Personalization -> Appearance: Colors and Appearance are one page, with System / Dark / Light, accent color, High contrast, corner roundness and the new Use AMOLED mode switch for a true black dark theme.
+          - About: animated NearDrop app icon, gear button with the Receive beta versions switch, and the Update available panel keeps Update now and Update later pinned while What's new scrolls.
+          - Your data: clear received files, history, temporary files, devices and clipboard data.
+          - Material 3 Expressive everywhere.
+
+          Fixes from the beta
+          - Resume now asks the receiver for its real partial size (GET /v1/resume).
+          - Android 9 and older work in Your data.
+          - Cancel stops a pending approval request at once.
+          - Retrying a multi-file send skips files already delivered.
+          - Wi-Fi Direct is not blocked by the Wi-Fi check.
+          - Fresh incoming .part files are kept when clearing temporary files.
+
+          APK: `NearDrop-android-1.5.0.apk` (versionCode 67, versionName 1.5.0, Android 9+).
+          EOF
+          gh release create android-v1.5.0 /tmp/NearDrop-android-1.5.0.apk --title "NearDrop for Android 1.5.0" --notes-file /tmp/notes-android.md --latest
+          cat > /tmp/notes-linux.md <<'EOF'
+          NearDrop for Linux 1.5.0
+
+          Stable release after 1.5.0-beta.1.
+
+          Highlights
+          - Resumable uploads: the daemon keeps a .part file and accepts X-NearDrop-Offset to continue where it stopped.
+          - New GET /v1/resume returns the current partial size so senders always resume from the right offset.
+          - /v1/info now reports resume support and free space.
+          - Stale .part files older than 24 hours are cleaned up.
+          - Version 1.5.0 for the service, CLI and DMS widget, aligned with Android 1.5.0.
+
+          Install
+          ```bash
+          tar -xzf NearDrop-linux-1.5.0.tar.gz
+          cd NearDrop-linux-1.5.0
+          ./install.sh
+          ```
+          EOF
+          gh release create linux-v1.5.0 /tmp/NearDrop-linux-1.5.0.tar.gz --title "NearDrop for Linux 1.5.0" --notes-file /tmp/notes-linux.md --latest=false
