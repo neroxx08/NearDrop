@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.1-beta.4"
+VERSION = "1.5.1-beta.5"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -94,6 +94,8 @@ UPDATE_STATE = {
 }
 UPDATE_LAST = {"at": 0.0, "ok": False, "running": False, "error": "", "log": ""}
 _UPDATE_LAST_KEY = {"value": ""}
+# A log without the result marker that stopped changing for this long is a dead installer.
+UPDATE_LOG_STALE = 120
 
 # Experimental features ("Labs"): off by default behind a master switch, each with its own flag.
 EXPERIMENTS = {
@@ -1375,8 +1377,16 @@ def update_last_result():
     except OSError:
         return {"at": 0.0, "ok": False, "running": False, "error": "", "log": ""}
     key = f"{st.st_mtime_ns}:{st.st_size}"
+    stale = time.time() - float(st.st_mtime) > UPDATE_LOG_STALE
     if key == _UPDATE_LAST_KEY.get("value"):
-        return dict(UPDATE_LAST)
+        cached = dict(UPDATE_LAST)
+        if stale and cached.get("running"):
+            cached["running"] = False
+            cached["ok"] = False
+            cached["error"] = "The installer stopped before it finished."
+            UPDATE_LAST.clear()
+            UPDATE_LAST.update(cached)
+        return cached
     result = {"at": float(st.st_mtime), "ok": False, "running": True, "error": "", "log": ""}
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -1405,6 +1415,10 @@ def update_last_result():
                     break
             err = err or (lines[-1] if lines else "")
             result["error"] = re.sub(r"^\s*(?:==>|\[[ A-Za-z]+\])\s*", "", err)[:240]
+    elif stale:
+        result["running"] = False
+        result["ok"] = False
+        result["error"] = "The installer stopped before it finished."
     UPDATE_LAST.clear()
     UPDATE_LAST.update(result)
     _UPDATE_LAST_KEY["value"] = key
@@ -1695,6 +1709,71 @@ def _download_and_extract_update(asset_url, asset_name, dest_dir):
     if os.path.isfile(candidate):
         return candidate
     raise RuntimeError("install.sh is missing in the update archive")
+
+
+def _update_wrapper_command():
+    return (
+        'if command -v timeout >/dev/null 2>&1; then timeout 150 "/bin/bash" install.sh update; '
+        'else "/bin/bash" install.sh update; fi > "$1" 2>&1; rc=$?; '
+        'printf "\\n__NEARDROP_UPDATE_RC__=%s\\n" "$rc" >> "$1"; '
+        'cd /; [ -n "$2" ] && rm -rf -- "$2"; exit $rc'
+    )
+
+
+def _start_update_installer(installer, log_path, tmp_dir, env):
+    """Run install.sh update outside the neardropd service cgroup.
+
+    install.sh restarts neardropd. With the default systemd KillMode=control-group, a plain
+    child process dies with the service before it can finish the install or write its result
+    marker, so the widget waits for a result that never comes. systemd-run --user starts the
+    installer in its own transient unit, which survives the service restart. Without a user
+    systemd manager (or systemd-run), fall back to a detached process.
+    """
+    args = ["/bin/bash", "-c", _update_wrapper_command(), "neardrop-update", log_path, tmp_dir]
+    cwd = os.path.dirname(installer)
+    runner = shutil.which("systemd-run")
+    if runner and env.get("XDG_RUNTIME_DIR"):
+        unit = f"neardrop-update-{int(time.time())}-{os.getpid()}"
+        cmd = [
+            runner,
+            "--user",
+            "--quiet",
+            "--collect",
+            f"--unit={unit}",
+            f"--working-directory={cwd}",
+        ]
+        for key in (
+            "PATH",
+            "HOME",
+            "XDG_RUNTIME_DIR",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "NEARDROP_PORT",
+            "NEARDROP_CONFIG_DIR",
+            "NEARDROP_BIN_DIR",
+            "NEARDROP_PLUGIN_DIR",
+        ):
+            value = env.get(key)
+            if value:
+                cmd.append(f"--setenv={key}={value}")
+        cmd += args
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            if proc.returncode == 0:
+                log(f"update installer started in transient unit {unit}")
+                return
+            log(f"systemd-run update launcher exited with {proc.returncode}; using a detached process")
+        except Exception as exc:
+            log(f"systemd-run update launcher failed: {exc}; using a detached process")
+    subprocess.Popen(
+        args,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -3630,23 +3709,7 @@ class Handler(BaseHTTPRequestHandler):
                 log_path = os.path.join(tmp_dir, "update.log")
             _UPDATE_LAST_KEY["value"] = ""
             try:
-                subprocess.Popen(
-                    [
-                        "/bin/bash",
-                        "-c",
-                        '"/bin/bash" install.sh update > "$1" 2>&1; rc=$?; '
-                        'printf "\\n__NEARDROP_UPDATE_RC__=%s\\n" "$rc" >> "$1"; '
-                        'cd /; [ -n "$2" ] && rm -rf -- "$2"; exit $rc',
-                        "neardrop-update",
-                        log_path,
-                        tmp_dir,
-                    ],
-                    cwd=os.path.dirname(installer),
-                    env=env,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
+                _start_update_installer(installer, log_path, tmp_dir, env)
             except Exception as exc:
                 with UPDATE_LOCK:
                     UPDATE_STATE["installing_until"] = 0.0

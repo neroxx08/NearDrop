@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.5.1-beta.4"
+    readonly property string pluginVersion: "1.5.1-beta.5"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -24,7 +24,6 @@ PluginComponent {
     readonly property bool appearGlow: appearanceInfo.glow !== false
     readonly property bool appearMotion: appearanceInfo.motion !== false
     readonly property bool appearTrail: appearanceInfo.trail !== false
-    readonly property bool appearTabAnimation: appearanceInfo.tab_animation !== false
     readonly property color appearAccent: {
         var h = appearanceInfo.accent_hue;
         if (h !== null && h !== undefined && !isNaN(Number(h)))
@@ -562,20 +561,26 @@ PluginComponent {
         var plugin = data.plugin || {};
         var fresh = Number(last.at || 0) >= Math.floor(updateStartedAt)
             && JSON.stringify(last) !== previousResult;
-        if (info.installing === true || last.running === true) {
-            updateAccepted = true;
+        var serviceVersion = normalizeVersion(data.version);
+        var filesReady = plugin.complete === true && normalizeVersion(plugin.version) === serviceVersion;
+        var targetReady = updateTarget !== "" && serviceVersion === updateTarget;
+        // The target service and widget files are in place: the update is done, even when
+        // the installer log lost its result line (for example after the service restart).
+        if (filesReady && targetReady) {
+            if (fresh && last.running === false && last.ok === false) {
+                finishUpdate(false, "Installation failed: " + String(last.error || "check the service logs."));
+                return;
+            }
+            finishUpdate(true, "NearDrop " + serviceVersion + " installed. Service and widget files are up to date; the new widget loads when DMS reloads the plugin.");
             return;
         }
         if (fresh && last.running === false && last.ok === false) {
             finishUpdate(false, "Installation failed: " + String(last.error || "check the service logs."));
             return;
         }
-        var serviceVersion = normalizeVersion(data.version);
-        var filesReady = plugin.complete === true && normalizeVersion(plugin.version) === serviceVersion;
-        var targetReady = updateTarget !== "" && serviceVersion === updateTarget;
-        var confirmed = fresh && last.running === false && last.ok === true;
-        if (filesReady && targetReady && (confirmed || last.ok !== false)) {
-            finishUpdate(true, "NearDrop " + serviceVersion + " installed. Service and widget files are up to date; the new widget loads when DMS reloads the plugin.");
+        if (info.installing === true || last.running === true) {
+            updateAccepted = true;
+            return;
         }
     }
 
@@ -863,7 +868,7 @@ PluginComponent {
         }, 20000);
     }
 
-    // Appearance: accent hue, corner roundness, glow, motion, star trails, tab animation.
+    // Appearance: accent hue, corner roundness, stars, motion, star trails.
     function setAppearance(patch) {
         if (!patch || typeof patch !== "object")
             return;
@@ -1042,7 +1047,6 @@ PluginComponent {
             appearGlow: root.appearGlow
             appearMotion: root.appearMotion
             appearTrail: root.appearTrail
-            appearTabAnimation: root.appearTabAnimation
             cornerAmount: root.appearCorners
             accentColor: root.appearAccent
             viewportHeight: 500

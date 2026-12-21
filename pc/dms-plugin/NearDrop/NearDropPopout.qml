@@ -21,7 +21,6 @@ PopoutComponent {
     property bool appearGlow: true
     property bool appearMotion: true
     property bool appearTrail: true
-    property bool appearTabAnimation: true
     property real cornerAmount: 0.5
     property color accentColor: Theme.primary
     property real viewportHeight: 500
@@ -64,8 +63,6 @@ PopoutComponent {
 
     readonly property var safeStatus: status || ({})
     readonly property var appearanceInfo: safeStatus.appearance || ({})
-    readonly property bool animationsOn: appearMotion && !Theme.reduceMotion
-    readonly property bool glowOn: appearGlow && appearMotion && !Theme.reduceMotion
     readonly property real cornerScale: 0.35 + Math.max(0.0, Math.min(1.0, cornerAmount)) * 1.3
     readonly property real cornerRadiusL: Math.round(Theme.cornerRadiusL * cornerScale)
     readonly property real cornerRadiusM: Math.round(Theme.cornerRadiusM * cornerScale)

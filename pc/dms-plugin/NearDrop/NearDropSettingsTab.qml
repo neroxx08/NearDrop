@@ -52,10 +52,8 @@ Item {
     readonly property real starsValue: Math.max(0.3, Math.min(1.5, Number(appearanceInfo.stars !== undefined && appearanceInfo.stars !== null ? appearanceInfo.stars : 1.0)))
     readonly property real speedValue: Math.max(0.5, Math.min(1.6, Number(appearanceInfo.speed !== undefined && appearanceInfo.speed !== null ? appearanceInfo.speed : 1.0)))
     readonly property real cornersValue: Math.max(0.0, Math.min(1.0, Number(appearanceInfo.corners !== undefined && appearanceInfo.corners !== null ? appearanceInfo.corners : 0.5)))
-    readonly property bool glowOn: appearanceInfo.glow !== false
     readonly property bool motionOn: appearanceInfo.motion !== false
     readonly property bool trailOn: appearanceInfo.trail !== false
-    readonly property bool tabAnimOn: appearanceInfo.tab_animation !== false
     readonly property var accentPresets: [
         { id: "ocean", label: "Ocean", color: "#4CC5F2" },
         { id: "violet", label: "Violet", color: "#9678FF" },
@@ -964,15 +962,6 @@ Item {
 
                     DButton {
                         width: parent.width
-                        text: "Glow effects: " + (tab.glowOn ? "on" : "off")
-                        iconName: tab.glowOn ? "toggle_on" : "toggle_off"
-                        variant: "tonal"
-                        buttonHeight: 36
-                        enabled: tab.online
-                        onClicked: tab.applyAppearance({ "glow": !tab.glowOn })
-                    }
-                    DButton {
-                        width: parent.width
                         text: "Animations: " + (tab.motionOn ? "on" : "off")
                         iconName: tab.motionOn ? "toggle_on" : "toggle_off"
                         variant: "tonal"
@@ -988,15 +977,6 @@ Item {
                         buttonHeight: 36
                         enabled: tab.online
                         onClicked: tab.applyAppearance({ "trail": !tab.trailOn })
-                    }
-                    DButton {
-                        width: parent.width
-                        text: "Tab animation: " + (tab.tabAnimOn ? "on" : "off")
-                        iconName: tab.tabAnimOn ? "toggle_on" : "toggle_off"
-                        variant: "tonal"
-                        buttonHeight: 36
-                        enabled: tab.online
-                        onClicked: tab.applyAppearance({ "tab_animation": !tab.tabAnimOn })
                     }
 
                     StyledText {
