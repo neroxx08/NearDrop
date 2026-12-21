@@ -192,18 +192,20 @@ object IslandSupport {
         val showSize = AppSettings.islandShowSize && sizeLabel.isNotBlank()
         val ticker = if (showSize) "$ask · $sizeLabel" else ask
         val content = if (showSize) sizeLabel else summary.take(40)
+        // Folded island only has room for a short title; the expanded card keeps the full name.
+        val folded = "Request"
         // Hidden actions register the PendingIntents in the bundle used by the island text buttons.
         return islandBuilder(app, ticker)
             .addHiddenAction(allowAction)
             .addHiddenAction(denyAction)
-            .setBaseInfo(title = ask, content = ticker, pictureKey = ISLAND_PIC, type = 2)
+            .setBaseInfo(title = ask, content = content, pictureKey = ISLAND_PIC, type = 2)
             .setTextButtons(allowAction, denyAction)
             .setSmallIsland(ISLAND_PIC)
             .setBigIslandInfo(
                 left = ImageTextInfoLeft(
                     type = 1,
                     picInfo = PicInfo(type = 1, pic = ISLAND_PIC),
-                    textInfo = TextInfo(title = ask, content = content),
+                    textInfo = TextInfo(title = folded, content = content),
                 ),
             )
             .setIslandConfig(
@@ -267,16 +269,17 @@ object IslandSupport {
             bgColor = DENY_TONAL, bgColorDark = DENY_TONAL_DARK,
             titleColor = DENY_ON_TONAL, titleColorDark = DENY_ON_TONAL_DARK,
         )
+        // Folded island uses the short title; expanded shows the full sentence plus details.
         return islandBuilder(app, title)
             .addHiddenAction(dismissAction)
-            .setBaseInfo(title = title, content = details, pictureKey = ISLAND_CHECK_PIC, type = 2)
+            .setBaseInfo(title = doneTitle, content = details, pictureKey = ISLAND_CHECK_PIC, type = 2)
             .setSmallIsland(ISLAND_CHECK_PIC)
             .setTextButtons(dismissAction)
             .setBigIslandInfo(
                 left = ImageTextInfoLeft(
                     type = 1,
                     picInfo = PicInfo(type = 1, pic = ISLAND_CHECK_PIC),
-                    textInfo = TextInfo(title = doneTitle, content = details.take(60)),
+                    textInfo = TextInfo(title = title, content = details.take(60)),
                 ),
             )
             .setIslandConfig(

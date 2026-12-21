@@ -207,6 +207,7 @@ fun SendFlowScreen(
     var checkingPreflight by remember { mutableStateOf(false) }
     var activeJobId by remember { mutableStateOf<String?>(null) }
     var failedJobId by remember { mutableStateOf<String?>(null) }
+    var errorDenied by remember { mutableStateOf(false) }
     val trackedItem = activeJobId?.let { id -> TransferManager.items.firstOrNull { it.id == id } }
 
     val appear = remember { Animatable(0f) }
@@ -290,12 +291,16 @@ fun SendFlowScreen(
                 onSent()
                 failedJobId = null
                 activeJobId = null
+                errorDenied = false
             }
             TransferStatus.Failed -> {
                 awaitingApproval = false
                 pausedByUser = false
                 errorMessage = item.error?.takeIf { it.isNotBlank() }
                     ?: "Could not send. Check the Wi-Fi and try again."
+                errorDenied = item.error.orEmpty().let { err ->
+                    err.contains("denied", ignoreCase = true) || err.contains("declined", ignoreCase = true)
+                }
                 phase = FlowPhase.Error
                 haptics.error()
                 failedJobId = item.id
@@ -304,6 +309,7 @@ fun SendFlowScreen(
                 awaitingApproval = false
                 pausedByUser = false
                 errorMessage = "Transfer cancelled."
+                errorDenied = false
                 phase = FlowPhase.Error
                 haptics.error()
                 failedJobId = null
@@ -336,6 +342,7 @@ fun SendFlowScreen(
             haptics.sendStart()
             val check = withContext(Dispatchers.IO) { Preflight.check(context, files, dest) }
             preflight = check
+            errorDenied = false
             if (!check.ok) {
                 errorMessage = check.problems.joinToString("\n").ifBlank {
                     "Check the Wi-Fi and try again."
@@ -456,6 +463,7 @@ fun SendFlowScreen(
 
                     FlowPhase.Error -> ErrorContent(
                         message = errorMessage,
+                        denied = errorDenied,
                         canRetry = target != null,
                         onClose = onClose,
                         onRetry = {
@@ -463,6 +471,7 @@ fun SendFlowScreen(
                             if (failed != null) {
                                 failedJobId = null
                                 errorMessage = null
+                                errorDenied = false
                                 progressFlow.value = null
                                 speedBytesPerSec = 0.0
                                 etaSeconds = null
@@ -1560,6 +1569,7 @@ private fun SuccessContent(
 @Composable
 private fun ErrorContent(
     message: String?,
+    denied: Boolean,
     canRetry: Boolean,
     onClose: () -> Unit,
     onRetry: () -> Unit,
@@ -1600,7 +1610,7 @@ private fun ErrorContent(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "Send failed",
+                        text = if (denied) "Denied" else "Send failed",
                         style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )

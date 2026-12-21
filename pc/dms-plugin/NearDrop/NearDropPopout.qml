@@ -339,8 +339,8 @@ PopoutComponent {
         var key = text.toLowerCase();
         if (key.indexOf("blocked") >= 0)
             return "Blocked on the phone.";
-        if (key.indexOf("declined") >= 0)
-            return "Declined on the phone.";
+        if (key.indexOf("declined") >= 0 || key.indexOf("denied") >= 0)
+            return "Denied on the phone.";
         if (key.indexOf("expired") >= 0)
             return "The request expired on the phone. Try again.";
         if (key.indexOf("no answer") >= 0)
@@ -412,7 +412,7 @@ PopoutComponent {
             return "Sending to " + (sendJob.to || "phone");
         }
         if (sendJob.error)
-            return "Could not send";
+            return /declined|denied|refus/i.test(String(sendJob.error)) ? "Denied" : "Could not send";
         return "Sent to " + (sendJob.to || "phone");
     }
 

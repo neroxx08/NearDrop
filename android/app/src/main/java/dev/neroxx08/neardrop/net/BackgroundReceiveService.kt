@@ -47,8 +47,8 @@ class BackgroundReceiveService : Service() {
         AndroidReceiver.onRequest = { request -> onRequest(request) }
         AndroidReceiver.onRequestResolved = { id -> onRequestResolved(id) }
         AndroidReceiver.onTransferUpdate = { progress -> updateTransferNotification(progress) }
-        AndroidReceiver.onTransferFinished = {
-            updateStatusNotification(AndroidReceiver.transfer)
+        AndroidReceiver.onTransferFinished = { progress ->
+            updateStatusNotification(progress)
             TransferOverlay.onProgressEnded()
         }
         // A request that arrived while the app was open must still show in the island

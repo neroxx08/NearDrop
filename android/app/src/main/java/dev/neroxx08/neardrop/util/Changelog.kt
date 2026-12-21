@@ -13,6 +13,17 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.4",
+            summary = "Beta 1.5.1-beta.4 fixes the Hyper Island card texts and shows Denied when the receiver refuses a transfer.",
+            changes = listOf(
+                "Hyper Island: the folded file card shows File received (not cut), and the expanded card shows Transfer finished successfully with the details.",
+                "Hyper Island: the folded request shows Request (not cut). The expanded request no longer repeats NearDrop request: the title shows NearDrop request and the second line shows only the file size.",
+                "Hyper Island: when a transfer finishes, the status notification no longer stays at Receiving… 100% under the final bubble; it returns to NearDrop is ready.",
+                "Denied instead of Failed: when the receiver refuses a transfer (Accept / Deny or Block answered Deny), the send screen and the Transfers list show Denied with the message The receiver denied the transfer.",
+                "Beta build 1.5.1-beta.4 (Android versionCode 71; Linux service, CLI and widget 1.5.1-beta.8 also show Denied when the phone refuses a transfer).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.3",
             summary = "Beta 1.5.1-beta.3 reworks the background receive cards on Hyper Island and adds a compact card over other apps when there is no Hyper Island.",
             changes = listOf(

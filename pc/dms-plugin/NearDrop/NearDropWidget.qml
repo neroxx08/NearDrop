@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.5.1-beta.7"
+    readonly property string pluginVersion: "1.5.1-beta.8"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -100,6 +100,7 @@ PluginComponent {
     readonly property bool doneFresh: Number(lastDoneInfo.at || 0) > 0 && (nowSec - Number(lastDoneInfo.at)) < 4.5
     readonly property bool sentFresh: sendInfo.done === true && Number(sendInfo.finished_at || 0) > 0 && (nowSec - Number(sendInfo.finished_at)) < 4.5
     readonly property bool sendErrorFresh: !!sendInfo.error && Number(sendInfo.finished_at || 0) > 0 && (nowSec - Number(sendInfo.finished_at)) < 6
+    readonly property bool sendDeniedNow: sendErrorFresh && /declined|denied|refus/i.test(String(sendInfo.error || ""))
     readonly property bool prepareActive: prepareInfo.active === true
     readonly property bool offline: hasStatus && !online
 
@@ -123,6 +124,8 @@ PluginComponent {
             return sendWaitingNow ? "waiting" : "sending";
         if (requestList.length > 0)
             return "request";
+        if (sendDeniedNow)
+            return "denied";
         if (sendErrorFresh)
             return "error";
         if (sentFresh)
@@ -149,6 +152,8 @@ PluginComponent {
             return "notifications";
         case "error":
             return "error";
+        case "denied":
+            return "block";
         case "sent":
         case "received":
             return "check_circle";
@@ -177,6 +182,8 @@ PluginComponent {
             return "NearDrop request";
         case "error":
             return "Failed";
+        case "denied":
+            return "Denied";
         case "sent":
             return "Sent";
         case "received":
@@ -196,6 +203,8 @@ PluginComponent {
             return Theme.onSurfaceVariant;
         case "error":
             return Theme.error;
+        case "denied":
+            return Theme.warning;
         case "sent":
         case "received":
             return Theme.success;
@@ -211,7 +220,7 @@ PluginComponent {
     readonly property bool stateBlink: activity === "request"
     readonly property bool stateBusy: activity === "receiving" || activity === "sending"
     readonly property bool stateAttention: activity === "request" || activity === "ready" || activity === "waiting"
-    readonly property bool stateActive: activity === "receiving" || activity === "sending" || activity === "request" || activity === "sent" || activity === "received" || activity === "ready"
+    readonly property bool stateActive: activity === "receiving" || activity === "sending" || activity === "request" || activity === "sent" || activity === "received" || activity === "ready" || activity === "denied"
 
     // Bar pill state: update phases reuse the same pill, so the widget never
     // has to replace itself while a transfer or an update is running.

@@ -11,6 +11,7 @@ import dev.neroxx08.neardrop.net.NearDropAuthException
 import dev.neroxx08.neardrop.net.NearDropBlockedException
 import dev.neroxx08.neardrop.net.NearDropCancelledException
 import dev.neroxx08.neardrop.net.NearDropClient
+import dev.neroxx08.neardrop.net.NearDropDeclinedException
 import dev.neroxx08.neardrop.net.NearDropException
 import dev.neroxx08.neardrop.net.NearDropOffsetMismatchException
 import kotlinx.coroutines.Dispatchers
@@ -100,7 +101,7 @@ class HttpTransferService(private val context: Context) : TransferService {
             }
             return when (reply.status) {
                 "blocked" -> throw NearDropException("This device blocked your transfer.")
-                "denied" -> throw NearDropException("Transfer declined on this device.")
+                "denied" -> throw NearDropDeclinedException()
                 "allowed" -> accepted(reply.token, reply.id)
                 "pending" -> {
                     val outcome = NearDropClient.waitForRequest(
@@ -114,7 +115,7 @@ class HttpTransferService(private val context: Context) : TransferService {
                     when (outcome?.status) {
                         "allowed" -> accepted(outcome.token, reply.id)
                         "blocked" -> throw NearDropException("This device blocked your transfer.")
-                        "denied" -> throw NearDropException("Transfer declined on this device.")
+                        "denied" -> throw NearDropDeclinedException()
                         "expired" -> throw NearDropException("The request expired on the device. Try again.")
                         else -> throw NearDropException(
                             "No answer from the device. Allow the transfer on the other device and try again.",

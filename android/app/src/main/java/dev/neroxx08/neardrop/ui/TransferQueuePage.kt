@@ -128,13 +128,16 @@ private fun TransferQueueCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
+            val denied = item.status == TransferStatus.Failed &&
+                (item.error.orEmpty().contains("denied", ignoreCase = true) ||
+                    item.error.orEmpty().contains("declined", ignoreCase = true))
             NdTag(
                 text = when (item.status) {
                     TransferStatus.Queued -> "Queued"
                     TransferStatus.Running -> "Sending"
                     TransferStatus.Paused -> "Paused"
                     TransferStatus.Completed -> "Sent"
-                    TransferStatus.Failed -> "Failed"
+                    TransferStatus.Failed -> if (denied) "Denied" else "Failed"
                     TransferStatus.Cancelled -> "Cancelled"
                 },
                 containerColor = when (item.status) {

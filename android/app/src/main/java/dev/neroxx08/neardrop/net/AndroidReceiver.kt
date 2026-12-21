@@ -220,7 +220,7 @@ object AndroidReceiver {
     @Volatile
     var onTransferUpdate: ((TransferProgress) -> Unit)? = null
     @Volatile
-    var onTransferFinished: (() -> Unit)? = null
+    var onTransferFinished: ((TransferProgress) -> Unit)? = null
 
     private const val REQUEST_TIMEOUT_MS = 60_000L
     private const val REQUEST_ALLOW_MS = 180_000L
@@ -1233,8 +1233,10 @@ object AndroidReceiver {
             trSpeed = 0.0
             trLastEmit = 0L
         }
-        mainHandler.post { transfer = TransferProgress() }
-        onTransferFinished?.invoke()
+        val finished = TransferProgress()
+        mainHandler.post { transfer = finished }
+        // Pass the final inactive snapshot: the HTTP thread must not read a stale active one.
+        onTransferFinished?.invoke(finished)
     }
 
     private fun loadPreview(context: Context, item: ReceivedItem) {

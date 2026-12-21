@@ -62,6 +62,9 @@ class NearDropAuthException(message: String) : NearDropException(message)
 
 class NearDropBlockedException(message: String) : NearDropException(message)
 
+/** The receiver explicitly refused the transfer. */
+class NearDropDeclinedException(message: String = "The receiver denied the transfer.") : NearDropException(message)
+
 /** The user paused or cancelled a transfer. */
 class NearDropCancelledException : NearDropException("Transfer cancelled.")
 
@@ -553,7 +556,7 @@ object NearDropClient {
                 errorCode == "blocked" -> throw NearDropBlockedException("This device blocked your transfer.")
                 status == 401 || (status == 403 && errorCode == "approval_required") ->
                     throw NearDropAuthException("Access expired. Ask this device again.")
-                status == 403 -> throw NearDropException("Transfer declined on this device.")
+                status == 403 || errorCode == "denied" -> throw NearDropDeclinedException()
                 else -> throw NearDropException("Could not send ($status). Try again.")
             }
         } catch (e: NearDropException) {
