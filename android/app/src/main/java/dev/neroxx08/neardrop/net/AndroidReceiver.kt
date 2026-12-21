@@ -228,6 +228,7 @@ object AndroidReceiver {
 
     private const val REQUEST_TIMEOUT_MS = 60_000L
     private const val REQUEST_ALLOW_MS = 180_000L
+    private const val BATCH_HOLD_MS = 6_000L
     private val requestLock = Any()
     private val requests = HashMap<String, RequestRecord>()
     private val batchLock = Any()
@@ -512,7 +513,7 @@ object AndroidReceiver {
                             respond(output, 500, """{"error":"write"}""")
                             return
                         }
-                        finishTransferState()
+                        finishTransferState(keepForBatch = noteBatchFileDone(batchId, batchIndex, batchTotal))
                         val saved = try {
                             saveFolderArchive(context, tempZip, displayName, from)
                         } catch (_: Throwable) {
@@ -676,7 +677,7 @@ object AndroidReceiver {
                             batchDone[batchId] = (batchDone[batchId] ?: 0L) + bytesWritten
                         }
                     }
-                    finishTransferState()
+                    finishTransferState(keepForBatch = noteBatchFileDone(batchId, batchIndex, batchTotal))
                     val summary = recordTransferDone(bytesWritten, 1, batchId)
                     val item = ReceivedItem(
                         id = UUID.randomUUID().toString(),
@@ -1129,7 +1130,10 @@ object AndroidReceiver {
                 etaSec = -1L,
             )
         }
-        mainHandler.post { cancelArrivalFlush(batchId) }
+        mainHandler.post {
+            cancelArrivalFlush(batchId)
+            mainHandler.removeCallbacks(endHeldBatch)
+        }
         synchronized(summaryLock) {
             val freshBatch = batchId.isNotBlank() && batchId != sumBatchId
             val freshSingle = batchId.isBlank() && (sumFiles > 0 || now - sumLastAt > 20_000L)
@@ -1231,13 +1235,41 @@ object AndroidReceiver {
         onTransferUpdate?.invoke(value)
     }
 
-    private fun finishTransferState() {
+    // Batches of several files are held until the last file lands (or 6 s of quiet)
+    // and then reported once for the whole total. Main thread only.
+    private val batchFilesLock = Any()
+    private val batchFilesDone = HashMap<String, MutableSet<Int>>()
+    private val endHeldBatch = Runnable { finishTransferState() }
+
+    /** Records a finished upload in its batch; true when more files of the batch are still expected. */
+    private fun noteBatchFileDone(batchId: String, batchIndex: Int, batchTotal: Int): Boolean {
+        if (batchId.isBlank() || batchTotal <= 1) return false
+        synchronized(batchFilesLock) {
+            val done = batchFilesDone.getOrPut(batchId) { HashSet() }
+            done.add(batchIndex)
+            if (done.size >= batchTotal) {
+                batchFilesDone.remove(batchId)
+                return false
+            }
+            return true
+        }
+    }
+
+    private fun finishTransferState(keepForBatch: Boolean = false) {
         synchronized(progressLock) {
             trLastTime = 0L
             trLastBytes = 0L
             trSpeed = 0.0
             trLastEmit = 0L
         }
+        if (keepForBatch) {
+            // Another file of the same batch is coming: keep the island on screen
+            // instead of removing it and showing it again between files.
+            mainHandler.removeCallbacks(endHeldBatch)
+            mainHandler.postDelayed(endHeldBatch, BATCH_HOLD_MS)
+            return
+        }
+        mainHandler.removeCallbacks(endHeldBatch)
         val finished = TransferProgress()
         mainHandler.post { transfer = finished }
         // Pass the final inactive snapshot: the HTTP thread must not read a stale active one.

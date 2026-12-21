@@ -227,10 +227,18 @@ object IslandSupport {
         if (!isActive(app)) return null
         val accent = accent(AppSettings.islandAccent)
         val shortDetail = detail.take(60)
-        return islandBuilder(app, "NearDrop · $title")
+        // Keep the ticker fixed during the transfer so HyperOS updates the same island
+        // instead of seeing a new ticker on every progress step.
+        return islandBuilder(app, "NearDrop")
             .setBaseInfo(title = title, content = shortDetail, pictureKey = ISLAND_PIC, type = 2)
             .setProgressBar(progress = percent, color = accent.accent)
-            .setSmallIslandCircularProgress(pictureKey = ISLAND_PIC, progress = percent, color = accent.accent)
+            // Ring starts at the top and fills to the right (clockwise).
+            .setSmallIslandCircularProgress(
+                pictureKey = ISLAND_PIC,
+                progress = percent,
+                color = accent.accent,
+                isCCW = true,
+            )
             .setBigIslandInfo(
                 left = ImageTextInfoLeft(
                     type = 1,
@@ -238,7 +246,11 @@ object IslandSupport {
                     textInfo = TextInfo(title = title, content = shortDetail),
                 ),
                 progressText = ProgressTextInfo(
-                    progressInfo = CircularProgressInfo(progress = percent, colorReach = accent.accent),
+                    progressInfo = CircularProgressInfo(
+                        progress = percent,
+                        colorReach = accent.accent,
+                        isCCW = true,
+                    ),
                 ),
             )
             .setIslandConfig(

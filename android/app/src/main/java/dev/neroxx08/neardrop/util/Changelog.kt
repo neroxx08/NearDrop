@@ -13,6 +13,16 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.7",
+            summary = "Beta 1.5.1-beta.7 keeps the Hyper Island visible for the whole transfer and turns the progress ring clockwise from the top.",
+            changes = listOf(
+                "Hyper Island: during a multi-file send, the island no longer disappears and reappears between files. It stays on screen until the last file of the batch arrives (or 6 s after the last file if the sender stops).",
+                "Hyper Island: the ticker stays fixed during the transfer, so HyperOS updates the same island instead of flashing it on each progress step.",
+                "Hyper Island: the folded progress ring and the expanded ring now start at the top and fill to the right (clockwise).",
+                "Beta build 1.5.1-beta.7 (Android versionCode 74).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.6",
             summary = "Beta 1.5.1-beta.6 shows one received notification for the whole batch instead of one notification per file.",
             changes = listOf(
