@@ -1,0 +1,51 @@
+name: Release Android 1.5.1-beta.5
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.5.1-beta.5.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync payload
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/payload.tar.gz 'https://tmpfiles.org/dl/1797875359.6932f5c7370b5028/wrA6kheUjS4T/nd-payload-1.5.1-beta.5.tar.gz'
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          test -f /tmp/payload/android/app/build.gradle.kts
+          test -f /tmp/payload/android/build.gradle.kts
+          test ! -e /tmp/payload/android/app/src/main/java/dev/neroxx08/neardrop/ui/TransferOverlay.kt
+          rsync -a --delete --exclude .git --exclude .github --exclude android/app/build --exclude android/build --exclude android/.gradle --exclude pc/__pycache__ /tmp/payload/ ./
+          test -f android/app/build.gradle.kts
+          test -f android/build.gradle.kts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release Android 1.5.1-beta.5: remove overlay, use notifications without Hyper Island'
+            git push origin main
+          fi
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-android-1.5.1-beta.5.apk 'https://tmpfiles.org/dl/1797875360.84f36af6fdfe00a9/wGA6kfeBjKNS/neardrop-android-1.5.1-beta.5.apk'
+          echo 'e24c081fc28746eb60bef080652be28fc297ab632bec4953de66821ccefcecf5  /tmp/NearDrop-android-1.5.1-beta.5.apk' | sha256sum -c -
+          cat > /tmp/notes.md <<'EOF'
+          NearDrop for Android 1.5.1-beta.5 (versionCode 72).
+
+          - The floating card over other apps (request, receiving progress, File received) is removed. It caused display bugs.
+          - Without Hyper Island, background receiving now uses notifications only: a request notification with Accept and Deny, a progress notification (Receiving… with percentage, speed and time left) and a File received notification with Open and Dismiss.
+          - The Display over other apps permission is now only used for the receive star animation.
+
+          APK: `NearDrop-android-1.5.1-beta.5.apk`
+          SHA-256: `e24c081fc28746eb60bef080652be28fc297ab632bec4953de66821ccefcecf5`
+          EOF
+          gh release create android-v1.5.1-beta.5 /tmp/NearDrop-android-1.5.1-beta.5.apk --target main --title 'NearDrop for Android 1.5.1-beta.5' --notes-file /tmp/notes.md --prerelease --latest=false
