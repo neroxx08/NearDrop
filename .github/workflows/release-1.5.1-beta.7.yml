@@ -1,0 +1,50 @@
+name: Release Android 1.5.1-beta.7
+on:
+  push:
+    paths:
+      - '.github/workflows/release-1.5.1-beta.7.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Sync payload
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/payload.tar.gz 'https://tmpfiles.org/dl/1797877692.ec38a8a9fadb3e42/wBAQkBlVAZow/nd-payload-1.5.1-beta.7.tar.gz'
+          rm -rf /tmp/payload && mkdir -p /tmp/payload
+          tar -xzf /tmp/payload.tar.gz -C /tmp/payload
+          test -f /tmp/payload/android/app/build.gradle.kts
+          test -f /tmp/payload/android/build.gradle.kts
+          rsync -a --delete --exclude .git --exclude .github --exclude android/app/build --exclude android/build --exclude android/.gradle --exclude pc/__pycache__ /tmp/payload/ ./
+          test -f android/app/build.gradle.kts
+          test -f android/build.gradle.kts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'Release Android 1.5.1-beta.7: steady Hyper Island and clockwise progress ring'
+            git push origin main
+          fi
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/NearDrop-android-1.5.1-beta.7.apk 'https://tmpfiles.org/dl/1797877693.4d6c0a60f5389759/wuA0kVlnAG0C/neardrop-android-1.5.1-beta.7.apk'
+          echo 'fce01baeaa3a36b86225d37445d57585cca9b1ccee864be5b44b7454eb6482aa  /tmp/NearDrop-android-1.5.1-beta.7.apk' | sha256sum -c -
+          cat > /tmp/notes.md <<'EOF'
+          NearDrop for Android 1.5.1-beta.7 (versionCode 74).
+
+          - Hyper Island: during a multi-file send, the island no longer disappears and reappears between files. It stays on screen until the last file of the batch arrives (or 6 s after the last file if the sender stops).
+          - Hyper Island: the ticker stays fixed during the transfer, so HyperOS updates the same island instead of flashing it on each progress step.
+          - Hyper Island: the folded progress ring and the expanded ring now start at the top and fill to the right (clockwise).
+
+          APK: `NearDrop-android-1.5.1-beta.7.apk`
+          SHA-256: `fce01baeaa3a36b86225d37445d57585cca9b1ccee864be5b44b7454eb6482aa`
+          EOF
+          gh release create android-v1.5.1-beta.7 /tmp/NearDrop-android-1.5.1-beta.7.apk --target main --title 'NearDrop for Android 1.5.1-beta.7' --notes-file /tmp/notes.md --prerelease --latest=false
