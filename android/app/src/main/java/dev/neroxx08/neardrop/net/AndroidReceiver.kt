@@ -171,6 +171,28 @@ object AndroidReceiver {
     var transfer by mutableStateOf(TransferProgress())
         private set
 
+    /** True only while MainActivity is resumed. A foreground service keeps the process
+     *  importance high, so process importance cannot tell whether the UI is on screen. */
+    @Volatile
+    private var uiVisible = false
+
+    /** Background service hooks when the app goes to background or comes back on screen. */
+    @Volatile
+    var onUiHidden: (() -> Unit)? = null
+    @Volatile
+    var onUiShown: (() -> Unit)? = null
+
+    /** Called by MainActivity from onResume (true) and onPause (false). */
+    fun setUiVisible(visible: Boolean) {
+        if (uiVisible == visible) return
+        uiVisible = visible
+        mainHandler.post {
+            if (visible) onUiShown?.invoke() else onUiHidden?.invoke()
+        }
+    }
+
+    fun isUiVisible(): Boolean = uiVisible
+
     /** Background service hooks. */
     @Volatile
     var onRequest: ((IncomingRequest) -> Unit)? = null

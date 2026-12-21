@@ -1,7 +1,6 @@
 package dev.neroxx08.neardrop.net
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -46,6 +45,12 @@ class BackgroundReceiveService : Service() {
         AndroidReceiver.onRequestResolved = { id -> cancelRequestNotification(id) }
         AndroidReceiver.onTransferUpdate = { progress -> updateTransferNotification(progress) }
         AndroidReceiver.onTransferFinished = { updateStatusNotification(AndroidReceiver.transfer) }
+        // A request that arrived while the app was open must still show in the island
+        // (and as a notification) when the user leaves the app before answering it.
+        AndroidReceiver.onUiHidden = {
+            AndroidReceiver.pendingRequests.toList().forEach { request -> onRequest(request) }
+        }
+        AndroidReceiver.onUiShown = { cancelAllRequestNotifications() }
         createChannels()
         running = true
         val started = runCatching { startInForeground() }.isSuccess
@@ -96,6 +101,8 @@ class BackgroundReceiveService : Service() {
         AndroidReceiver.onRequestResolved = null
         AndroidReceiver.onTransferUpdate = null
         AndroidReceiver.onTransferFinished = null
+        AndroidReceiver.onUiHidden = null
+        AndroidReceiver.onUiShown = null
         AndroidReceiver.setBackgroundActive(false)
         super.onDestroy()
     }
@@ -289,6 +296,16 @@ class BackgroundReceiveService : Service() {
         }
     }
 
+    private fun cancelAllRequestNotifications() {
+        val ids = synchronized(requestNotificationIds) {
+            val list = requestNotificationIds.values.toList()
+            requestNotificationIds.clear()
+            list
+        }
+        val manager = NotificationManagerCompat.from(this)
+        ids.forEach { id -> runCatching { manager.cancel(id) } }
+    }
+
     private fun formatSpeed(bytesPerSec: Long): String {
         if (bytesPerSec <= 0L) return ""
         val kb = bytesPerSec / 1024.0
@@ -380,11 +397,7 @@ class BackgroundReceiveService : Service() {
         )
     }
 
-    private fun isAppInForeground(): Boolean {
-        val info = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(info)
-        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-    }
+    private fun isAppInForeground(): Boolean = AndroidReceiver.isUiVisible()
 
     companion object {
         const val ACTION_START = "dev.neroxx08.neardrop.action.START_BACKGROUND"

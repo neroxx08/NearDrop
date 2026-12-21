@@ -12,13 +12,18 @@ Item {
     property real iconPx: 16
     property real textPx: 12
     property string iconName: "send"
+    // When set, the NearDrop app icon is drawn instead of the Material glyph.
+    property string iconSource: ""
     property string label: "NearDrop"
     property color accentColor: Theme.primary
     property bool busy: false
     property bool attention: false
     property bool active: false
+    // Request state: the pill content blinks in white with the "Request" label.
+    property bool blink: false
     property string stateKey: ""
     property bool dragging: false
+    property real blinkAlpha: 1.0
 
     signal urlsDropped(var urls)
     signal dragHoverStarted()
@@ -58,7 +63,7 @@ Item {
         }
     }
     Behavior on implicitWidth {
-        enabled: !Theme.reduceMotion
+        enabled: !Theme.reduceMotion && !pill.blink
         NumberAnimation {
             duration: Theme.expressiveDurations.expressiveFastSpatial
             easing.type: Easing.OutCubic
@@ -72,11 +77,38 @@ Item {
         }
     }
 
+    // Blink for an incoming request: the icon and the "Request" label flash white.
+    SequentialAnimation {
+        running: pill.blink && pill.visible && !Theme.reduceMotion
+        loops: Animation.Infinite
+        onRunningChanged: {
+            if (!running)
+                pill.blinkAlpha = 1.0;
+        }
+        NumberAnimation {
+            target: pill
+            property: "blinkAlpha"
+            from: 1.0
+            to: 0.18
+            duration: 520
+            easing.type: Easing.InOutSine
+        }
+        NumberAnimation {
+            target: pill
+            property: "blinkAlpha"
+            from: 0.18
+            to: 1.0
+            duration: 520
+            easing.type: Easing.InOutSine
+        }
+    }
+
     Item {
         id: contentRoot
         anchors.centerIn: parent
         width: pill.layoutWidth
         height: pill.layoutHeight
+        opacity: pill.blink ? pill.blinkAlpha : 1.0
         scale: pill.dragging ? 1.06 : 1.0
 
         Behavior on scale {
@@ -161,8 +193,7 @@ Item {
         y: contentRoot.y + (pill.vertical ? 0 : (contentRoot.height - height) / 2)
         z: 2
         scale: 1.0
-
-        readonly property bool shown: pill.vertical ? vIconBox.visible : hIconBox.visible
+        opacity: pill.blink ? pill.blinkAlpha : 1.0
 
         Rectangle {
             id: halo
@@ -174,7 +205,7 @@ Item {
             border.width: 1.5
             border.color: pill.shownAccent
             opacity: 0
-            visible: (pill.busy || pill.attention) && !Theme.reduceMotion
+            visible: (pill.busy || (pill.attention && !pill.blink)) && !Theme.reduceMotion
 
             SequentialAnimation on opacity {
                 loops: Animation.Infinite
@@ -197,6 +228,7 @@ Item {
         DIcon {
             id: glyph
             anchors.centerIn: parent
+            visible: pill.iconSource.length === 0
             name: pill.iconName
             size: pill.iconPx
             color: pill.shownAccent
@@ -213,6 +245,20 @@ Item {
                         glyph.rotation = 0;
                 }
             }
+        }
+
+        // NearDrop app icon (same art as the Android launcher icon).
+        Image {
+            visible: pill.iconSource.length > 0
+            anchors.centerIn: parent
+            width: Math.ceil(pill.iconPx) + 2
+            height: width
+            source: pill.iconSource
+            sourceSize.width: 128
+            sourceSize.height: 128
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
         }
 
         SequentialAnimation {
@@ -237,7 +283,7 @@ Item {
     }
 
     onStateKeyChanged: {
-        if (stateKey.length > 0 && visible && !Theme.reduceMotion)
+        if (stateKey.length > 0 && visible && !Theme.reduceMotion && !pill.blink)
             popAnim.restart();
     }
 

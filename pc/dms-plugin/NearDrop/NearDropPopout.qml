@@ -4,8 +4,8 @@ import qs.Common
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
-// NearDrop popout: Material 3 Expressive tabs (Send, Receive, optional Device,
-// Settings) with a sliding pill indicator and a live notice strip.
+// NearDrop popout: Android-like layout with a bottom navigation bar
+// (Send, Receive, optional Device, Settings), a notice strip and pages.
 PopoutComponent {
     id: pop
 
@@ -33,21 +33,11 @@ PopoutComponent {
     property string nameDraft: ""
     property bool nameDirty: false
 
-    // First-run device check (capabilities loading + summary).
+    // PC capability check (Settings -> This PC)
     property var capabilitiesData: ({})
     property bool capabilitiesLoading: false
     property string capabilitiesError: ""
     property bool capabilitiesChecked: true
-    property bool deviceCheckOpen: false
-    property bool deviceCheckAutoOpened: false
-    property var checkItems: []
-    property var checkProtocols: []
-    property int checkRevealed: 0
-    property bool checkFinished: false
-    property bool checkFailed: false
-    readonly property real checkProgress: checkItems.length > 0
-        ? Math.min(1, checkRevealed / checkItems.length)
-        : (checkFinished ? 1 : 0)
 
     signal resolveRequest(string id, string decision)
     signal trustDevice(string deviceId, string name, string kind, string decision)
@@ -85,6 +75,7 @@ PopoutComponent {
         if (patch && typeof patch === "object")
             setAppearance(patch);
     }
+
     readonly property var transfer: safeStatus.transfer || ({})
     readonly property var sendJob: safeStatus.send || ({})
     readonly property var lastDone: safeStatus.last_done || ({})
@@ -127,15 +118,18 @@ PopoutComponent {
 
     headerText: "NearDrop"
     detailsText: online
-        ? "AirDrop-like transfers between this PC and Android over Wi-Fi."
-        : "NearDrop service is offline. Start it: systemctl --user start neardropd. Not installed? Run ./install.sh, then ./install.sh doctor."
+        ? (deviceName + (addresses.length > 0 ? " · " + addresses.join(", ") : "") + " · " + version)
+        : "NearDrop service is offline. Start it: systemctl --user start neardropd."
     headerActions: Component {
         DButton {
-            text: "Refresh"
+            text: ""
             iconName: "refresh"
-            variant: "tonal"
+            variant: "text"
             buttonHeight: 34
+            minimumWidth: 36
+            maximumWidth: 40
             busy: pop.nearbyBusy
+            tooltipText: "Refresh"
             onClicked: {
                 pop.refresh();
                 pop.refreshNearby();
@@ -147,47 +141,6 @@ PopoutComponent {
         nameDraft = deviceName;
         if (requests.length > 0)
             activeTab = "receive";
-    }
-
-    onVisibleChanged: {
-        if (visible)
-            maybeAutoOpenDeviceCheck();
-    }
-
-    onOnlineChanged: {
-        if (visible && online)
-            maybeAutoOpenDeviceCheck();
-        if (!online && deviceCheckOpen && checkItems.length === 0)
-            checkFailed = true;
-    }
-
-    onSafeStatusChanged: {
-        if (visible)
-            maybeAutoOpenDeviceCheck();
-    }
-
-    onCapabilitiesDataChanged: {
-        if (!deviceCheckOpen)
-            return;
-        var items = capabilitiesData && capabilitiesData.items ? capabilitiesData.items : [];
-        if (items.length === 0)
-            return;
-        checkItems = items;
-        checkProtocols = capabilitiesData.protocols || [];
-        checkRevealed = 0;
-        checkFinished = false;
-        checkFailed = false;
-        revealTimer.restart();
-    }
-
-    onCapabilitiesErrorChanged: {
-        if (deviceCheckOpen && capabilitiesError.length > 0 && checkItems.length === 0)
-            checkFailed = true;
-    }
-
-    onCapabilitiesLoadingChanged: {
-        if (deviceCheckOpen && capabilitiesLoading)
-            checkFailed = false;
     }
 
     onDeviceNameChanged: {
@@ -230,7 +183,6 @@ PopoutComponent {
     }
 
     function openFeedbackUrl(title, body, labels) {
-        // Only labels that exist in the repository: unknown labels are ignored by GitHub.
         var url = "https://github.com/neroxx08/NearDrop/issues/new"
             + "?title=" + encodeURIComponent(title)
             + "&body=" + encodeURIComponent(body)
@@ -287,69 +239,6 @@ PopoutComponent {
     function changeTab(id) {
         if (activeTab !== id)
             activeTab = id;
-    }
-
-    // ------------------------------------------------------------------
-    // Device check: loading screen, capability reveal and summary
-    // ------------------------------------------------------------------
-
-    function openDeviceCheck() {
-        deviceCheckOpen = true;
-        checkItems = [];
-        checkProtocols = [];
-        checkRevealed = 0;
-        checkFinished = false;
-        checkFailed = false;
-        revealTimer.stop();
-        if (!online) {
-            checkFailed = true;
-            return;
-        }
-        loadCapabilities();
-    }
-
-    function retryDeviceCheck() {
-        openDeviceCheck();
-    }
-
-    function closeDeviceCheck() {
-        revealTimer.stop();
-        deviceCheckOpen = false;
-    }
-
-    function markDeviceCheckDone() {
-        revealTimer.stop();
-        deviceCheckOpen = false;
-        finishCapabilities();
-    }
-
-    function maybeAutoOpenDeviceCheck() {
-        if (deviceCheckAutoOpened || deviceCheckOpen)
-            return;
-        if (!online || !safeStatus || Object.keys(safeStatus).length === 0)
-            return;
-        if (safeStatus.capabilities && safeStatus.capabilities.checked === true)
-            return;
-        deviceCheckAutoOpened = true;
-        openDeviceCheck();
-    }
-
-    Timer {
-        id: revealTimer
-        interval: 320
-        repeat: true
-        onTriggered: {
-            if (!pop.deviceCheckOpen) {
-                stop();
-                return;
-            }
-            if (pop.checkRevealed < pop.checkItems.length)
-                pop.checkRevealed += 1;
-            if (pop.checkRevealed >= pop.checkItems.length) {
-                stop();
-                pop.checkFinished = true;
-            }
-        }
     }
 
     // ------------------------------------------------------------------
@@ -578,7 +467,7 @@ PopoutComponent {
     }
 
     // ------------------------------------------------------------------
-            // Layout: tab bar + notice + the tab pages
+    // Layout: pages + notice + bottom navigation bar
     // ------------------------------------------------------------------
 
     Item {
@@ -586,188 +475,52 @@ PopoutComponent {
         width: parent.width
         height: pop.viewportHeight
 
-        // Soft animated accent sheen behind the tabs (off with reduced motion).
-        StyledRect {
-            id: sheen
-            visible: pop.animationsOn && pop.glowOn
-            z: -1
-            y: 0
-            width: rootArea.width * 0.45
-            height: rootArea.height
-            radius: pop.cornerRadiusL
-            color: pop.accentColor
-            opacity: 0.08
-            x: -width
+        // Pages
+        Item {
+            id: tabHost
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: noticeBar.visible ? noticeBar.top : navBar.top
+            anchors.bottomMargin: Theme.spacingS
 
-            NumberAnimation on x {
-                running: sheen.visible && pop.visible
-                loops: Animation.Infinite
-                from: -sheen.width
-                to: rootArea.width
-                duration: 5200
-                easing.type: Easing.InOutSine
-            }
-        }
-
-        // Material 3 Expressive tab bar with sliding pill indicator
-        StyledRect {
-            id: tabBar
-            x: 0
-            y: 0
-            width: parent.width
-            height: 48
-            radius: 24
-            color: Theme.surfaceContainerHigh
-
-            readonly property var tabs: {
-                var list = [
-                    { id: "send", label: "Send", icon: "send" },
-                    { id: "receive", label: "Receive", icon: "download" }
-                ];
-                // Experimental Device tab: only shown while the "device_tab" experiment is on.
-                if (pop.experimentOn("device_tab"))
-                    list.push({ id: "device", label: "Device", icon: "devices" });
-                list.push({ id: "settings", label: "Settings", icon: "settings" });
-                return list;
-            }
-            readonly property int currentIndex: {
-                for (var i = 0; i < tabs.length; i++) {
-                    if (tabs[i].id === pop.activeTab)
-                        return i;
-                }
-                return 0;
-            }
-            readonly property real tabWidth: tabs.length > 0 ? width / tabs.length : width
-
-            // Pulsing glow behind the selected tab pill.
-            StyledRect {
-                id: tabGlow
-                visible: pop.animationsOn && pop.glowOn
-                x: indicator.x - 2
-                y: indicator.y - 1
-                width: indicator.width + 4
-                height: indicator.height + 2
-                radius: height / 2
-                color: pop.accentColor
-                opacity: 0.22
-
-                SequentialAnimation on opacity {
-                    running: tabGlow.visible
-                    loops: Animation.Infinite
-                    NumberAnimation {
-                        from: 0.14
-                        to: 0.38
-                        duration: 1700
-                        easing.type: Easing.InOutSine
-                    }
-                    NumberAnimation {
-                        from: 0.38
-                        to: 0.14
-                        duration: 1700
-                        easing.type: Easing.InOutSine
-                    }
-                }
-            }
-
-            StyledRect {
-                id: indicator
-                x: tabBar.currentIndex * tabBar.tabWidth + 3
-                y: 4
-                width: tabBar.tabWidth - 6
-                height: tabBar.height - 8
-                radius: height / 2
-                color: Theme.primaryContainer
-
-                Behavior on x {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: Theme.expressiveDurations.expressiveFastSpatial
-                        easing.type: Easing.OutBack
-                        easing.overshoot: 1.1
-                    }
-                }
-                Behavior on width {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: Theme.expressiveDurations.expressiveFastSpatial
-                        easing.type: Easing.OutCubic
-                    }
-                }
-            }
-
-            Item {
+            NearDropSendTab {
                 anchors.fill: parent
+                popout: pop
+                visible: pop.activeTab === "send"
+                enabled: visible
+            }
 
-                Row {
-                    anchors.fill: parent
+            NearDropReceiveTab {
+                anchors.fill: parent
+                popout: pop
+                visible: pop.activeTab === "receive"
+                enabled: visible
+            }
 
-                    Repeater {
-                        model: tabBar.tabs
+            NearDropDeviceTab {
+                anchors.fill: parent
+                popout: pop
+                visible: pop.activeTab === "device" && pop.experimentOn("device_tab")
+                enabled: visible
+            }
 
-                        delegate: Item {
-                            id: tabButton
-                            property var tab: modelData
-                            readonly property bool selected: pop.activeTab === tab.id
-
-                            width: tabBar.tabWidth
-                            height: tabBar.height
-
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                DIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: tabButton.tab.icon
-                                    size: 18
-                                    color: tabButton.selected ? Theme.onPrimaryContainer : Theme.surfaceVariantText
-                                    filled: tabButton.selected
-                                }
-                                StyledText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: tabButton.tab.label
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    font.weight: tabButton.selected ? Font.DemiBold : Font.Medium
-                                    color: tabButton.selected ? Theme.onPrimaryContainer : Theme.surfaceVariantText
-                                    textFormat: Text.PlainText
-                                }
-                                StyledRect {
-                                    visible: tabButton.tab.id === "receive" && pop.requests.length > 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: badgeLabel.implicitWidth + 10
-                                    height: 16
-                                    radius: 8
-                                    color: Theme.error
-
-                                    StyledText {
-                                        id: badgeLabel
-                                        anchors.centerIn: parent
-                                        text: String(pop.requests.length)
-                                        font.pixelSize: 10
-                                        font.weight: Font.Bold
-                                        color: Theme.onError
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: pop.changeTab(tabButton.tab.id)
-                            }
-                        }
-                    }
-                }
+            NearDropSettingsTab {
+                anchors.fill: parent
+                popout: pop
+                visible: pop.activeTab === "settings"
+                enabled: visible
             }
         }
 
-        // Action notice (shared by all tabs)
+        // Action notice (shared by all tabs), just above the navigation bar.
         StyledRect {
             id: noticeBar
             visible: pop.notice.length > 0
-            x: 0
-            y: tabBar.height + Theme.spacingS
-            width: parent.width
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: navBar.top
+            anchors.bottomMargin: visible ? Theme.spacingS : 0
             height: noticeRow.implicitHeight + Theme.spacingS * 2
             radius: pop.cornerRadiusM
             color: Theme.secondaryContainer
@@ -792,7 +545,7 @@ PopoutComponent {
                     wrapMode: Text.WordWrap
                 }
                 DButton {
-                    text: "Dismiss"
+                    text: "OK"
                     variant: "text"
                     buttonHeight: 28
                     minimumWidth: 30
@@ -801,327 +554,92 @@ PopoutComponent {
             }
         }
 
-        // Tab pages
-        Item {
-            id: tabHost
-            x: 0
-            y: noticeBar.visible ? noticeBar.y + noticeBar.height + Theme.spacingS : tabBar.height + Theme.spacingS
-            width: parent.width
-            height: parent.height - y
-
-            NearDropSendTab {
-                anchors.fill: parent
-                popout: pop
-                opacity: pop.activeTab === "send" ? 1 : 0
-                visible: opacity > 0.01
-                enabled: pop.activeTab === "send"
-                scale: pop.activeTab === "send" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
-                transformOrigin: Item.Center
-
-                Behavior on scale {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on opacity {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 170
-                        easing.type: Easing.OutCubic
-                    }
-                }
-            }
-
-            NearDropReceiveTab {
-                anchors.fill: parent
-                popout: pop
-                opacity: pop.activeTab === "receive" ? 1 : 0
-                visible: opacity > 0.01
-                enabled: pop.activeTab === "receive"
-                scale: pop.activeTab === "receive" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
-                transformOrigin: Item.Center
-
-                Behavior on scale {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on opacity {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 170
-                        easing.type: Easing.OutCubic
-                    }
-                }
-            }
-
-            NearDropDeviceTab {
-                anchors.fill: parent
-                popout: pop
-                opacity: pop.activeTab === "device" && pop.experimentOn("device_tab") ? 1 : 0
-                visible: opacity > 0.01
-                enabled: pop.activeTab === "device" && pop.experimentOn("device_tab")
-                scale: (pop.activeTab === "device" && pop.experimentOn("device_tab")) ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
-                transformOrigin: Item.Center
-
-                Behavior on scale {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on opacity {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 170
-                        easing.type: Easing.OutCubic
-                    }
-                }
-            }
-
-            NearDropSettingsTab {
-                anchors.fill: parent
-                popout: pop
-                opacity: pop.activeTab === "settings" ? 1 : 0
-                visible: opacity > 0.01
-                enabled: pop.activeTab === "settings"
-                scale: pop.activeTab === "settings" ? 1 : (pop.animationsOn && pop.appearTabAnimation ? 0.97 : 1)
-                transformOrigin: Item.Center
-
-                Behavior on scale {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 190
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on opacity {
-                    enabled: pop.animationsOn && pop.appearTabAnimation
-                    NumberAnimation {
-                        duration: 170
-                        easing.type: Easing.OutCubic
-                    }
-                }
-            }
-        }
-
-        // First-run device check overlay: M3 Expressive loading bar, then
-        // the full capability summary with a Done button at the bottom.
+        // Bottom navigation bar, like the Android app.
         StyledRect {
-            id: deviceCheckScreen
-            visible: pop.deviceCheckOpen
-            z: 60
-            x: 0
-            y: 0
-            width: rootArea.width
-            height: rootArea.height
-            radius: pop.cornerRadiusL
+            id: navBar
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 62
+            radius: 26
             color: Theme.surfaceContainerHigh
 
-            ColumnLayout {
+            readonly property var tabs: {
+                var list = [
+                    { id: "send", label: "Send", icon: "upload" },
+                    { id: "receive", label: "Receive", icon: "download" }
+                ];
+                // Experimental Device tab: only shown while the "device_tab" experiment is on.
+                if (pop.experimentOn("device_tab"))
+                    list.push({ id: "device", label: "Device", icon: "devices" });
+                list.push({ id: "settings", label: "Settings", icon: "settings" });
+                return list;
+            }
+
+            Row {
                 anchors.fill: parent
-                anchors.margins: Theme.spacingL
-                spacing: Theme.spacingM
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacingM
+                Repeater {
+                    model: navBar.tabs
 
-                    StyledRect {
-                        Layout.preferredWidth: 46
-                        Layout.preferredHeight: 46
-                        radius: 23
-                        color: Theme.primaryContainer
+                    delegate: Item {
+                        id: navItem
+                        property var tab: modelData
+                        readonly property bool selected: pop.activeTab === tab.id
 
-                        DIcon {
-                            anchors.centerIn: parent
-                            name: "devices"
-                            size: 24
-                            color: Theme.onPrimaryContainer
-                            filled: true
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
+                        width: navBar.width / Math.max(1, navBar.tabs.length)
+                        height: navBar.height
 
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: pop.checkFailed
-                                ? "Device check"
-                                : (pop.checkFinished ? "Your PC" : "Checking your PC…")
-                            font.pixelSize: Theme.fontSizeLarge
-                            font.weight: Font.DemiBold
-                            color: Theme.surfaceText
-                            elide: Text.ElideRight
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: pop.checkFailed
-                                ? "The check could not finish."
-                                : (pop.checkFinished
-                                    ? "NearDrop will use the protocols this PC supports."
-                                    : (pop.checkItems.length > 0
-                                        ? pop.checkRevealed + " of " + pop.checkItems.length + " checks"
-                                        : "Detecting Wi-Fi, Wi-Fi Direct, clipboard and more…"))
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
+                        StyledRect {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 5
+                            width: 54
+                            height: 30
+                            radius: 15
+                            color: navItem.selected ? Theme.secondaryContainer : "transparent"
 
-                // M3 Expressive loading: wavy indicator + linear progress bar.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: !pop.checkFailed
-                    spacing: Theme.spacingS
+                            DIcon {
+                                anchors.centerIn: parent
+                                name: navItem.tab.icon
+                                size: 20
+                                color: navItem.selected ? Theme.onSecondaryContainer : Theme.surfaceVariantText
+                                filled: navItem.selected
+                            }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingS
-                        visible: !pop.checkFinished
+                            StyledRect {
+                                visible: navItem.tab.id === "receive" && pop.requests.length > 0
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                width: 16
+                                height: 16
+                                radius: 8
+                                color: Theme.error
 
-                        DLoadingIndicator {
-                            Layout.preferredWidth: 34
-                            Layout.preferredHeight: 34
-                            size: 34
-                            running: pop.deviceCheckOpen && pop.appearMotion
-                            color: Theme.primary
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: pop.checkItems.length > 0 ? "Reading capabilities…" : "Starting the check…"
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.surfaceVariantText
-                        }
-                    }
-                    DLinearProgress {
-                        Layout.fillWidth: true
-                        value: pop.checkProgress
-                        thickness: 6
-                        color: Theme.primary
-                        trackColor: Theme.withAlpha(Theme.surfaceVariantText, 0.18)
-                    }
-                }
-
-                // Error state (offline or request failed).
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: pop.checkFailed
-                    text: pop.capabilitiesError.length > 0
-                        ? pop.capabilitiesError
-                        : "NearDrop service is offline. Start it, then tap Retry."
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.error
-                    wrapMode: Text.WordWrap
-                }
-
-                // Capability summary list, revealed one by one during the check.
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: !pop.checkFailed
-
-                    DFlickable {
-                        id: checkScroll
-                        anchors.fill: parent
-                        clip: true
-                        contentWidth: width
-                        contentHeight: checkCol.implicitHeight
-                        showScrollBar: true
-
-                        Column {
-                            id: checkCol
-                            width: checkScroll.width
-                            spacing: Theme.spacingS
-
-                            Repeater {
-                                model: pop.checkItems.slice(0, pop.checkRevealed)
-
-                                delegate: RowLayout {
-                                    property var item: modelData
-                                    width: checkCol.width
-                                    spacing: Theme.spacingS
-
-                                    DIcon {
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
-                                        name: item.ok ? "check_circle" : (item.optional ? "info" : "error")
-                                        size: 20
-                                        color: item.ok
-                                            ? Theme.success
-                                            : (item.optional ? Theme.surfaceVariantText : Theme.error)
-                                        filled: item.ok
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            text: item.label || item.id || ""
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            font.weight: Font.Medium
-                                            color: Theme.surfaceText
-                                            elide: Text.ElideRight
-                                        }
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            text: item.detail || ""
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            color: Theme.surfaceVariantText
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
+                                StyledText {
+                                    anchors.centerIn: parent
+                                    text: String(pop.requests.length)
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    color: Theme.onError
                                 }
                             }
-
-                            // Protocols picked from the check result.
-                            StyledText {
-                                visible: pop.checkFinished && pop.checkProtocols.length > 0
-                                width: parent.width
-                                text: "Compatible protocols: " + pop.checkProtocols.join(" · ")
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Font.Medium
-                                color: Theme.primary
-                                wrapMode: Text.WordWrap
-                            }
                         }
-                    }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacingS
+                        StyledText {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 6
+                            text: navItem.tab.label
+                            font.pixelSize: 10
+                            font.weight: navItem.selected ? Font.DemiBold : Font.Medium
+                            color: navItem.selected ? Theme.surfaceText : Theme.surfaceVariantText
+                            textFormat: Text.PlainText
+                        }
 
-                    DButton {
-                        visible: pop.checkFailed
-                        Layout.fillWidth: true
-                        text: "Retry"
-                        iconName: "refresh"
-                        variant: "tonal"
-                        buttonHeight: 44
-                        enabled: pop.online
-                        onClicked: pop.retryDeviceCheck()
-                    }
-                    DButton {
-                        Layout.fillWidth: true
-                        text: pop.checkFailed ? "Close" : "Done"
-                        iconName: "check_circle"
-                        variant: "filled"
-                        buttonHeight: 46
-                        enabled: pop.checkFailed || pop.checkFinished
-                        onClicked: {
-                            if (pop.checkFailed)
-                                pop.closeDeviceCheck();
-                            else
-                                pop.markDeviceCheckDone();
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: pop.changeTab(navItem.tab.id)
                         }
                     }
                 }

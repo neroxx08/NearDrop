@@ -79,7 +79,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AndroidReceiver.setUiVisible(true)
         applyConfiguredRefreshRate(this)
+    }
+
+    override fun onPause() {
+        AndroidReceiver.setUiVisible(false)
+        super.onPause()
     }
 
     private fun handleOpenIntent(intent: Intent?) {

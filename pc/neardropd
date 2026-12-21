@@ -38,7 +38,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.1-beta.3"
+VERSION = "1.5.1-beta.4"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -116,6 +116,7 @@ EXPERIMENT_REMOTE = {"at": 0.0, "disabled": set()}
 PLUGIN_ID = "nearDrop"
 PLUGIN_FILES = (
     "plugin.json",
+    "NearDropIcon.png",
     "NearDropSparkles.qml",
     "NearDropPill.qml",
     "NearDropWidget.qml",
@@ -2435,6 +2436,33 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _serve_admin_wait(self, timeout):
+        """Long-poll: answer as soon as the status changes, or after timeout.
+
+        Lets the DMS widget stay live (requests, progress) without polling
+        /status every second."""
+        def snapshot():
+            try:
+                return json.dumps(admin_status(), sort_keys=True, separators=(",", ":"))
+            except Exception:
+                return ""
+
+        first = snapshot()
+        deadline = time.monotonic() + timeout
+        changed = False
+        while time.monotonic() < deadline:
+            time.sleep(0.25)
+            if snapshot() != first:
+                changed = True
+                break
+        latest = admin_status()
+        latest["wait_changed"] = changed
+        try:
+            self._send_json(200, latest)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        return None
+
     def _serve_receive_file(self, query):
         """Send a received file to the local PC app (loopback only)."""
         if not self._is_loopback():
@@ -2571,6 +2599,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             return self._send_json(200, admin_status())
+        if path == "/v1/admin/wait":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            try:
+                timeout = float((parse_qs(query).get("timeout") or ["20"])[0])
+            except ValueError:
+                timeout = 20.0
+            return self._serve_admin_wait(max(1.0, min(25.0, timeout)))
         if path == "/v1/admin/pill":
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})

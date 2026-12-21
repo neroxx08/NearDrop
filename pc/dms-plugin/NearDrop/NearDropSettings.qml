@@ -17,7 +17,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows a short live state (NearDrop, Receiving 42%, ?, Received). Click it to open the tabs: Send (files, folders and nearby phones), Receive (requests with Allow once / Deny / Always trust, shared text, incoming progress and received files), the optional Device tab (Labs) and Settings (searchable categories: This PC, Personalization, About & version, Sharing & trust, Experimental Features; the About & version card shows the NearDrop mark, version, big Check updates button and a collapsible Update and version settings dropdown with the beta toggle, feedback and About block). Personalization covers accent presets, custom accent hue, Stars, Animation speed, Corner roundness, Glow effects, Animations, Star trails and Tab animation."
+        text: "AirDrop-like transfers between this PC and Android over Wi-Fi. The bar pill shows the NearDrop app icon with a short state (NearDrop, Receiving 42%, Request blinking white, Received). Click it to open the bottom navigation bar: Send (files, folders, nearby phones), Receive (requests with Allow once / Deny / Always trust, shared text, incoming progress and received files), the optional Device tab (Labs) and Settings (menu with sub-pages: This PC, Trusted & blocked, Appearance, Updates, Labs, About).""
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

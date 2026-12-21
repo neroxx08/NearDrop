@@ -9,7 +9,7 @@ PluginComponent {
     layerNamespacePlugin: "neardrop"
     property var popoutService: null
 
-    readonly property string pluginVersion: "1.5.1-beta.3"
+    readonly property string pluginVersion: "1.5.1-beta.4"
     readonly property int servicePort: {
         var p = parseInt(String(pluginData.port || "8787"), 10);
         return (p > 0 && p < 65536) ? p : 8787;
@@ -71,6 +71,7 @@ PluginComponent {
     property var nearby: []
     property bool nearbyBusy: false
     property bool pollBusy: false
+    property bool watchBusy: false
     property bool online: true
     property bool hasStatus: false
     property string notice: ""
@@ -144,7 +145,7 @@ PluginComponent {
         case "waiting":
             return "schedule";
         case "request":
-            return "help";
+            return "notifications";
         case "error":
             return "error";
         case "sent":
@@ -172,7 +173,7 @@ PluginComponent {
         case "waiting":
             return "Waiting";
         case "request":
-            return "?";
+            return "Request";
         case "error":
             return "Failed";
         case "sent":
@@ -199,11 +200,14 @@ PluginComponent {
             return Theme.success;
         case "waiting":
             return Theme.warning;
+        case "request":
+            return "#FFFFFF";
         default:
             return Theme.primary;
         }
     }
 
+    readonly property bool stateBlink: activity === "request"
     readonly property bool stateBusy: activity === "receiving" || activity === "sending"
     readonly property bool stateAttention: activity === "request" || activity === "ready" || activity === "waiting"
     readonly property bool stateActive: activity === "receiving" || activity === "sending" || activity === "request" || activity === "sent" || activity === "received" || activity === "ready"
@@ -212,8 +216,13 @@ PluginComponent {
     // has to replace itself while a transfer or an update is running.
     readonly property bool pillUpdating: updateLabel.length > 0
     readonly property string pillIcon: !pillUpdating ? stateIcon : (updatePhase === "error" ? "error" : updatePhase === "done" ? "check_circle" : "sync")
+    // Closed pill: the NearDrop app icon for the idle and request states.
+    readonly property string pillIconSource: !pillUpdating && (activity === "idle" || activity === "request") ? Qt.resolvedUrl("NearDropIcon.png") : ""
     readonly property string pillLabel: pillUpdating ? updateLabel : stateText
-    readonly property color pillAccent: !pillUpdating ? stateAccent : (updatePhase === "error" ? Theme.error : updatePhase === "done" ? Theme.success : Theme.primary)
+    readonly property color pillAccent: !pillUpdating
+        ? (stateBlink ? "#FFFFFF" : stateAccent)
+        : (updatePhase === "error" ? Theme.error : updatePhase === "done" ? Theme.success : Theme.primary)
+    readonly property bool pillBlink: stateBlink && !pillUpdating
     readonly property bool pillBusy: stateBusy || (pillUpdating && updateSpinning)
     readonly property bool pillAttention: stateAttention || (pillUpdating && !updateSpinning)
     readonly property bool pillActive: stateActive || updatePhase === "done" || updatePhase === "error"
@@ -227,12 +236,13 @@ PluginComponent {
     // Timers
     // ------------------------------------------------------------------
 
+    // Event watch: the widget keeps one long-poll request open and the service
+    // answers as soon as the state changes. There is no refresh every second.
     Timer {
-        id: pollTimer
-        interval: (root.surfaceLive || root.interactionActive || root.updateInProgress || root.requestList.length > 0) ? 650 : 1100
-        repeat: true
-        running: root.surfaceLive || root.interactionActive || root.updateInProgress || root.requestList.length > 0
-        onTriggered: root.refreshStatus()
+        id: watchRetry
+        interval: 40
+        repeat: false
+        onTriggered: root.watchStatus()
     }
 
     Timer {
@@ -271,14 +281,6 @@ PluginComponent {
     }
 
     Timer {
-        id: nearbyTimer
-        interval: 3000
-        repeat: true
-        running: root.interactionActive && root.online
-        onTriggered: root.refreshNearby()
-    }
-
-    Timer {
         id: autoOpenTimer
         interval: 180
         repeat: false
@@ -314,15 +316,16 @@ PluginComponent {
     }
 
     onInteractionActiveChanged: {
-        if (interactionActive) {
+        if (interactionActive)
             refreshStatus();
-            refreshNearby();
-        }
     }
 
     onPluginDataChanged: refreshStatus()
 
-    Component.onCompleted: refreshStatus()
+    Component.onCompleted: {
+        refreshStatus();
+        watchStatus();
+    }
 
     // ------------------------------------------------------------------
     // HTTP helpers (neardropd admin API on loopback)
@@ -418,36 +421,65 @@ PluginComponent {
             noticeTimer.restart();
     }
 
+    function applyStatus(data) {
+        // The long-poll adds a helper flag that /status does not have: drop it so
+        // the change check below compares the same shape.
+        if (data && data.wait_changed !== undefined)
+            delete data.wait_changed;
+        nowSec = Date.now() / 1000;
+        online = true;
+        hasStatus = true;
+        // Reassign the status only when it really changed: a fresh object every
+        // update would rebuild every list (Repeaters) and swallow clicks.
+        var changed = true;
+        try {
+            changed = JSON.stringify(data) !== JSON.stringify(root.status || {});
+        } catch (e) {
+            changed = true;
+        }
+        if (changed) {
+            status = data;
+            applyStagedAutoOpen(data.staged || []);
+        }
+        // Also run when the status is identical: the install result can
+        // arrive without any other field changing.
+        handleAfterStatus(data);
+    }
+
     function refreshStatus() {
         if (pollBusy)
             return;
         pollBusy = true;
         requestJson("GET", "/status", null, function(code, data) {
             pollBusy = false;
-            nowSec = Date.now() / 1000;
             if (code === 200 && data && data.ok) {
-                online = true;
-                hasStatus = true;
-                // Reassign the status only when it really changed: a fresh object every
-                // poll would rebuild every list (Repeaters) and swallow clicks.
-                var changed = true;
-                try {
-                    changed = JSON.stringify(data) !== JSON.stringify(root.status || {});
-                } catch (e) {
-                    changed = true;
-                }
-                if (changed) {
-                    status = data;
-                    applyStagedAutoOpen(data.staged || []);
-                }
-                // Also run when the status is identical: the install result can
-                // arrive without any other field changing.
-                handleAfterStatus(data);
+                applyStatus(data);
             } else {
                 online = false;
                 hasStatus = true;
             }
         }, 3000);
+    }
+
+    // Long-poll: one request stays open and the service answers when the state
+    // changes (incoming request, transfer progress, update result...). Idle
+    // time costs no request, so the widget no longer refreshes every second.
+    function watchStatus() {
+        if (watchBusy)
+            return;
+        watchBusy = true;
+        requestJson("GET", "/wait?timeout=20", null, function(code, data) {
+            watchBusy = false;
+            if (code === 200 && data && data.ok) {
+                applyStatus(data);
+                watchRetry.interval = 30;
+            } else {
+                online = false;
+                hasStatus = true;
+                watchRetry.interval = 2500;
+            }
+            watchRetry.restart();
+        }, 30000);
     }
 
     // Device check (capabilities): GET runs a fresh check, POST marks it as done.
@@ -593,6 +625,7 @@ PluginComponent {
             if (code === 200 && data && data.ok) {
                 setNotice("");
                 refreshStatus();
+                refreshNearby();
                 if (!root.interactionActive)
                     root.triggerPopout();
             } else {
@@ -951,8 +984,10 @@ PluginComponent {
             iconPx: root.pillIconPx
             textPx: root.pillTextPx
             iconName: root.pillIcon
+            iconSource: root.pillIconSource
             label: root.pillLabel
             accentColor: root.pillAccent
+            blink: root.pillBlink
             busy: root.pillBusy
             attention: root.pillAttention
             active: root.pillActive
@@ -972,8 +1007,10 @@ PluginComponent {
             iconPx: root.pillIconPx
             textPx: root.pillTextPx
             iconName: root.pillIcon
+            iconSource: root.pillIconSource
             label: root.pillLabel
             accentColor: root.pillAccent
+            blink: root.pillBlink
             busy: root.pillBusy
             attention: root.pillAttention
             active: root.pillActive

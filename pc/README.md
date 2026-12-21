@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.5.1-beta.3
+# NearDrop for Linux (PC) — 1.5.1-beta.4
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -6,11 +6,21 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 - `neardropd` — Python 3 background service: UDP discovery, trusted/blocked devices, requests, HTTP receive/send, folder zipping/extraction, updates, DMS IPC and a loopback admin API.
 - `neardropctl` — CLI fallback (`status`, `nearby`, `send [--to <name|id>] <files>...`, `clip`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `beta`, `experimental`, `experiment`, `update`, `reload-plugin`).
-- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropPopout.qml` (3-tab shell) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropDeviceTab.qml` (experimental), `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`.
+- `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropIcon.png` (app icon, same art as the Android launcher icon), `NearDropPopout.qml` (Android-like shell with a bottom navigation bar) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropDeviceTab.qml` (experimental), `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`.
 - `install.sh` / `uninstall.sh` — installer/manager and uninstaller. `install.sh` also adds **Send with NearDrop** to Dolphin, Nautilus (Scripts menu) and Nemo.
 - `systemd/neardropd.service` — user service unit.
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+
+## What is new in 1.5.1-beta.4 (beta)
+
+- **New Android-like interface.** The popout has a bottom navigation bar (Send, Receive, optional Device, Settings). Each page is one scrollable list with fewer buttons.
+- **Settings with menus and sub-pages.** The Settings page is a menu: **This PC** (name, address, versions, save folder, PC check), **Trusted & blocked**, **Appearance** (accent, stars, speed, corners, effects), **Updates** (check, update, beta channel, reload, feedback), **Labs** and **About**. Each row opens its own sub-page with a back arrow. The settings search field and the long single page are removed.
+- **Closed pill shows the NearDrop app icon** (same art as the Android launcher icon) followed by `NearDrop`. For an incoming request, the pill shows `Request` and blinks white instead of `?`.
+- **No refresh every second.** The 650 ms / 1.1 s status timer and the 3 s nearby timer are removed. The widget keeps one long-poll request open on the new `GET /v1/admin/wait?timeout=20` endpoint: the service answers as soon as the status changes (incoming request, transfer progress, update result) and returns after 20 seconds with no change. The phone list is refreshed only when Send opens, after a new file pick and when the refresh icon is tapped.
+- **Simpler send flow.** **Files** / **Folder** buttons, the ready-to-send list, and nearby phones with a single **Send** button (**Unblock** for blocked devices). Trust and block actions live in **Settings → Trusted & blocked**.
+- **Fewer animations, no overlapping motion.** The sliding tab indicator, pulsing tab glow, animated sheen and tab scale/fade are removed. Only transfer/request stars and the pill animations remain.
+- **Version 1.5.1-beta.4** for the service, CLI and widget.
 
 ## What is new in 1.5.1-beta.3 (beta)
 
@@ -166,21 +176,21 @@ Off by default. Turn on **Experimental Features** in the widget **Settings → E
 
 Click the bar pill to open the popout. It has three tabs (four with the experimental **Device** tab) and a global notice:
 
-- **Send** — hero with send state, staged files/folders (**Add files**, **Add folder**, **Clear list**), nearby phones with **Send**, **Trust** / **Untrust**, **Block** / **Unblock**.
-- **Receive** — hero with request state, pending requests with **Allow once / Deny / Always trust** (plus **Block this device** after more than 3 requests from the same device in 5 minutes), **Text from <phone>** card for shared text (`/v1/clip`), live receive progress and received files (open a file or the save folder). The badge on the tab shows the number of requests.
-- **Settings** — grouped rows with a search field: This PC (name, address, service and widget versions, save folder with **Change folder** / **Open folder**), Personalization (accent presets and custom hue, Stars, Animation speed, Corner roundness, Glow effects, Animations, Star trails, Tab animation), About & version (round logo, version, channel, big **Check updates** button, a collapsible **Update and version settings** dropdown with **Receive beta versions**, **Reload widget**, **Send beta feedback** and the installer log, plus the About text and service/widget versions), Sharing & trust (Trusted devices with two-step **Block**, Blocked devices with **Unblock**) and Experimental (master switch, experiments, **Report a bug**), plus **Reload widget**.
+- **Send** — status card while sending, **Files** / **Folder** buttons (also drop files on the pill or use Send with NearDrop), the ready-to-send list with **Clear**, and nearby phones with **Send** (**Unblock** when blocked). The phone list refreshes when Send opens, after a pick and with the refresh icon.
+- **Receive** — pending requests with **Allow once / Deny** and **Always trust** (plus **Block** after more than 3 requests from the same device in 5 minutes), live receive progress, **Text from <phone>** for shared text (`/v1/clip`) and received files (**Open folder**). The badge on the Receive tab shows the number of requests.
+- **Settings** — a menu of rows that open sub-pages: This PC (name, address, versions, save folder, PC check), Trusted & blocked, Appearance (accent presets and hue, Stars, Animation speed, Corner roundness, Glow effects, Animations, Star trails, Tab animation), Updates (check, update, beta channel, **Reload widget**, **Beta feedback**, installer log), Labs (master switch, experiments, **Report a bug**) and About.
 - **Device** (experimental) — early Device tab preview: trusted and blocked devices with **Untrust**, **Block**, **Unblock**.
 
-The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nearby while open).
+The widget does not poll `/status` every second. It keeps one long-poll request open on `/v1/admin/wait` (20 s server timeout); the service answers as soon as the state changes. One-shot `/status` requests run on startup, when the popout opens and after user actions.
 
 ### Pill states
 
 | State | Shows |
 | --- | --- |
-| Idle / offline | `NearDrop` / `Offline` |
+| Idle / offline | app icon + `NearDrop` / `Offline` |
 | Receiving / sending | `Receiving 42%` / `Sending 88%` |
 | Waiting for the phone | `Waiting` |
-| Request pending | `?` |
+| Request pending | app icon + `Request`, blinking white |
 | Sent / received batch | `Sent` / `Received` |
 | Staged files | `1 ready` |
 | Update badge in popout | Receive tab badge, Settings → About & version |
@@ -188,7 +198,7 @@ The widget polls the local service with `XMLHttpRequest` (650 ms status, 3 s nea
 ## Trust and send
 
 1. Both devices on the same Wi-Fi network (avoid guest networks with client isolation).
-2. On the phone, share or pick files and send to the PC. The PC pill shows `?` and the **Receive** tab shows a request with **Allow once**, **Deny** and **Always trust**.
+2. On the phone, share or pick files and send to the PC. The PC pill shows `Request` (blinking white) and the **Receive** tab shows a request with **Allow once**, **Deny** and **Always trust**.
    - **Allow once**: accepts this request only.
    - **Deny**: rejects this request without blocking the device; it can ask again.
    - **Always trust**: adds the device to the incoming whitelist and returns a trust token; next sends go straight through.
@@ -214,7 +224,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - **Pairing** — `POST /v1/pair` and `/v1/admin/code` return HTTP 410 `pairing_removed`.
 - **Appearance** — `appearance` in `/v1/admin/status` and `POST /v1/admin/appearance` accept `theme`, `accent`, `speed` (0.5–1.6), `stars` (0.3–1.5), `accent_hue` (`null` or 0–360), `corners` (0–1), `glow`, `motion`, `trail` and `tab_animation` (booleans).
 - **Capabilities** — `GET /v1/admin/capabilities` runs a fresh detection and returns `{ok, items:[{id,label,ok,optional,detail}], protocols, checked_at, checked}` (also cached in `status.capabilities.result`); `POST /v1/admin/capabilities {done: true|false}` saves `capabilities_done` in `config.json` and returns `{ok, checked}`. `status.capabilities` is `{checked, result}`.
-- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `clip`, `capabilities`, `update.beta` and `update.last`), `/appearance`, `/capabilities`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`. `POST` requires `Content-Type: application/json` (415 otherwise) and a local `Origin` (403 otherwise).
+- **Loopback admin API** — `/v1/admin/status` (includes `appearance`, `plugin`, `clip`, `capabilities`, `update.beta` and `update.last`), `/v1/admin/wait?timeout=20` (long-poll: answers when the status changes, or after 20 s with `wait_changed: false`), `/appearance`, `/capabilities`, `/plugin/reload`, `/pill`, `/nearby`, `/queue`, `/send`, `/request`, `/trust`, `/pick_files`, `/pick_send_folder`, `/pick_folder`, `/open`, `/name`, `/receive_dir`, `/update/check`, `/update/beta`, `/experimental`, `/experiment`, `/update/install`, `/hold`, `/file`. `POST` requires `Content-Type: application/json` (415 otherwise) and a local `Origin` (403 otherwise).
 - **Updates** — daemon checks GitHub `linux-v` releases, downloads the archive, validates paths, runs `install.sh update` in a wrapper that logs to `~/.config/neardrop/update.log` and writes `__NEARDROP_UPDATE_RC__=<code>`. The installer reloads the DMS plugin. The widget updates automatically: `/v1/admin/update/check`, then `/v1/admin/update/install`, then it confirms with `update.installing`, `update.last.running/ok/at/error`, `version` and `plugin.version/complete` from `/v1/admin/status`. It never calls `/plugin/reload` by itself; only the manual **Reload widget** / **Reload** buttons do.
 
 ## Files and troubleshooting
@@ -223,7 +233,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.5.1-beta.3), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running. If DMS shows `Property value set multiple times`, the widget files set a property twice and must be replaced with `./install.sh plugin`.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.5.1-beta.4), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running. If DMS shows `Property value set multiple times`, the widget files set a property twice and must be replaced with `./install.sh plugin`.
 - Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → About & version → Update and version settings**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (`sudo ufw allow 8787`, or `./install.sh firewall`; `./install.sh doctor` checks it).
 
@@ -235,5 +245,6 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - The 1.3.1 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a QML brace/paren/bracket balance check, and a live daemon smoke test (version 1.3.1, `/v1/admin/appearance` defaults, POST with `accent_hue`, `corners`, `glow`, `motion`, `trail`, `tab_animation`, `status.appearance` persistence, clamping and bad-type rejection, 415 on non-JSON). The new QML animations and personalization controls were not rendered in a QML/DMS runtime here.
 - The 1.3.0 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n` on `install.sh` / `uninstall.sh`, a live daemon smoke test (version 1.3.0, `/v1/admin/trust`, `/v1/clip` POST/GET/history/too long/bad token, `status.clip`, admin 415 / 403, UDP discovery reply on the discovery port with the advertised HTTP port), and a QML brace/paren balance check. The clipboard tools `wl-copy` / `xclip` / `xsel` were not installed here, so the copy to the desktop clipboard itself is best effort and not checked.
 - The 1.5.1-beta.2 changes were checked statically: QML brace/paren/bracket balance on the changed widget files, checks of every field against the daemon (`update.installing`, `update.last`, `plugin.version`, `plugin.complete`), and `python3 -m py_compile` on `neardropd` / `neardropctl`. The new automatic update was not run in a live DMS/Dux session.
+- The 1.5.1-beta.4 changes were checked locally: `python3 -m py_compile` on `neardropd` / `neardropctl`, `bash -n install.sh`, a live daemon smoke test of `/v1/admin/wait` (1 s timeout returned after 1.0 s with `wait_changed: false`; a name change returned in 0.75 s with `wait_changed: true`), and a Qt 6.12 `QQmlComponent` load of all 9 QML files (no syntax or duplicate-property error; only the missing libGL in this container stopped QtQuick). The plugin still was not loaded in a live DMS/Dux session, so the new bottom navigation, sub-pages, pill icon and blinking Request pill were not seen on screen.
 - The 1.5.1-beta.3 fix was checked with Qt 6.12 QML tooling (PySide6). Compiling the 1.5.1-beta.2 `NearDropSendTab.qml` and `NearDropReceiveTab.qml` with `QQmlComponent` reproduced `Property value set multiple times` at 133:25 and 159:25; the fixed files report no duplicate binding and no syntax error (only the missing QtQuick graphics libraries in this container). `qmllint --bare` reported no syntax errors, and a duplicate-binding scan over all 9 plugin QML files found no other property bound twice. The widget still was not loaded in a live DMS/Dux session.
 - **Not checked here:** the plugin was not loaded inside a live DMS/Dux session on a real Wayland desktop, so the real bar layout, theme accents, drag & drop from a file manager and a full live automatic update (GitHub release → installer → service restart → plugin reload) still need to be tried on the desktop. `install.sh update` itself was not run end-to-end in this environment.

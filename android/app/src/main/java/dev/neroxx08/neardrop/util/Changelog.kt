@@ -13,6 +13,15 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.5.1-beta.2",
+            summary = "Beta 1.5.1-beta.2 fixes the Hyper Island request and received notifications in background mode.",
+            changes = listOf(
+                "Hyper Island: transfer requests and received files now show in the island while NearDrop runs in the background. The background service was making the app look like it was still on screen, so the island and the request notification were skipped.",
+                "Hyper Island: a request that arrived while the app was open now shows in the island as soon as you leave the app, and its notification is cleared when you come back.",
+                "Beta build 1.5.1-beta.2 (Android versionCode 69; Linux service, CLI and widget 1.5.1-beta.4).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.5.1-beta.1",
             summary = "Beta 1.5.1 improves About, AMOLED mode, Status and capabilities and Personalization after the stable 1.5.0 release.",
             changes = listOf(
