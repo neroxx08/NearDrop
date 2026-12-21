@@ -1,4 +1,4 @@
-# NearDrop
+# NearDrop - AirDrop for Android, Linux, Windows
 
 Share files, photos and folders between Android and your PC, like AirDrop — over local Wi-Fi. No account, no cloud, no cable.
 
