@@ -1,54 +1,91 @@
 # NearDrop
-
-Share files, photos and folders between Android and your PC, like AirDrop — over local Wi-Fi. No account, no cloud, no cable.
-
-[![Linux](https://img.shields.io/badge/Linux-1.5.0-fcc624?style=flat-square&logo=linux&logoColor=black)](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.5.0)
-[![Linux (beta)](https://img.shields.io/badge/Linux%20%28beta%29-1.5.1--beta.1-orange?style=flat-square&logo=linux&logoColor=black)](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.5.1-beta.1)
-[![Android](https://img.shields.io/badge/Android-1.5.0-3ddc84?style=flat-square&logo=android&logoColor=white)](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.0)
-[![Android (beta)](https://img.shields.io/badge/Android%20%28beta%29-1.5.1--beta.1-orange?style=flat-square&logo=android&logoColor=white)](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.1-beta.1)
-
-## Download
-
-| Platform | Stable | Beta |
-| --- | --- | --- |
-| **Android** (9+) | [APK 1.5.0](https://github.com/neroxx08/NearDrop/releases/download/android-v1.5.0/NearDrop-android-1.5.0.apk) · [release notes](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.0) | [APK 1.5.1-beta.1](https://github.com/neroxx08/NearDrop/releases/download/android-v1.5.1-beta.1/NearDrop-android-1.5.1-beta.1.apk) · [release notes](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.1-beta.1) |
-| **Linux (PC)** | [Tar 1.5.0](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.5.0/NearDrop-linux-1.5.0.tar.gz) · [release notes](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.5.0) | [Tar 1.5.1-beta.1](https://github.com/neroxx08/NearDrop/releases/download/linux-v1.5.1-beta.1/NearDrop-linux-1.5.1-beta.1.tar.gz) · [release notes](https://github.com/neroxx08/NearDrop/releases/tag/linux-v1.5.1-beta.1) |
-
-[All releases](https://github.com/neroxx08/NearDrop/releases) · [All tags](https://github.com/neroxx08/NearDrop/tags) · Windows: not available yet.
-
-## What's new
-
-- [Android 1.5.1-beta.1](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.1-beta.1) — beta after 1.5.0: About split Search for update button with the Receive Beta Version menu and the static app icon, AMOLED mode keeps dark grey cards, AMOLED disabled in light theme, Permissions X/8 enabled dropdown and Check device capabilities button in Status and capabilities, and a simple Haptics switch in Personalization.
-- [Android 1.5.0](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.0) — send queue with pause, resume and cancel, resumable transfers after a Wi-Fi cut, checks and protocol before sending, received-file notifications, light theme and high contrast, Your data, Material 3 Expressive motion. Linux 1.5.0 adds resumable uploads and a resume probe to the daemon.
-- [Android 1.3.4](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.4) — one shared Settings layout (Back button with text and title at the top, action button at the bottom), Status and capabilities page merging Permissions and Device capabilities, Phone model field in Report a problem, Linux version aligned.
-- [Android 1.3.3](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.3) — Settings as full pages with a Back button, Personalization sub-menus, simpler Performance and About, Update available panel.
-- [Android 1.3.2-beta.1](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.2-beta.1) — first-run Device check, Experimental Wi-Fi Direct, bottom navigation highlight removed.
-- [More release notes](https://github.com/neroxx08/NearDrop/releases) · [Linux changelog](pc/README.md)
-
-## Quick start
-
-**Android (9+):** download the [APK](#download), install it, follow the first-run guide. Later updates: **Settings → About → Check update**. Beta builds can be installed from the [beta APK](#download) or the [beta release](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.5.1-beta.1).
-
-**Linux (PC):**
-
+ 
+**AirDrop-style file sharing between Android and your PC, over your local Wi-Fi.**
+No account, no cloud, no cable.
+ 
+[![Android](https://img.shields.io/github/v/release/neroxx08/NearDrop?filter=android-v*&label=Android&logo=android&logoColor=white&color=3ddc84&style=flat-square)](https://github.com/neroxx08/NearDrop/releases?q=android-v)
+[![Linux](https://img.shields.io/github/v/release/neroxx08/NearDrop?filter=linux-v*&label=Linux&logo=linux&logoColor=black&color=fcc624&style=flat-square)](https://github.com/neroxx08/NearDrop/releases?q=linux-v)
+[![Issues](https://img.shields.io/github/issues/neroxx08/NearDrop?style=flat-square)](https://github.com/neroxx08/NearDrop/issues)
+ 
+## Why NearDrop
+ 
+- **Private:** files go directly from device to device on your local network.
+- **Simple:** pick a file, pick a device, send.
+- **Reliable:** transfers can resume after a Wi-Fi interruption, and a send queue lets you pause, resume or cancel.
+ 
+## Supported platforms
+ 
+| Platform | Requirements | Status | Download |
+| --- | --- | --- | --- |
+| Android | Android 9+ | Stable | [Latest releases](https://github.com/neroxx08/NearDrop/releases?q=android-v) |
+| Linux | Desktop session | Stable | [Latest releases](https://github.com/neroxx08/NearDrop/releases?q=linux-v) |
+| Windows | – | Planned | – |
+ 
+> Pre-release (beta) builds are published on the same page and marked **Pre-release**.
+ 
+## Installation
+ 
+### Android
+ 
+1. Download the latest `.apk` from the [releases page](https://github.com/neroxx08/NearDrop/releases?q=android-v).
+2. Install it and follow the first-run guide.
+3. For later updates, go to **Settings → About → Check update**.
+ 
+### Linux
+ 
 ```bash
-tar -xzf NearDrop-linux-1.5.0.tar.gz
-cd NearDrop-linux-1.5.0
+tar -xzf NearDrop-linux-<version>.tar.gz
+cd NearDrop-linux-<version>
 ./install.sh
 ```
-
-Then open the **NearDrop DMS/Dux widget**. The [Linux guide](pc/README.md) covers [install](pc/README.md#install), the [widget](pc/README.md#using-the-widget), the [CLI](pc/README.md) and [troubleshooting](pc/README.md#files-and-troubleshooting).
-
+ 
+Then open the **NearDrop DMS/Dux widget**.
+See the [Linux guide](pc/README.md) for installation details, the widget, the CLI and troubleshooting.
+ 
 ## Features
-
-- **Android:** Send / Receive, Trusted / Blocked devices, background receiving, NFC tap-to-share, Hyper Island on Xiaomi, NearDrop Lite, Personalization and [Experimental features](https://github.com/neroxx08/NearDrop/releases/tag/android-v1.3.4).
-- **Linux:** service + `neardropctl` CLI + DMS/Dux bar widget, one-click updates, stars and appearance settings.
-- **Experimental features (Labs):** off by default. Android: **Settings → System → Experimental features**. Linux: `neardropctl experimental` ([guide](pc/README.md#experimental-features-labs)). Remote kill switch: [experiments.json](experiments.json).
-- **Trust:** Allow once / Always trust / Deny; Block only after 3 requests in 5 minutes. [Details](pc/README.md#trust-and-send).
-
-## Links
-
-- [All releases & downloads](https://github.com/neroxx08/NearDrop/releases)
-- [Linux / PC documentation](pc/README.md)
-- [Issues & bug reports](https://github.com/neroxx08/NearDrop/issues) · [New issue](https://github.com/neroxx08/NearDrop/issues/new)
-- [experiments.json](experiments.json)
+ 
+### Android
+ 
+- Send and receive files, photos and folders
+- Send queue with pause, resume and cancel
+- Resumable transfers after a Wi-Fi cut
+- Trusted and blocked devices
+- Background receiving and received-file notifications
+- NFC tap-to-share
+- Hyper Island support on Xiaomi
+- NearDrop Lite
+- Personalization: light theme, high contrast, Material 3 Expressive motion
+ 
+### Linux
+ 
+- Background service
+- `neardropctl` command-line tool
+- DMS/Dux bar widget
+- Resumable uploads
+- One-click updates
+ 
+### Security and trust
+ 
+Every incoming request can be **allowed once**, **always trusted** or **denied**.
+A device is blocked only after 3 requests within 5 minutes.
+More details in the [trust documentation](pc/README.md#trust-and-send).
+ 
+## Experimental features (Labs)
+ 
+Experimental features are **disabled by default**.
+ 
+- **Android:** Settings → System → Experimental features
+- **Linux:** run `neardropctl experimental` ([guide](pc/README.md#experimental-features-labs))
+ 
+Experiments can be disabled remotely through [`experiments.json`](experiments.json).
+ 
+## Documentation
+ 
+- [Linux / PC guide](pc/README.md)
+- [Release notes and changelog](https://github.com/neroxx08/NearDrop/releases)
+ 
+## Support
+ 
+- Found a bug or have an idea? [Open an issue](https://github.com/neroxx08/NearDrop/issues/new).
+- On Android, you can also use **Report a problem** in the app settings.
+ 
