@@ -388,35 +388,6 @@ fun AppScreen(
         availableUpdate = (result as? UpdateState.Available)?.info
     }
 
-    // Automatic updates: download a found update in the background and keep it
-    // for the next app start.
-    LaunchedEffect(availableUpdate, AppSettings.updateAuto) {
-        val info = availableUpdate ?: return@LaunchedEffect
-        if (!AppSettings.updateAuto) return@LaunchedEffect
-        AppUpdater.prepareInstall(context, info)
-    }
-
-    // A downloaded update installs when the app starts again.
-    LaunchedEffect(Unit) {
-        val path = AppSettings.pendingUpdatePath
-        val version = AppSettings.pendingUpdateVersion
-        val file = path?.let { File(it) }
-        if (file == null || !file.exists() || version.isNullOrBlank() ||
-            !AppUpdater.isNewer(version, BuildConfig.VERSION_NAME)
-        ) {
-            if (path != null || version != null) AppSettings.clearPendingUpdate(context)
-            return@LaunchedEffect
-        }
-        if (!AppSettings.updateAuto) return@LaunchedEffect
-        // A downloaded beta is not installed after the beta channel is turned off.
-        if (!AppSettings.updateBeta && AppUpdater.isPrereleaseVersion(version)) return@LaunchedEffect
-        while (showWhatsNew) delay(300)
-        delay(700)
-        if (AppUpdater.canInstall(context) && AppUpdater.installApk(context, file)) {
-            AppSettings.clearPendingUpdate(context)
-        }
-    }
-
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
@@ -604,7 +575,6 @@ fun AppScreen(
                         openPanel = settingsPanel,
                         onOpenPanel = { settingsPanel = it },
                         onOpenDevices = { showDevices = true },
-                        onOpenSetup = { showGetStarted = true },
                         onPreviewAnimation = {
                             context.startActivity(
                                 Intent(context, ShareActivity::class.java)
@@ -710,11 +680,11 @@ fun AppScreen(
                 }
             }
 
-            // Settings tile sheets sit above the tab bar, like the other app sheets.
+            // Settings pages: full pages above the tab bar, with a back button.
             settingsPanel?.let { panel ->
                 when (panel) {
-                    SettingsPanel.Personalization -> PersonalizationSettingsSheet(
-                        onDismiss = { settingsPanel = null },
+                    SettingsPanel.Personalization -> PersonalizationSettingsPage(
+                        onBack = { settingsPanel = null },
                         onPreviewAnimation = {
                             context.startActivity(
                                 Intent(context, ShareActivity::class.java)
@@ -722,28 +692,26 @@ fun AppScreen(
                             )
                         },
                     )
-                    SettingsPanel.Performance -> PerformanceSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                    )
-                    SettingsPanel.Motion -> MotionSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                    )
-                    SettingsPanel.Permissions -> PermissionsSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                    )
-                    SettingsPanel.Miscellaneous -> MiscellaneousSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                    )
-                    SettingsPanel.About -> AboutSettingsSheet(
-                        onDismiss = { settingsPanel = null },
-                        onOpenWhatsNew = {
-                            settingsPanel = null
-                            showWhatsNew = true
+                    SettingsPanel.Performance -> PerformanceSettingsPage(
+                        onBack = { settingsPanel = null },
+                        onOpenDeviceCapabilities = {
+                            settingsPanel = SettingsPanel.DeviceCapabilities
                         },
-                        onOpenDeviceCheck = {
-                            settingsPanel = null
-                            showDeviceCheck = true
-                        },
+                    )
+                    SettingsPanel.DeviceCapabilities -> DeviceCapabilitiesPage(
+                        onBack = { settingsPanel = SettingsPanel.Performance },
+                    )
+                    SettingsPanel.Permissions -> PermissionsSettingsPage(
+                        onBack = { settingsPanel = null },
+                    )
+                    SettingsPanel.Island -> IslandSettingsPage(
+                        onBack = { settingsPanel = null },
+                    )
+                    SettingsPanel.Experimental -> ExperimentalSettingsPage(
+                        onBack = { settingsPanel = null },
+                    )
+                    SettingsPanel.About -> AboutSettingsPage(
+                        onBack = { settingsPanel = null },
                     )
                 }
             }

@@ -1,35 +1,26 @@
 package dev.neroxx08.neardrop.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,19 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import dev.neroxx08.neardrop.BuildConfig
-import dev.neroxx08.neardrop.data.AppSettings
+import dev.neroxx08.neardrop.net.IslandSupport
 import dev.neroxx08.neardrop.ui.m3.NdCard
 import dev.neroxx08.neardrop.ui.m3.NdHeader
-import dev.neroxx08.neardrop.ui.m3.NdIconBadge
 import dev.neroxx08.neardrop.ui.m3.NdSearchField
 import dev.neroxx08.neardrop.ui.m3.NdSectionLabel
 import dev.neroxx08.neardrop.ui.m3.rememberEnter
@@ -59,7 +45,7 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 /**
  * Settings home: categories grouped by topic (sharing, appearance, system, app)
  * with a search field that filters both category names and the settings inside
- * them. Each category opens a focused sheet.
+ * them. Each category opens a full settings page.
  */
 @Composable
 fun SettingsTab(
@@ -67,19 +53,15 @@ fun SettingsTab(
     onOpenPanel: (SettingsPanel?) -> Unit,
     onOpenDevices: () -> Unit = {},
     onPreviewAnimation: () -> Unit = {},
-    onOpenSetup: () -> Unit = {},
     availableUpdateVersion: String? = null,
 ) {
     val haptics = rememberHaptics()
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val xiaomi = remember { IslandSupport.isXiaomiPhone() }
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
 
-    val showSetup = matches(
-        q,
-        "Setup guide Get started onboarding first run name background battery notifications Wi-Fi ready help",
-    )
     val showDevices = matches(
         q,
         "Devices phone name trusted blocked whitelist blacklist pair computer nearby add device",
@@ -90,26 +72,26 @@ fun SettingsTab(
     )
     val showPersonalization = matches(
         q,
-        "Personalization animations appearance accent color spectrum rainbow hue theme mode dark background colour color slider send animation speed stars suction force preview expressive material you presets corner roundness shape square round glow background glow effects reduce motion tab transitions",
-    )
-    val showMotion = matches(
-        q,
-        "Motion haptics vibration vibrator strength feedback touch buzz motor amplitude capabilities",
+        "Personalization colors colour accent spectrum rainbow hue theme dark background background glow corner roundness shape square round animations stars suction force speed presets expressive material you reduce motion tab transitions effects glow haptics vibration vibrator strength feedback touch buzz motor amplitude preview",
     )
     val showPerformance = matches(
         q,
-        "Performance auto detection detect hardware device profile profiles tier refresh rate screen smoothness",
+        "Performance high refresh rate screen smoothness battery device capabilities compatibility check wifi direct nfc haptics protocols hardware detect detection",
     )
-    val showMiscellaneous = matches(
+    val showIsland = matches(
         q,
-        "Miscellaneous misc island hyper island hyperisland super island hyperos xiaomi redmi poco samsung now bar live alerts preview accent color colour style tonal solid border glow timeout duration file size extras experimental features labs test tests beta preview bug bugs",
+        "Island hyper island hyperisland super island hyperos xiaomi redmi poco live alerts preview accent color colour style tonal solid border glow timeout duration file size now bar",
+    )
+    val showExperimental = matches(
+        q,
+        "Experimental features labs experiment unfinished test tests beta preview bug bugs wifi direct device tab",
     )
     val showAbout = matches(
         q,
-        "About version build updates update check updates upgrade beta channel receive beta versions automatic update install what's new changelog lite low-end mode switch feedback review bug report credits info device capabilities compatibility check wifi direct nfc haptics protocols",
+        "About version build updates update check update upgrade what's new changelog info",
     )
-    val anything = showSetup || showDevices || showPermissions || showPersonalization || showMotion ||
-        showPerformance || showMiscellaneous || showAbout
+    val anything = showDevices || showPermissions || showPersonalization || showPerformance ||
+        showIsland || showExperimental || showAbout
 
     fun closeAnd(action: () -> Unit) {
         keyboard?.hide()
@@ -170,7 +152,7 @@ fun SettingsTab(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Try: updates, beta, permissions, background, accent, devices, experimental.",
+                            text = "Try: updates, permissions, background, accent, devices, experimental.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -179,19 +161,8 @@ fun SettingsTab(
             }
 
             // SHARING: everything needed to send and receive.
-            if (showSetup || showDevices || showPermissions) {
+            if (showDevices || showPermissions) {
                 SettingsSection("SHARING")
-                if (showSetup) {
-                    SettingsCategoryRow(
-                        haptics = haptics,
-                        title = "Setup guide",
-                        subtitle = "Phone name, background receiving, battery and Wi-Fi",
-                        icon = Icons.Rounded.Shield,
-                        delay = 55,
-                    ) {
-                        closeAnd { onOpenSetup() }
-                    }
-                }
                 if (showDevices) {
                     SettingsCategoryRow(
                         haptics = haptics,
@@ -216,65 +187,63 @@ fun SettingsTab(
                 }
             }
 
-            // LOOK AND FEEL: appearance and haptics.
-            if (showPersonalization || showMotion) {
+            // LOOK AND FEEL: personalization.
+            if (showPersonalization) {
                 SettingsSection("LOOK AND FEEL")
-                if (showPersonalization) {
-                    SettingsCategoryRow(
-                        haptics = haptics,
-                        title = "Personalization",
-                        subtitle = "Animations, theme and accent color",
-                        icon = Icons.Rounded.AutoAwesome,
-                        delay = 100,
-                    ) {
-                        closeAnd { onOpenPanel(SettingsPanel.Personalization) }
-                    }
-                }
-                if (showMotion) {
-                    SettingsCategoryRow(
-                        haptics = haptics,
-                        title = "Motion",
-                        subtitle = if (AppSettings.hapticsSupported) {
-                            "Haptics and vibrator strength"
-                        } else {
-                            "Haptics not supported on this phone"
-                        },
-                        icon = Icons.Rounded.Vibration,
-                        delay = 115,
-                    ) {
-                        closeAnd { onOpenPanel(SettingsPanel.Motion) }
-                    }
+                SettingsCategoryRow(
+                    haptics = haptics,
+                    title = "Personalization",
+                    subtitle = "Colors, haptics, animations and effects",
+                    icon = Icons.Rounded.AutoAwesome,
+                    delay = 100,
+                ) {
+                    closeAnd { onOpenPanel(SettingsPanel.Personalization) }
                 }
             }
 
-            // SYSTEM: performance and extra phone features.
-            if (showPerformance || showMiscellaneous) {
+            // SYSTEM: performance, island and experimental features.
+            if (showPerformance || showIsland || showExperimental) {
                 SettingsSection("SYSTEM")
                 if (showPerformance) {
                     SettingsCategoryRow(
                         haptics = haptics,
                         title = "Performance",
-                        subtitle = "Auto-detection, profiles and refresh rate",
+                        subtitle = "High refresh rate and device capabilities",
                         icon = Icons.Rounded.Speed,
                         delay = 130,
                     ) {
                         closeAnd { onOpenPanel(SettingsPanel.Performance) }
                     }
                 }
-                if (showMiscellaneous) {
+                if (showIsland) {
                     SettingsCategoryRow(
                         haptics = haptics,
-                        title = "Miscellaneous",
-                        subtitle = "Hyper Island, experimental features and extras",
+                        title = "Island",
+                        subtitle = if (xiaomi) {
+                            "Live updates in the system island"
+                        } else {
+                            "Not supported on this phone"
+                        },
                         icon = Icons.Rounded.Widgets,
                         delay = 145,
                     ) {
-                        closeAnd { onOpenPanel(SettingsPanel.Miscellaneous) }
+                        closeAnd { onOpenPanel(SettingsPanel.Island) }
+                    }
+                }
+                if (showExperimental) {
+                    SettingsCategoryRow(
+                        haptics = haptics,
+                        title = "Experimental features",
+                        subtitle = "Try unfinished features before everyone else",
+                        icon = Icons.Rounded.Science,
+                        delay = 160,
+                    ) {
+                        closeAnd { onOpenPanel(SettingsPanel.Experimental) }
                     }
                 }
             }
 
-            // APP: About (version, Check updates, update settings, Lite and feedback).
+            // APP: About (logo, version and Check update).
             if (showAbout) {
                 SettingsSection("APP")
                 SettingsCategoryRow(
@@ -283,10 +252,10 @@ fun SettingsTab(
                     subtitle = if (availableUpdateVersion != null) {
                         "Version ${BuildConfig.VERSION_NAME} · update available · $availableUpdateVersion"
                     } else {
-                        "Version ${BuildConfig.VERSION_NAME}, Check updates, Lite mode and feedback"
+                        "Version ${BuildConfig.VERSION_NAME}"
                     },
                     icon = Icons.Rounded.Info,
-                    delay = 155,
+                    delay = 175,
                     dot = availableUpdateVersion != null,
                 ) {
                     closeAnd { onOpenPanel(SettingsPanel.About) }
@@ -309,73 +278,22 @@ private fun SettingsCategoryRow(
     haptics: Haptics,
     title: String,
     subtitle: String,
-    icon: ImageVector,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     delay: Int,
     dot: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val categoryColors = ListItemDefaults.colors(
-        containerColor = Color.Transparent,
-        headlineColor = MaterialTheme.colorScheme.onSurface,
-        supportingColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        leadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    NdCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .rememberEnter(delayMillis = delay),
+    SettingsNavCard(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
         onClick = {
             haptics.click()
             onClick()
         },
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentPadding = PaddingValues(0.dp),
-    ) {
-        ListItem(
-            headlineContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                    )
-                    if (dot) {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.error),
-                        )
-                    }
-                }
-            },
-            supportingContent = {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                )
-            },
-            leadingContent = {
-                NdIconBadge(size = 44.dp) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                )
-            },
-            colors = categoryColors,
-        )
-    }
+        modifier = Modifier.rememberEnter(delayMillis = delay),
+        dot = dot,
+    )
     Spacer(Modifier.height(10.dp))
 }
 

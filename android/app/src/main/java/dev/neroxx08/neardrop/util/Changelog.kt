@@ -13,6 +13,20 @@ data class ReleaseNote(
 object Changelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.3.3",
+            summary = "NearDrop 1.3.3 reorganizes Settings into clean full pages with a back button. Personalization gets sub-menus, Performance and About get simpler, and Experimental features and Island get their own pages.",
+            changes = listOf(
+                "Settings sub-pages now open as full pages with a back button at top left, and the Done buttons are removed from every settings page.",
+                "Settings home: Setup guide and Miscellaneous rows removed. New System → Island page (shows This phone doesn't support Island on phones that are not Xiaomi) and System → Experimental features page with a clean Labs layout: master switch, warning, per-feature switches, known bugs and Report a bug.",
+                "Personalization is now a sub-menu list: Colors (accent presets, spectrum picker, background level, corner roundness), Haptics (hidden when the phone does not support haptics; moved from the old Motion row), Animations (Star rendering and Other animations) and Effects (Glow and light, Background glow, Tab transitions, Reduce motion).",
+                "Performance is concise: only the Use high refresh rate switch with a May use more battery than usual note and a warning before enabling. Profiles and the 60/90/120/144 picker are removed; NearDrop still picks the best profile automatically at first start.",
+                "Device capabilities moved to Performance → Device capabilities, with a Report a problem button at the bottom that opens a prefilled GitHub issue with the detected checks.",
+                "About is simplified: big NearDrop logo, app name, version and build, and only the Check update button. Auto update, beta toggle, Lite switch, feedback and What's new cards are removed. When an update is available, a bottom panel shows Update available with What's new and two buttons: Update now and Update later.",
+                "Linux 1.3.3 aligns the service, CLI and widget version with Android 1.3.3 (no Linux feature changes).",
+                "Version 1.3.3 (Android versionCode 64; Linux service, CLI and widget 1.3.3).",
+            ),
+        ),
+        ReleaseNote(
             version = "1.3.2-beta.1",
             summary = "Beta 1.3.2 removes the separate Updates screen, puts Check updates in About / Version, adds the first-run Device check and the first Experimental Wi-Fi Direct feature on Android.",
             changes = listOf(

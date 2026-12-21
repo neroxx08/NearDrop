@@ -156,7 +156,7 @@ object DeviceCapabilitiesDetector {
                     id = id,
                     label = "Background receiving",
                     ok = false,
-                    detail = "Notifications not allowed yet. Allow them in Setup guide.",
+                    detail = "Notifications not allowed yet. Allow them in Settings → Permissions.",
                 )
             }
         }

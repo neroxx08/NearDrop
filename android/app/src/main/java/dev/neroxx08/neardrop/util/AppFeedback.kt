@@ -52,6 +52,30 @@ object AppFeedback {
             "&labels=" + encode(labels)
     }
 
+    /** Report for a wrong device capability detection (Settings → Performance → Device capabilities). */
+    fun buildCapabilitiesReport(items: List<CapabilityCheck>, message: String): String = buildString {
+        appendLine("### What was detected wrong")
+        appendLine(message.trim().ifBlank { "Describe what this phone can or cannot do." })
+        appendLine()
+        appendLine("### Detected capabilities")
+        items.forEach { item ->
+            appendLine("- ${item.label}: ${if (item.ok) "Supported" else "Not supported"} — ${item.detail}")
+        }
+        appendLine()
+        appendLine("### Device")
+        appendLine("- Version: ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+        appendLine("- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("- Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+    }
+
+    fun capabilitiesIssueUrl(report: String): String {
+        val title = "[Bug] Device capabilities detection on NearDrop ${BuildConfig.VERSION_NAME}"
+        return ISSUES_URL +
+            "?title=" + encode(title) +
+            "&body=" + encode(report) +
+            "&labels=" + encode("bug")
+    }
+
     private fun encode(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 

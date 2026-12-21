@@ -1,4 +1,4 @@
-# NearDrop for Linux (PC) — 1.3.2-beta.1
+# NearDrop for Linux (PC) — 1.3.3
 
 NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
 
@@ -12,7 +12,12 @@ NearDrop lets a PC and Android phones send files, photos and folders to each oth
 
 Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
 
-## What is new in 1.3.2-beta.1
+## What is new in 1.3.3
+
+- **Version aligned with Android 1.3.3.** The service, CLI and widget are now 1.3.3. This release has no Linux feature changes; the 1.3.3 changes are in the Android app.
+- **Version 1.3.3** for the service, CLI and widget.
+
+## What is new in 1.3.2-beta.1 (previous beta)
 
 - **No separate Updates screen.** The dedicated Updates screen and its doorway row are removed. The Settings list now has one **About & version** card: round NearDrop mark, NearDrop, version (service + widget), channel badge, live update text, a big full-width **Check updates** button and the **Update to vX** button when a release is available.
 - **Update and version settings dropdown.** Directly under the Check updates button sits a collapsible **Update and version settings** dropdown (collapsed by default, animated chevron). It holds the **Receive beta versions** toggle, the beta note, the GitHub releases note, **Reload widget**, **Send beta feedback** (on beta builds or with the beta channel on) and the tail of the installer log. The About text, service and widget versions and credits stay in the same card, below the dropdown.
@@ -179,7 +184,7 @@ If the phone does not see the PC, check the Wi-Fi and the PC address shown in **
 - Received files: `~/Pictures/NearDrop` by default; change in **This PC → Change folder** or `neardropctl folder <path>`.
 - Logs: `journalctl --user -u neardropd -f`.
 - Widget offline: `systemctl --user status neardropd`, then `./install.sh doctor`.
-- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.3.2-beta.1), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
+- Capsule missing after enabling the widget: check `~/.config/dms/plugins/NearDrop/plugin.json` (version 1.3.3), run `./install.sh plugin` to replace the folder cleanly (old files removed), and check that DMS 2.x/Dux is running.
 - Update failed: `cat ~/.config/neardrop/update.log` (the last lines are also shown in **Settings → About & version → Update and version settings**). If the widget files do not match the service, run `./install.sh plugin`, then **Reload widget**.
 - Firewall: open `8787/tcp` and `8787/udp` (`sudo ufw allow 8787`, or `./install.sh firewall`; `./install.sh doctor` checks it).
 

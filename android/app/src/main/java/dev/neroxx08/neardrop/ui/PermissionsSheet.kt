@@ -94,8 +94,8 @@ private data class PermissionItem(
  * Statuses refresh whenever the app comes back to the foreground.
  */
 @Composable
-fun PermissionsSettingsSheet(
-    onDismiss: () -> Unit,
+fun PermissionsSettingsPage(
+    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -306,7 +306,7 @@ fun PermissionsSettingsSheet(
         PermissionItem(
             key = "vibrate",
             title = "Vibration",
-            detail = "Light haptic feedback for taps and sends. Switch it in Motion.",
+            detail = "Light haptic feedback for taps and sends. Switch it in Personalization → Haptics.",
             status = "Allowed",
             tone = PermissionTone.Ok,
             glyph = 4,
@@ -315,10 +315,10 @@ fun PermissionsSettingsSheet(
     val allItems = backgroundItems + items
     val needsAttention = allItems.count { it.tone == PermissionTone.Attention }
 
-    SettingsPanelSheet(
+    SettingsPage(
         title = "Permissions",
         subtitle = "Background mode, every capability NearDrop uses, live status and shortcuts to Android settings.",
-        onDismiss = onDismiss,
+        onBack = onBack,
     ) {
         NdCard(
             modifier = Modifier.fillMaxWidth(),
@@ -405,16 +405,6 @@ fun PermissionsSettingsSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        NdButton(
-            onClick = {
-                haptics.click()
-                onDismiss()
-            },
-            style = NdButtonStyle.Primary,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
-        }
     }
 }
 

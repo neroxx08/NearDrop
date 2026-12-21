@@ -3,7 +3,6 @@ package dev.neroxx08.neardrop.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,9 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -39,11 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.neroxx08.neardrop.data.AppSettings
-import dev.neroxx08.neardrop.data.Experiment
-import dev.neroxx08.neardrop.data.Experiments
 import dev.neroxx08.neardrop.net.IslandAccent
 import dev.neroxx08.neardrop.net.IslandSupport
 import dev.neroxx08.neardrop.ui.m3.NdButton
@@ -52,13 +48,13 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import kotlin.math.roundToInt
 
 /**
- * Settings → Miscellaneous sheet: phone-specific extras. The Island section
- * holds the Hyper Island switch (greyed out on phones that are not Xiaomi),
- * a Preview button and the Hyper Island personalization.
+ * Settings → Island page: Hyper Island switch, preview and personalization.
+ * Island is only available on Xiaomi phones for now: other phones see a
+ * clear unsupported message instead of the controls.
  */
 @Composable
-fun MiscellaneousSettingsSheet(
-    onDismiss: () -> Unit,
+fun IslandSettingsPage(
+    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -71,17 +67,54 @@ fun MiscellaneousSettingsSheet(
     var showSize by remember { mutableStateOf(AppSettings.islandShowSize) }
     var timeoutValue by remember { mutableFloatStateOf(0f) }
     var previewNote by remember { mutableStateOf<String?>(null) }
-    // Experimental features (Labs): master switch, per-feature flags, collapsible details.
-    var experimentalOn by remember { mutableStateOf(Experiments.enabled) }
-    var expandedExperiment by remember { mutableStateOf<String?>(null) }
-    var feedbackExperiment by remember { mutableStateOf<Experiment?>(null) }
     LaunchedEffect(Unit) {
         timeoutValue = ((AppSettings.islandTimeoutMs - 5000) / 25000f).coerceIn(0f, 1f)
     }
-    // Personalization only applies to an active Hyper Island on a Xiaomi phone.
-    val controlsEnabled = xiaomi && islandOn
-    val previewEnabled = controlsEnabled && supported
     val timeoutSeconds = 5 + (timeoutValue * 25f).roundToInt()
+
+    if (!xiaomi) {
+        SettingsPage(
+            title = "Island",
+            subtitle = "Live updates in the system island.",
+            onBack = onBack,
+        ) {
+            SheetCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "This phone doesn't support Island",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Island is only available on Xiaomi phones with HyperOS 3 for now.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        return
+    }
+
+    // Personalization only applies to an active Hyper Island on a Xiaomi phone.
+    val controlsEnabled = islandOn
+    val previewEnabled = controlsEnabled && supported
 
     fun preview() {
         haptics.click()
@@ -100,29 +133,21 @@ fun MiscellaneousSettingsSheet(
         }
     }
 
-    SettingsPanelSheet(
-        title = "Miscellaneous",
-        subtitle = "Island and other extras for this phone.",
-        onDismiss = onDismiss,
+    SettingsPage(
+        title = "Island",
+        subtitle = "Live updates in the system island.",
+        onBack = onBack,
     ) {
         SheetCard {
-            SheetCardTitle(
-                title = "Island",
-                subtitle = "Live updates in the system island.",
-            )
-            SheetDivider()
             SheetToggleRow(
                 title = "Hyper Island",
                 subtitle = when {
-                    !xiaomi -> "Only on Xiaomi phones with HyperOS 3."
                     !supported -> "Needs HyperOS 3 with Hyper Island and the Show in status bar permission for NearDrop."
                     islandOn -> "Show requests, receive progress and arrivals in the Hyper Island."
                     else -> "Off. NearDrop uses standard Android notifications."
                 },
-                selected = xiaomi && islandOn,
-                enabled = xiaomi,
+                selected = islandOn,
                 onSelect = { enabled ->
-                    if (!xiaomi) return@SheetToggleRow
                     if (enabled) haptics.select() else haptics.tick()
                     islandOn = enabled
                     AppSettings.setIslandEnabled(context, enabled)
@@ -267,149 +292,7 @@ fun MiscellaneousSettingsSheet(
             )
             Spacer(Modifier.height(6.dp))
         }
-        Spacer(Modifier.height(12.dp))
-        // Experimental Features: hidden features and tabs, off by default.
-        SheetCard {
-            SheetCardTitle(
-                title = "Experimental Features",
-                subtitle = "Try unfinished features before everyone else.",
-            )
-            SheetDivider()
-            SheetToggleRow(
-                title = "Enable experimental features",
-                subtitle = "These features may be unstable and cause crashes. Off by default.",
-                selected = experimentalOn,
-                onSelect = { enabled ->
-                    if (enabled) haptics.select() else haptics.tick()
-                    experimentalOn = enabled
-                    expandedExperiment = null
-                    Experiments.setEnabled(context, enabled)
-                },
-            )
-            if (experimentalOn) {
-                Experiments.notice?.let { message ->
-                    SheetDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Science,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                Experiments.ALL.forEach { experiment ->
-                    val on = Experiments.isOn(experiment.id)
-                    val remotelyOff = experiment.id in Experiments.remoteDisabled
-                    val open = expandedExperiment == experiment.id
-                    SheetDivider()
-                    SheetToggleRow(
-                        title = experiment.name,
-                        subtitle = if (remotelyOff) {
-                            "Turned off remotely for now."
-                        } else {
-                            experiment.description
-                        },
-                        selected = on,
-                        enabled = !remotelyOff,
-                        onSelect = { enabled ->
-                            if (remotelyOff) return@SheetToggleRow
-                            if (enabled) haptics.select() else haptics.tick()
-                            Experiments.setFlag(context, experiment.id, enabled)
-                        },
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptics.tick()
-                                expandedExperiment = if (open) null else experiment.id
-                            }
-                            .padding(horizontal = 18.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Known bugs and feedback",
-                            style = MaterialTheme.typography.labelMediumEmphasized,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (open) "Hide details" else "Show details",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    AnimatedVisibility(visible = open) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp)
-                                .padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = "Known bugs",
-                                style = MaterialTheme.typography.labelMediumEmphasized,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            experiment.knownBugs.forEach { bug ->
-                                Text(
-                                    text = "• $bug",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            NdButton(
-                                onClick = {
-                                    haptics.click()
-                                    feedbackExperiment = experiment
-                                },
-                                style = NdButtonStyle.Tonal,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = "Report a bug",
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(10.dp))
-        SheetNote(
-            "More phone extras, like a Samsung Now Bar mode, will join this Island section later.",
-        )
-        Spacer(Modifier.height(12.dp))
-        NdButton(
-            onClick = {
-                haptics.click()
-                onDismiss()
-            },
-            style = NdButtonStyle.Primary,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
-        }
-    }
-
-    feedbackExperiment?.let { experiment ->
-        FeedbackDialog(experiment = experiment, onDismiss = { feedbackExperiment = null })
     }
 }
 

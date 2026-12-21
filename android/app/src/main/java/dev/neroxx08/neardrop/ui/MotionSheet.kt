@@ -23,12 +23,14 @@ import dev.neroxx08.neardrop.util.rememberHaptics
 import dev.neroxx08.neardrop.util.vibratorCapabilities
 
 /**
- * Settings → Motion sheet: haptics toggle, strength slider when the vibrator
- * supports amplitude control, and the capabilities read from the phone motor.
+ * Settings → Personalization → Haptics page: haptics toggle, strength slider
+ * when the vibrator supports amplitude control, and the capabilities read
+ * from the phone motor. Hidden from Personalization when haptics are not
+ * supported.
  */
 @Composable
-fun MotionSettingsSheet(
-    onDismiss: () -> Unit,
+fun HapticsSettingsPage(
+    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
@@ -38,10 +40,10 @@ fun MotionSettingsSheet(
         strengthValue = AppSettings.hapticStrength
     }
 
-    SettingsPanelSheet(
-        title = "Motion",
-        subtitle = "Haptics that match this phone's vibrator.",
-        onDismiss = onDismiss,
+    SettingsPage(
+        title = "Haptics",
+        subtitle = "Vibration that matches this phone.",
+        onBack = onBack,
     ) {
         SheetCard {
             SheetToggleRow(
@@ -165,17 +167,6 @@ fun MotionSettingsSheet(
                 )
             }
         }
-
-        Spacer(Modifier.height(14.dp))
-        NdButton(
-            onClick = {
-                haptics.click()
-                onDismiss()
-            },
-            style = NdButtonStyle.Primary,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Done", style = MaterialTheme.typography.labelLargeEmphasized)
-        }
+        Spacer(Modifier.height(12.dp))
     }
 }

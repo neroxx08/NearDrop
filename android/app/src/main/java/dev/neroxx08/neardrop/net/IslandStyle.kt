@@ -43,7 +43,7 @@ data class IslandAccent(
 
 /**
  * Hyper Island support and builders shared by the background receiver and the
- * Preview button in Settings → Miscellaneous → Island.
+ * Preview button in Settings → System → Island.
  */
 object IslandSupport {
     const val PREVIEW_NOTIF_ID = 1103

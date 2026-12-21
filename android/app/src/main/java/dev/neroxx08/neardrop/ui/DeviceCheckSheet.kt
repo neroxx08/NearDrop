@@ -10,16 +10,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.neroxx08.neardrop.data.AppSettings
@@ -38,7 +46,9 @@ import dev.neroxx08.neardrop.ui.m3.NdButtonStyle
 import dev.neroxx08.neardrop.ui.m3.NdLoadingIndicator
 import dev.neroxx08.neardrop.ui.m3.NdProgress
 import dev.neroxx08.neardrop.ui.m3.NdTag
+import dev.neroxx08.neardrop.ui.m3.NdTextField
 import dev.neroxx08.neardrop.ui.m3.NdWavyLoading
+import dev.neroxx08.neardrop.util.AppFeedback
 import dev.neroxx08.neardrop.util.CapabilityCheck
 import dev.neroxx08.neardrop.util.DeviceCapabilitiesDetector
 import dev.neroxx08.neardrop.util.rememberHaptics
@@ -47,19 +57,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Device check: an M3 Expressive loading screen that tests what this phone
- * can do (Wi-Fi, Wi-Fi Direct, NFC, haptics, background receiving, battery,
- * storage, display), then shows a full summary and the protocols NearDrop
- * will use. Opens once after install and again from Settings → About.
+ * Settings → Performance → Device capabilities: checks what this phone can do
+ * (Wi-Fi, Wi-Fi Direct, NFC, haptics, background receiving, battery, storage,
+ * display), shows the summary and protocols NearDrop will use, and offers
+ * Report a problem at the bottom.
+ */
+@Composable
+fun DeviceCapabilitiesPage(onBack: () -> Unit) {
+    DeviceCapabilitiesContent(firstRun = false, onBack = onBack, onContinue = onBack)
+}
+
+/**
+ * First-run Device check: same checks and summary as a full page, with
+ * Continue at the bottom to go on to the next first-run step.
  */
 @Composable
 fun DeviceCheckSheet(onDone: () -> Unit) {
+    DeviceCapabilitiesContent(firstRun = true, onBack = onDone, onContinue = onDone)
+}
+
+@Composable
+private fun DeviceCapabilitiesContent(
+    firstRun: Boolean,
+    onBack: () -> Unit,
+    onContinue: () -> Unit,
+) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val checkIds = DeviceCapabilitiesDetector.checkIds
     var revealed by remember { mutableStateOf(emptyList<CapabilityCheck>()) }
     var scanning by remember { mutableStateOf(true) }
     var protocols by remember { mutableStateOf(emptyList<String>()) }
+    var showReport by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         revealed = emptyList()
@@ -100,10 +129,10 @@ fun DeviceCheckSheet(onDone: () -> Unit) {
         }
     }
 
-    SettingsPanelSheet(
-        title = "Device check",
-        subtitle = "NearDrop checks what this phone can do and picks the right protocols.",
-        onDismiss = onDone,
+    SettingsPage(
+        title = if (firstRun) "Device check" else "Device capabilities",
+        subtitle = "What this phone supports and which protocols NearDrop uses.",
+        onBack = if (firstRun) null else onBack,
     ) {
         SheetCard {
             Column(
@@ -113,26 +142,15 @@ fun DeviceCheckSheet(onDone: () -> Unit) {
                     .padding(top = 20.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BrandMark(size = 56.dp)
+                BrandMark(size = 52.dp)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = if (scanning) "Checking this phone…" else "Device check complete",
+                    text = if (scanning) "Checking this phone…" else "Check complete",
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (scanning) {
-                        "Finding compatible protocols for this device."
-                    } else {
-                        "NearDrop will use only what this phone supports."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(16.dp))
                 Text(
                     text = "$count of $total checks",
                     style = MaterialTheme.typography.labelMediumEmphasized,
@@ -216,12 +234,6 @@ fun DeviceCheckSheet(onDone: () -> Unit) {
                             style = MaterialTheme.typography.titleMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Only the protocols this phone supports are enabled. Unsupported ones stay hidden or off.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         Spacer(Modifier.height(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             protocols.forEach { protocol ->
@@ -247,25 +259,148 @@ fun DeviceCheckSheet(onDone: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
 
-        NdButton(
-            onClick = {
-                haptics.select()
-                AppSettings.setDeviceCheckDone(context, true)
-                onDone()
-            },
-            style = NdButtonStyle.Primary,
-            height = 54.dp,
-            enabled = !scanning,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = if (scanning) "Checking…" else "Done",
-                style = MaterialTheme.typography.titleMediumEmphasized,
-            )
+        if (firstRun) {
+            NdButton(
+                onClick = {
+                    haptics.select()
+                    AppSettings.setDeviceCheckDone(context, true)
+                    onContinue()
+                },
+                style = NdButtonStyle.Primary,
+                height = 54.dp,
+                enabled = !scanning,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (scanning) "Checking…" else "Continue",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        } else {
+            NdButton(
+                onClick = {
+                    haptics.click()
+                    showReport = true
+                },
+                style = NdButtonStyle.Tonal,
+                height = 52.dp,
+                enabled = !scanning,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BugReport,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Report a problem",
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        SheetNote("You can run this check again from Settings → About → Device capabilities.")
     }
+
+    if (showReport) {
+        CapabilityReportDialog(items = revealed, onDismiss = { showReport = false })
+    }
+}
+
+@Composable
+private fun CapabilityReportDialog(
+    items: List<CapabilityCheck>,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    var message by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    val report = AppFeedback.buildCapabilitiesReport(items, message)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = {
+            Text(
+                text = "Report a problem",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = "Tell us if a capability was detected wrong.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                NdTextField(
+                    value = message,
+                    onValueChange = { message = it.take(1000) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "For example: NFC is present but shown as unsupported",
+                    singleLine = false,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = note ?: "App version, Android version, device model and the detected checks are added automatically. Nothing is sent until you confirm the GitHub issue, or you can copy the report.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (note != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                NdButton(
+                    onClick = {
+                        haptics.tick()
+                        val copied = AppFeedback.copyReport(context, report)
+                        note = if (copied) "Report copied to the clipboard." else "Could not copy the report."
+                    },
+                    style = NdButtonStyle.Outlined,
+                    height = 42.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Copy report", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+        confirmButton = {
+            NdButton(
+                onClick = {
+                    haptics.click()
+                    val opened = AppFeedback.openIssue(context, AppFeedback.capabilitiesIssueUrl(report))
+                    note = if (opened) {
+                        "Opening GitHub in your browser. Review the issue before submitting."
+                    } else {
+                        "Could not open a browser. Copy the report instead."
+                    }
+                },
+                height = 44.dp,
+                contentPadding = ButtonDefaults.TextButtonContentPadding,
+            ) {
+                Text("Open GitHub issue", style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    haptics.tick()
+                    onDismiss()
+                },
+            ) {
+                Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    )
 }
 
 @Composable

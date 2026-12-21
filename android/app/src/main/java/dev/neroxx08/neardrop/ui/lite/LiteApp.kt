@@ -1247,7 +1247,7 @@ private fun LiteSettingsTab(
     }
     var backgroundOn by remember { mutableStateOf(BackgroundMode.isEnabled(context)) }
     LaunchedEffect(resumeTick) { backgroundOn = BackgroundMode.isEnabled(context) }
-    // Miscellaneous → Island: Hyper Island switch and personalization.
+    // Island: Hyper Island switch and personalization (also in Settings → System → Island).
     val islandXiaomi = remember { IslandSupport.isXiaomiPhone() }
     val islandSupported = remember { IslandSupport.isSupported(context) }
     var islandOn by remember { mutableStateOf(AppSettings.islandEnabled) }
@@ -1748,7 +1748,7 @@ private fun LiteSettingsTab(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "More Island options in NearDrop Settings → Miscellaneous.",
+                "More Island options in NearDrop Settings → System → Island.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2053,7 +2053,7 @@ private fun LiteSettingsTab(
             },
             text = {
                 Text(
-                    "The whole app switches to the full Material 3 Expressive interface with animations. Your phone name, trusted devices and settings stay on this phone. You can switch back from Settings → About.",
+                    "The whole app switches to the full Material 3 Expressive interface with animations. Your phone name, trusted devices and settings stay on this phone.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
