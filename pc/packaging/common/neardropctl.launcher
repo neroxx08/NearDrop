@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+"""NearDrop CLI launcher (distribution package)."""
+import runpy
+import sys
+
+sys.path[:0] = ["/usr/lib/neardrop", "/usr/lib/neardrop/vendor"]
+runpy.run_path("/usr/lib/neardrop/neardropctl", run_name="__main__")

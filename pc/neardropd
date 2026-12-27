@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""NearDrop service for Linux (DMS / Dux 2.x).
+"""NearDrop service for Linux and Windows (2.0).
 
 Runs on the PC, on the local Wi-Fi network:
   * answers discovery requests from Android and PC clients (UDP 8787)
   * receives files and folders into the chosen save folder (~/Pictures/NearDrop
-    by default) from trusted devices directly, or after Allow once / Always
-    trust / Block on the PC when the device is unknown
+    on Linux, ~/Downloads/NearDrop on Windows) from trusted devices directly,
+    or after Allow once / Always trust / Block on the PC when the device is
+    unknown
   * sends files and folders to nearby Android phones, directly when the phone
     trusts this PC, or after Allow on the phone otherwise
   * feeds the DMS widget: live receive/send progress, bar capsule state,
     pending transfer requests and the trusted / blocked lists
+  * AirDrop (beta): talks to iPhone, iPad and Mac over AWDL. The radio is
+    provided by Owly on Linux (owlyd over the system D-Bus) or by NekoDrop's
+    radio service on Windows (named pipe). The AirDrop engine lives in the
+    bundled airdrop/ package; without it the rest keeps working.
 
-Only the Python standard library is used. No root needed.
+The core only uses the Python standard library. No root needed.
 """
 
+import asyncio
 import base64
 import hmac
 import http.client
@@ -38,7 +44,38 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-VERSION = "1.5.1-beta.9"
+IS_WINDOWS = sys.platform == "win32"
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _bootstrap_paths():
+    """Make the AirDrop package and the pure-Python vendor folder importable."""
+    xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "share"
+    )
+    bases = [
+        _HERE,
+        os.path.join(xdg_data, "neardrop"),
+        os.path.join(os.path.expanduser("~"), ".local", "share", "neardrop"),
+        os.path.join(os.environ.get("LOCALAPPDATA") or "", "NearDrop", "lib"),
+        "/usr/lib/neardrop",
+    ]
+    extra = []
+    for base in bases:
+        if not base or not os.path.isdir(base):
+            continue
+        extra.append(base)
+        vendor = os.path.join(base, "vendor")
+        if os.path.isdir(vendor):
+            extra.append(vendor)
+    for path in reversed(extra):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+
+
+_bootstrap_paths()
+
+VERSION = "2.0.0-beta.1"
 STATE_SCHEMA = 2
 DEFAULT_PORT = 8787
 UDP_DISCOVER = "NEARDROP_DISCOVER_V1"
@@ -158,9 +195,18 @@ STAGED = []  # list of absolute paths (files or folders)
 NEARBY_CACHE = {"at": 0.0, "devices": []}
 SEND_JOB = {"active": False, "waiting": False}
 
-CONFIG_DIR = os.environ.get("NEARDROP_CONFIG_DIR") or os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
-)
+def _default_config_dir():
+    if IS_WINDOWS:
+        base = os.environ.get("APPDATA") or os.path.join(
+            os.path.expanduser("~"), "AppData", "Roaming"
+        )
+        return os.path.join(base, "NearDrop")
+    return os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "neardrop"
+    )
+
+
+CONFIG_DIR = os.environ.get("NEARDROP_CONFIG_DIR") or _default_config_dir()
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 
 LOCK = threading.Lock()
@@ -193,6 +239,22 @@ def default_name():
 
 
 def default_receive_dir():
+    if IS_WINDOWS:
+        downloads = None
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                value, _kind = winreg.QueryValueEx(
+                    key, "{374DE290-123F-4565-9164-39C4925E467B}"
+                )
+                downloads = os.path.expandvars(str(value or ""))
+        except Exception:
+            downloads = None
+        base = downloads or os.path.join(os.path.expanduser("~"), "Downloads")
+        return os.path.join(base, "NearDrop")
     pictures = None
     if shutil.which("xdg-user-dir"):
         try:
@@ -430,6 +492,12 @@ def path_in_receive_dir(raw_path):
 
 def open_with_desktop(path):
     """Open a file or folder with the desktop default app (best effort)."""
+    if IS_WINDOWS:
+        try:
+            os.startfile(path)
+            return True
+        except Exception:
+            return False
     for tool in ("xdg-open", "gio"):
         exe = shutil.which(tool)
         if not exe:
@@ -711,6 +779,8 @@ def _fmt_size(n):
 
 def _notify_batch_done(done):
     """One desktop notification for the whole received batch (best effort)."""
+    if IS_WINDOWS:
+        return  # the NearDrop tray app shows the notification
     tool = shutil.which("notify-send")
     if not tool:
         return
@@ -976,6 +1046,8 @@ def _dms_widget_id():
 
 def pill_presence_loop(stop_event):
     """Reveal the DMS pill the instant a transfer starts, reset it when idle."""
+    if IS_WINDOWS:
+        return
     last_visible = None
     while not stop_event.is_set():
         visible = pill_visible()
@@ -1153,7 +1225,19 @@ def _clip_public(include_history=False):
 
 
 def _copy_linux_clipboard(text):
-    """Best-effort copy to the Linux clipboard (Wayland or X11). Never raises."""
+    """Best-effort copy to the system clipboard (Wayland, X11 or Windows)."""
+    if IS_WINDOWS:
+        exe = shutil.which("clip")
+        if not exe:
+            return False
+        try:
+            proc = subprocess.run(
+                [exe], input=text.encode("utf-16-le"), stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=2,
+            )
+            return proc.returncode == 0
+        except Exception:
+            return False
     for cmd in (
         ["wl-copy"],
         ["xclip", "-selection", "clipboard"],
@@ -1216,6 +1300,7 @@ def request_public(req):
         "device_id": req.get("device_id", ""),
         "name": req.get("name", "Phone"),
         "kind": req.get("kind", "android"),
+        "protocol": req.get("protocol", ""),
         "files": int(req.get("files") or 1),
         "bytes": int(req.get("bytes") or 0),
         "first_file": req.get("first_file", ""),
@@ -1499,6 +1584,8 @@ def update_public_state():
 
 
 def plugin_dir():
+    if IS_WINDOWS:
+        return ""
     override = os.environ.get("NEARDROP_PLUGIN_DIR")
     if override:
         return override
@@ -1507,6 +1594,9 @@ def plugin_dir():
 
 
 def plugin_public_state():
+    if IS_WINDOWS:
+        return {"dir": "", "version": "", "complete": False, "missing": list(PLUGIN_FILES),
+                "matches": False, "supported": False}
     folder = plugin_dir()
     version = ""
     missing = []
@@ -1529,6 +1619,8 @@ def plugin_public_state():
 
 def reload_dms_plugin(force=False):
     """Ask the running DMS shell to reload the NearDrop plugin from disk."""
+    if IS_WINDOWS:
+        return {"at": time.time(), "ok": False, "output": "DMS is not available on Windows"}
     now = time.time()
     with PLUGIN_RELOAD_LOCK:
         if not force and now - float(PLUGIN_RELOAD_STATE.get("at") or 0) < 4.0:
@@ -1602,6 +1694,9 @@ def _plugin_reloaded_recently():
 
 
 def check_update(force=False):
+    if IS_WINDOWS:
+        # Windows builds are updated with the installer (windows-v releases).
+        return update_public_state()
     now = time.time()
     skip = False
     with UPDATE_LOCK:
@@ -1704,6 +1799,8 @@ def post_update_reload_loop(stop_event):
 
 
 def update_auto_loop(stop_event):
+    if IS_WINDOWS:
+        return
     if stop_event.wait(2.0):
         return
     while not stop_event.is_set():
@@ -2035,11 +2132,17 @@ def nearby_devices(refresh=False):
         cached = NEARBY_CACHE["devices"]
         at = NEARBY_CACHE["at"]
     if not refresh and at and now - at < 1.5:
-        return cached
-    devices = _discover_android()
-    with LOCK:
-        NEARBY_CACHE["devices"] = devices
-        NEARBY_CACHE["at"] = time.time()
+        devices = cached
+    else:
+        devices = _discover_android()
+        with LOCK:
+            NEARBY_CACHE["devices"] = devices
+            NEARBY_CACHE["at"] = time.time()
+    apple = _airdrop_nearby_cached()
+    if apple:
+        devices = sorted(
+            list(devices) + apple, key=lambda item: str(item.get("name") or "").lower()
+        )
     return devices
 
 
@@ -2331,8 +2434,41 @@ def _send_worker(device, paths):
         log(f"sent {len(items)} item(s) to {device.get('name')}")
 
 
+def _pick_paths_windows(kind):
+    """Native Windows picker through PowerShell (OpenFileDialog / FolderBrowserDialog)."""
+    if kind == "folder":
+        dialog = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+            "$d.Description = 'Choose a folder'; "
+            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.SelectedPath }"
+        )
+    else:
+        dialog = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+            "$d.Multiselect = $true; "
+            "$d.Title = 'Choose files to send'; "
+            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileNames }"
+        )
+    prefix = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", prefix + dialog],
+            capture_output=True, timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception as exc:
+        raise RuntimeError(str(exc))
+    raw = proc.stdout or b""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
 def _pick_paths(kind):
     """kind is 'files' or 'folder'. Returns a list of chosen paths."""
+    if IS_WINDOWS:
+        return _pick_paths_windows(kind)
     env = _desktop_env()
     title = "Choose files to send" if kind == "files" else "Choose save folder"
     if shutil.which("zenity"):
@@ -2422,6 +2558,8 @@ def _cap_wireless_interfaces():
 
 def detect_capabilities():
     """Best-effort check of what this PC can do. Never raises."""
+    if IS_WINDOWS:
+        return _detect_capabilities_windows()
     items = []
 
     def add(item_id, label, ok, optional, detail):
@@ -2572,6 +2710,34 @@ def detect_capabilities():
     }
 
 
+def _detect_capabilities_windows():
+    items = []
+
+    def add(item_id, label, ok, optional, detail):
+        items.append({"id": item_id, "label": label, "ok": bool(ok),
+                      "optional": bool(optional), "detail": str(detail)})
+
+    add("python", "Python runtime", sys.version_info >= (3, 8),
+        False, "Python " + ".".join(str(part) for part in sys.version_info[:3]))
+    folder = receive_dir()
+    folder_ok = False
+    try:
+        os.makedirs(folder, exist_ok=True)
+        folder_ok = os.path.isdir(folder) and os.access(folder, os.W_OK)
+    except Exception:
+        folder_ok = False
+    add("receive_dir", "Save folder", folder_ok, False,
+        folder if folder_ok else folder + " (not writable)")
+    add("widget", "DMS / Dux widget", False, True, "Not available on Windows (tray icon instead)")
+    add("nfc", "NFC tap", False, True, "Not available on PC (Android only)")
+    add("haptics", "Haptic feedback", False, True, "Not available on PC (Android only)")
+    airdrop = airdrop_public()
+    add("airdrop", "AirDrop (beta)", airdrop.get("state") == "on", True,
+        airdrop.get("note") or airdrop.get("error") or "Needs NekoDrop's radio (see the tray menu)")
+    return {"items": items, "protocols": ["Wi-Fi (same network)", "AirDrop (beta)"],
+            "checked_at": time.time(), "checked": False}
+
+
 def capabilities_public():
     with LOCK:
         done = bool(STATE.get("capabilities_done"))
@@ -2610,6 +2776,7 @@ def admin_status():
         "requests": pending_requests(),
         "request": pending_request(),
         "send": send_public(),
+        "airdrop": airdrop_public(),
         "appearance": appearance(),
         "plugin": plugin_public_state(),
         "capabilities": capabilities_public(),
@@ -2844,6 +3011,12 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
             return self._send_json(200, {"ok": True, "appearance": appearance()})
+        if path == "/v1/admin/airdrop":
+            if not self._is_loopback():
+                return self._send_json(403, {"ok": False, "error": "loopback_only"})
+            check = (parse_qs(query).get("check") or ["0"])[0] in ("1", "true", "yes")
+            payload = airdrop_refresh_setup() if check else airdrop_public()
+            return self._send_json(200, {"ok": True, "airdrop": payload})
         if path == "/v1/admin/capabilities":
             if not self._is_loopback():
                 return self._send_json(403, {"ok": False, "error": "loopback_only"})
@@ -3484,6 +3657,10 @@ class Handler(BaseHTTPRequestHandler):
             if bad_decision:
                 return self._send_json(400, {"ok": False, "error": "bad_decision"})
             log(f"device {device_id!r}: {decision}")
+            if decision in ("trust", "allow", "whitelist", "block", "blacklist"):
+                _resolve_airdrop_for_device(
+                    device_id, decision in ("trust", "allow", "whitelist")
+                )
             return self._send_json(200, {"ok": True, "trusted": trusted, "blocked": blocked})
         if path == "/v1/admin/request":
             rid = str(data.get("id") or "").strip()
@@ -3502,11 +3679,14 @@ class Handler(BaseHTTPRequestHandler):
             bad_decision = False
             status = ""
             name = "Phone"
+            protocol = ""
             trusted = []
             blocked = []
             with LOCK:
                 _prune_requests_locked(now)
                 req = REQUESTS.get(rid)
+                if req is not None:
+                    protocol = str(req.get("protocol") or "")
                 if req is None:
                     missing = True
                 else:
@@ -3545,6 +3725,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(404, {"ok": False, "error": "not_found"})
             if bad_decision:
                 return self._send_json(400, {"ok": False, "error": "bad_decision"})
+            if protocol == "airdrop" and status in ("allowed", "denied", "blocked", "expired"):
+                _resolve_airdrop_request(rid, status == "allowed")
             log(f"transfer request {rid} from {name!r}: {status}")
             return self._send_json(
                 200,
@@ -3708,24 +3890,67 @@ class Handler(BaseHTTPRequestHandler):
                 phone_port = int(device.get("port") or 0)
             except (TypeError, ValueError):
                 phone_port = 0
-            if not host or not token or phone_port <= 0:
+            device_kind = str(device.get("kind") or "").strip().lower()
+            device_proto = str(device.get("protocol") or "").strip().lower()
+            apple_kinds = ("apple", "airdrop", "iphone", "ipad", "mac")
+            is_airdrop = (
+                device_proto == "airdrop"
+                or device_kind in apple_kinds
+                or device_id.startswith("airdrop:")
+            )
+            target = None
+            if not is_airdrop and (not host or not token or phone_port <= 0):
                 if not device_id:
                     return self._send_json(400, {"ok": False, "error": "bad_device"})
                 nearby = nearby_devices(refresh=True)
                 match = next((item for item in nearby if item.get("id") == device_id), None)
                 if match is None:
                     return self._send_json(404, {"ok": False, "error": "device_not_found"})
-                host = str(match.get("host") or "")
-                phone_port = int(match.get("port") or 0)
-                token = str(match.get("token") or "")
+                if match.get("protocol") == "airdrop" or match.get("kind") in apple_kinds:
+                    is_airdrop = True
+                    device = match
+                    device_id = str(match.get("id") or device_id)
+                else:
+                    host = str(match.get("host") or "")
+                    phone_port = int(match.get("port") or 0)
+                    token = str(match.get("token") or "")
+                    target = {
+                        "id": str(match.get("id") or device_id),
+                        "name": str(match.get("name") or "Android"),
+                        "host": host,
+                        "port": phone_port,
+                        "token": token,
+                    }
+            if is_airdrop:
+                if not host or phone_port <= 0:
+                    for item in _airdrop_nearby_cached():
+                        if item.get("id") == device_id or (
+                            device.get("name") and item.get("name") == device.get("name")
+                        ):
+                            device = item
+                            break
+                host = str(device.get("host") or "").strip()
+                try:
+                    phone_port = int(device.get("port") or 0)
+                except (TypeError, ValueError):
+                    phone_port = 0
+                if not host or phone_port <= 0:
+                    return self._send_json(404, {"ok": False, "error": "device_not_found"})
+                if _airdrop_status_snapshot().get("state") != "on":
+                    return self._send_json(
+                        409,
+                        {"ok": False, "error": "airdrop_off",
+                         "message": "Turn AirDrop on first"},
+                    )
                 target = {
-                    "id": str(match.get("id") or device_id),
-                    "name": str(match.get("name") or "Android"),
+                    "id": device_id or ("airdrop:" + host),
+                    "name": str(device.get("name") or "Apple device"),
                     "host": host,
                     "port": phone_port,
-                    "token": token,
+                    "model": str(device.get("model") or ""),
+                    "kind": "apple",
                 }
-            else:
+            elif target is None:
                 target = {
                     "id": device_id,
                     "name": str(device.get("name") or "Android"),
@@ -3741,8 +3966,45 @@ class Handler(BaseHTTPRequestHandler):
                     STAGED.clear()
             if busy:
                 return self._send_json(409, {"ok": False, "error": "already_sending"})
-            threading.Thread(target=_send_worker, args=(target, paths), daemon=True).start()
+            worker = _send_airdrop_worker if is_airdrop else _send_worker
+            threading.Thread(target=worker, args=(target, paths), daemon=True).start()
             return self._send_json(200, {"ok": True, "total": len(paths), "to": target["name"]})
+        if path == "/v1/admin/airdrop":
+            raw_on = data.get("on", True)
+            if isinstance(raw_on, str):
+                enabled = raw_on.strip().lower() in ("1", "true", "yes", "on")
+            else:
+                enabled = bool(raw_on)
+            if enabled:
+                try:
+                    minutes = int(data.get("minutes") or AIRDROP_DEFAULT_MINUTES)
+                except (TypeError, ValueError):
+                    minutes = AIRDROP_DEFAULT_MINUTES
+                minutes = max(1, min(AIRDROP_MAX_MINUTES, minutes))
+                if str(AIRDROP_MANAGER.get("error") or "") and not _airdrop_managed():
+                    return self._send_json(
+                        503,
+                        {"ok": False, "error": "airdrop_unavailable",
+                         "message": str(AIRDROP_MANAGER.get("error")),
+                         "airdrop": airdrop_public()},
+                    )
+                try:
+                    airdrop_turn_on(minutes)
+                except ValueError as exc:
+                    return self._send_json(400, {"ok": False, "error": "bad_minutes", "message": str(exc)})
+                except RuntimeError as exc:
+                    return self._send_json(409, {"ok": False, "error": "airdrop_busy", "message": str(exc)})
+                except Exception as exc:
+                    log(f"AirDrop start failed: {exc}")
+                    return self._send_json(500, {"ok": False, "error": "airdrop_failed", "message": str(exc)})
+                log(f"AirDrop on requested ({minutes} min)")
+            else:
+                try:
+                    airdrop_turn_off()
+                except Exception as exc:
+                    log(f"AirDrop stop failed: {exc}")
+                log("AirDrop off requested")
+            return self._send_json(200, {"ok": True, "airdrop": airdrop_public()})
         if path == "/v1/admin/plugin/reload":
             result = reload_dms_plugin(force=True)
             return self._send_json(
@@ -3858,6 +4120,813 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # --------------------------------------------------------------------------
+# AirDrop (beta): Apple devices over AWDL
+# --------------------------------------------------------------------------
+# The radio is Owly on Linux (owlyd, system D-Bus) or NekoDrop's radio service
+# on Windows (named pipe, separate GPL-2.0 program). NearDrop speaks AirDrop
+# itself with the bundled airdrop/ package (adapted from MultiDrop, GPL-3.0).
+
+AIRDROP_DEFAULT_MINUTES = 15
+AIRDROP_MAX_MINUTES = 120
+AIRDROP_PORT = 8771
+AIRDROP_MANAGER = {"loop": None, "thread": None, "svc": None, "stop": None, "error": ""}
+AIRDROP_STATUS = {"setup": None}
+_AIRDROP_ASKS = {}  # request id -> (asyncio loop, Future)
+_AIRDROP_SESSION = {"batch_id": "", "transfer_id": ""}
+
+
+def _airdrop_runtime():
+    """Import the bundled AirDrop package (lazy: optional feature)."""
+    try:
+        import airdrop
+        from airdrop import netif as airdrop_netif
+        from airdrop import radio as airdrop_radio
+        return airdrop, airdrop_radio, airdrop_netif
+    except Exception as exc:
+        raise RuntimeError(f"AirDrop engine is not installed ({exc})") from exc
+
+
+def _airdrop_managed():
+    return bool(AIRDROP_MANAGER.get("loop") and AIRDROP_MANAGER.get("svc"))
+
+
+def _airdrop_status_snapshot():
+    svc = AIRDROP_MANAGER.get("svc")
+    if svc is not None:
+        try:
+            return svc.public_status()
+        except Exception:
+            pass
+    return {
+        "state": "off", "radio": "", "error": str(AIRDROP_MANAGER.get("error") or ""),
+        "note": "", "until": 0.0, "setup": None, "ready": False,
+        "default_minutes": AIRDROP_DEFAULT_MINUTES, "max_minutes": AIRDROP_MAX_MINUTES,
+    }
+
+
+def airdrop_public():
+    return _airdrop_status_snapshot()
+
+
+def _resolve_airdrop_request(rid, accepted):
+    """Wake the AirDrop /Ask handler waiting on request `rid` (thread-safe)."""
+    with LOCK:
+        entry = _AIRDROP_ASKS.pop(rid, None)
+    if entry is None:
+        return False
+    loop, fut = entry
+    try:
+        loop.call_soon_threadsafe(lambda: None if fut.done() else fut.set_result(bool(accepted)))
+    except RuntimeError:
+        return False
+    return True
+
+
+def _resolve_airdrop_for_device(device_id, accepted):
+    with LOCK:
+        rids = [
+            rid for rid, req in REQUESTS.items()
+            if req.get("device_id") == device_id and req.get("protocol") == "airdrop"
+        ]
+    for rid in rids:
+        _resolve_airdrop_request(rid, accepted)
+
+
+def _airdrop_offer_begin(offer, ids):
+    """Register an AirDrop offer as a NearDrop request. Returns routing info."""
+    sender = str(getattr(offer, "sender_name", "") or "Apple device")[:48]
+    address = str(getattr(offer, "sender_address", "") or "?")
+    device_id = ("airdrop:" + address)[:64]
+    try:
+        files = max(1, len(offer.files))
+    except Exception:
+        files = 1
+    try:
+        total_bytes = max(0, int(offer.total_size))
+    except Exception:
+        total_bytes = 0
+    first_file = str(offer.files[0].name) if getattr(offer, "files", None) else ""
+    now = time.time()
+    with LOCK:
+        _prune_requests_locked(now)
+        if _is_blocked_locked(device_id):
+            return {"blocked": True}
+        trusted_entry = _trusted_entry_locked(device_id)
+        if trusted_entry is not None:
+            trusted_entry["last_seen"] = int(now)
+            rid = "req_" + secrets.token_hex(12)
+            REQUESTS[rid] = {
+                "id": rid, "device_id": device_id, "name": sender, "kind": "airdrop",
+                "protocol": "airdrop", "files": files, "bytes": total_bytes,
+                "first_file": first_file[:120], "status": "allowed", "created_at": now,
+                "updated": now, "expires_at": now + REQUEST_TIMEOUT,
+                "allow_until": now + REQUEST_ALLOW_TTL,
+            }
+            save_state()
+            return {"trusted": True, "rid": rid}
+        recent = _record_request_attempt_locked(device_id, now)
+        existing = next(
+            (
+                r for r in REQUESTS.values()
+                if r.get("device_id") == device_id and r.get("status") == "pending"
+                and r.get("protocol") == "airdrop"
+            ),
+            None,
+        )
+        if existing is not None:
+            rid = existing["id"]
+            existing.update({
+                "name": sender, "files": files, "bytes": total_bytes,
+                "first_file": first_file[:120], "recent": recent, "updated": now,
+                "expires_at": now + REQUEST_TIMEOUT,
+            })
+        else:
+            rid = "req_" + secrets.token_hex(12)
+            REQUESTS[rid] = {
+                "id": rid, "device_id": device_id, "name": sender, "kind": "airdrop",
+                "protocol": "airdrop", "files": files, "bytes": total_bytes,
+                "first_file": first_file[:120], "status": "pending", "created_at": now,
+                "updated": now, "expires_at": now + REQUEST_TIMEOUT, "allow_until": 0.0,
+                "recent": recent,
+            }
+    log(f"AirDrop request {rid} from {sender!r} ({files} file(s))")
+    return {"rid": rid}
+
+
+def _airdrop_request_timeout(rid):
+    now = time.time()
+    with LOCK:
+        req = REQUESTS.get(rid)
+        if req is not None and req.get("status") == "pending":
+            req["status"] = "expired"
+            req["updated"] = now
+
+
+def _airdrop_event(event, details):
+    """AirDrop engine events -> NearDrop batches, recent files and progress."""
+    details = details if isinstance(details, dict) else {}
+    now = time.time()
+    if event == "session_started":
+        sender = str(details.get("from") or "Apple device")
+        total = max(1, int(details.get("files") or 1))
+        try:
+            size = max(0, int(details.get("size") or 0))
+        except (TypeError, ValueError):
+            size = 0
+        batch_id = "airdrop-" + secrets.token_hex(8)
+        transfer_id = secrets.token_hex(8)
+        with LOCK:
+            _new_batch(batch_id, total, sender, now)
+            TRANSFERS[transfer_id] = {
+                "id": transfer_id, "batch_id": batch_id, "index": 1, "total": total,
+                "file": "AirDrop", "from": sender, "received": 0, "size": size,
+                "speed": 0.0, "started": now, "updated": now,
+                "batch_bytes_before": 0, "batch_total_bytes": size if size > 0 else -1,
+                "_last_t": now, "_last_b": 0,
+            }
+        _AIRDROP_SESSION.update({"batch_id": batch_id, "transfer_id": transfer_id})
+        log(f"AirDrop transfer from {sender!r}: {total} item(s)")
+    elif event == "progress":
+        transfer_id = _AIRDROP_SESSION.get("transfer_id")
+        try:
+            done = max(0, int(details.get("done") or 0))
+        except (TypeError, ValueError):
+            done = 0
+        with LOCK:
+            active = TRANSFERS.get(transfer_id)
+            if active is not None:
+                active["received"] = done
+                active["updated"] = now
+                dt = now - active["_last_t"]
+                db = done - active["_last_b"]
+                if dt >= 0.08 and db > 0:
+                    instant = db / dt
+                    previous = float(active.get("speed") or 0.0)
+                    active["speed"] = (
+                        instant if previous <= 0 else _SPEED_ALPHA * instant + (1 - _SPEED_ALPHA) * previous
+                    )
+                    active["_last_t"] = now
+                    active["_last_b"] = done
+    elif event == "file_received":
+        batch_id = _AIRDROP_SESSION.get("batch_id")
+        name = str(details.get("file") or "").removeprefix("./")
+        path = str(details.get("path") or "")
+        sender = str(details.get("from") or "Apple device")
+        if not batch_id or not path:
+            return
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        entry = {
+            "name": os.path.basename(name) or os.path.basename(path), "path": path,
+            "size": size, "mime": mime, "from": sender, "at": int(now),
+            "is_image": mime.startswith("image/"),
+        }
+        with LOCK:
+            recent = STATE.setdefault("recent", [])
+            recent.insert(0, entry)
+            del recent[RECENT_KEEP:]
+            save_state()
+            batch = BATCHES.get(batch_id)
+            if batch is not None:
+                if len(batch["files"]) < batch["total"]:
+                    batch["files"].append(entry)
+                    batch["indexes"].add(len(batch["files"]))
+                batch["bytes"] += size
+                batch["updated"] = now
+        log(f"received {entry['name']} ({size} bytes) from {sender} (AirDrop)")
+    elif event in ("session_done", "failed", "cancelled"):
+        batch_id = _AIRDROP_SESSION.pop("batch_id", "")
+        transfer_id = _AIRDROP_SESSION.pop("transfer_id", "")
+        if transfer_id:
+            with LOCK:
+                TRANSFERS.pop(transfer_id, None)
+        if event == "failed":
+            log(f"AirDrop transfer failed: {details.get('error') or 'unknown error'}")
+        elif event == "cancelled":
+            log(f"AirDrop transfer from {details.get('from') or 'Apple device'} cancelled")
+        if batch_id:
+            if event == "session_done":
+                _finish_batch(batch_id)
+            else:
+                with LOCK:
+                    batch = BATCHES.get(batch_id)
+                    has_files = bool(batch and batch.get("files"))
+                if has_files:
+                    _finish_batch(batch_id, partial=True)
+                else:
+                    with LOCK:
+                        BATCHES.pop(batch_id, None)
+
+
+def _airdrop_nearby_cached():
+    svc = AIRDROP_MANAGER.get("svc")
+    if svc is None:
+        return []
+    try:
+        return svc.nearby_cached()
+    except Exception:
+        return []
+
+
+def _airdrop_run(coro, timeout=20.0):
+    loop = AIRDROP_MANAGER.get("loop")
+    if loop is None:
+        raise RuntimeError("AirDrop is not available yet")
+    return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
+
+
+def airdrop_turn_on(minutes=AIRDROP_DEFAULT_MINUTES):
+    svc = AIRDROP_MANAGER.get("svc")
+    if svc is None:
+        raise RuntimeError(str(AIRDROP_MANAGER.get("error") or "AirDrop engine is not ready yet"))
+    _airdrop_run(svc.turn_on(minutes), timeout=10.0)
+
+
+def airdrop_turn_off():
+    svc = AIRDROP_MANAGER.get("svc")
+    if svc is None:
+        return
+    _airdrop_run(svc.turn_off(), timeout=10.0)
+
+
+def airdrop_refresh_setup():
+    svc = AIRDROP_MANAGER.get("svc")
+    if svc is None:
+        return airdrop_public()
+    try:
+        _airdrop_run(svc.refresh_setup(), timeout=12.0)
+    except Exception as exc:
+        log(f"AirDrop check failed: {exc}")
+    return airdrop_public()
+
+
+def _send_airdrop_worker(device, paths):
+    """Send files and folders to an Apple device over AirDrop (runs in a thread)."""
+    started = time.time()
+    total_bytes = 0
+    for path in paths:
+        try:
+            total_bytes += _dir_size(path) if os.path.isdir(path) else os.path.getsize(path)
+        except OSError:
+            pass
+    pc_name = str(STATE.get("name") or "PC")
+    target_name = str(device.get("name") or "Apple device")
+    with LOCK:
+        SEND_JOB.clear()
+        SEND_JOB.update({
+            "active": True, "waiting": False, "done": False, "error": "",
+            "request": "", "file": "", "index": 0, "total": len(paths), "sent": 0,
+            "total_bytes": total_bytes, "percent": 0.0, "speed": 0.0, "from": pc_name,
+            "to": target_name, "started": started, "finished_at": 0.0, "trusted": False,
+            "protocol": "airdrop",
+        })
+    error = ""
+    last_t = time.time()
+    last_b = 0
+
+    def on_event(event, details):
+        nonlocal last_t, last_b
+        details = details if isinstance(details, dict) else {}
+        now = time.time()
+        with LOCK:
+            if event == "waiting":
+                SEND_JOB["waiting"] = True
+                SEND_JOB["file"] = "Waiting for the device to accept"
+            elif event == "rejected":
+                SEND_JOB["waiting"] = False
+            elif event == "progress":
+                SEND_JOB["waiting"] = False
+                try:
+                    done = max(0, int(details.get("done") or 0))
+                except (TypeError, ValueError):
+                    done = 0
+                SEND_JOB["sent"] = done
+                if total_bytes > 0:
+                    SEND_JOB["percent"] = max(0.0, min(100.0, done * 100.0 / total_bytes))
+                dt = now - last_t
+                if dt >= 0.08 and done > last_b:
+                    instant = (done - last_b) / dt
+                    previous = float(SEND_JOB.get("speed") or 0.0)
+                    SEND_JOB["speed"] = (
+                        instant if previous <= 0 else 0.35 * instant + 0.65 * previous
+                    )
+                    last_t, last_b = now, done
+            elif event == "file_sent":
+                SEND_JOB["file"] = str(details.get("file") or "")
+            elif event == "done":
+                SEND_JOB["percent"] = 100.0
+                SEND_JOB["waiting"] = False
+
+    try:
+        svc = AIRDROP_MANAGER.get("svc")
+        loop = AIRDROP_MANAGER.get("loop")
+        if svc is None or loop is None:
+            raise RuntimeError("AirDrop is not available")
+        fut = asyncio.run_coroutine_threadsafe(svc.send(device, paths, on_event), loop)
+        fut.result(timeout=900)
+    except Exception as exc:
+        error = str(exc) or "AirDrop send failed"
+    with LOCK:
+        SEND_JOB["active"] = False
+        SEND_JOB["waiting"] = False
+        SEND_JOB["finished_at"] = time.time()
+        if error:
+            SEND_JOB["error"] = error
+            SEND_JOB["done"] = False
+        else:
+            SEND_JOB["done"] = True
+            SEND_JOB["percent"] = 100.0
+    if error:
+        log(f"AirDrop send to {target_name} failed: {error}")
+    else:
+        log(f"AirDrop sent {len(paths)} item(s) to {target_name}")
+
+
+class _AirDropService:
+    """AirDrop lifecycle inside one asyncio event loop (dedicated thread)."""
+
+    def __init__(self):
+        self.airdrop = None
+        self.radio_mod = None
+        self.netif = None
+        self.candidates = []
+        self.state = "off"
+        self.error = ""
+        self.note = ""
+        self.until = 0.0
+        self.radio = None
+        self.radio_name = ""
+        self.backend = None
+        self.address = ""
+        self.setup = None
+        self.setup_at = 0.0
+        self.minutes = AIRDROP_DEFAULT_MINUTES
+        self._browse_task = None
+        self._attach_error = ""
+        self._devices = []
+        self._devices_at = 0.0
+        self._gen = 0
+
+    def public_status(self):
+        setup = dict(self.setup) if isinstance(self.setup, dict) else None
+        return {
+            "state": self.state, "radio": self.radio_name, "error": self.error,
+            "note": self.note, "until": self.until if self.state == "on" else 0.0,
+            "setup": setup, "ready": self.backend is not None,
+            "default_minutes": self.minutes, "max_minutes": AIRDROP_MAX_MINUTES,
+        }
+
+    def nearby_cached(self):
+        if self.state != "on":
+            return []
+        with LOCK:
+            devices = list(self._devices)
+            trusted_ids = {str(d.get("id") or "") for d in STATE.get("trusted") or []}
+            blocked_ids = {str(d.get("id") or "") for d in STATE.get("blocked") or []}
+        out = []
+        for dev in devices:
+            did = "airdrop:" + str(dev.id)
+            out.append({
+                "id": did, "name": dev.name, "host": dev.address, "port": int(dev.port),
+                "token": "", "kind": "apple", "protocol": "airdrop",
+                "model": str(dev.model or ""), "trusted": did in trusted_ids,
+                "blocked": did in blocked_ids,
+            })
+        return out
+
+    async def refresh_setup(self):
+        if self.airdrop is None:
+            return None
+        try:
+            _radio, probe = await self.radio_mod.choose(self.candidates)
+            self.setup = probe.to_dict() if hasattr(probe, "to_dict") else {"say": str(probe)}
+            self.setup_at = time.time()
+        except Exception as exc:
+            self.setup = {"installed": False, "ready": False, "say": f"AirDrop check failed: {exc}"}
+            self.setup_at = time.time()
+        return self.setup
+
+    async def turn_on(self, minutes):
+        minutes = int(minutes)
+        if not 1 <= minutes <= AIRDROP_MAX_MINUTES:
+            raise ValueError(f"minutes must be between 1 and {AIRDROP_MAX_MINUTES}")
+        if self.radio_mod is None:
+            raise RuntimeError("AirDrop engine is not available")
+        if self.state in ("starting", "stopping"):
+            raise RuntimeError(f"AirDrop is {self.state}")
+        if self.state == "on":
+            return
+        self.error = ""
+        self.note = ""
+        self.minutes = minutes
+        self.state = "starting"
+        self._gen += 1
+        asyncio.ensure_future(self._start_task(minutes, self._gen))
+
+    async def turn_off(self, error=""):
+        self._gen += 1
+        if self.state == "off":
+            return
+        was_starting = self.state == "starting"
+        self.state = "stopping"
+        if error:
+            self.error = error
+        if was_starting:
+            return  # the start task sees the changed generation and rolls back
+        asyncio.ensure_future(self._off_task())
+
+    async def _off_task(self):
+        try:
+            await self._shutdown()
+        finally:
+            if self.state == "stopping":
+                self._set_off("")
+
+    def _set_off(self, error=""):
+        self.state = "off"
+        self.error = error or ""
+        self.note = ""
+        self.until = 0.0
+        self.radio_name = ""
+        self.address = ""
+        self._attach_error = ""
+
+    def _session_cfg(self):
+        cfg = {
+            "interface": "awdl0", "port": AIRDROP_PORT, "mdns": True, "service_id": "auto",
+            "announce_interval": 3.0, "announce_burst": 3, "announce_gap": 0.05,
+            "ble": True, "ble_linger": 15.0,
+            "ble_shape": "published" if IS_WINDOWS else "os26", "ble_connectable": False,
+        }
+        if self.radio is not None:
+            try:
+                self.radio.configure(cfg)
+            except Exception as exc:
+                log(f"AirDrop radio configure: {exc}")
+        return cfg
+
+    async def _start_task(self, minutes, gen):
+        radio_obj = None
+        try:
+            radio_obj, probe = await self.radio_mod.choose(self.candidates)
+            self.setup = probe.to_dict() if hasattr(probe, "to_dict") else None
+            self.setup_at = time.time()
+            found = await asyncio.to_thread(self.netif.find, "awdl0")
+            if not probe.ready:
+                radio_obj = None
+            if radio_obj is None and found is None:
+                raise self.airdrop.TransferError(
+                    probe.say or "AirDrop is not available on this computer"
+                )
+            if radio_obj is not None:
+                self.radio = radio_obj
+                self.radio_name = radio_obj.name
+                await radio_obj.start(minutes * 60)
+                if probe.keeps_wifi is False:
+                    self.note = (
+                        "AirDrop uses your Wi-Fi card: Wi-Fi may disconnect until "
+                        "AirDrop is turned off."
+                    )
+                elif probe.keeps_wifi:
+                    self.note = "AirDrop is on. Normal Wi-Fi stays on."
+            else:
+                self.radio = None
+                self.radio_name = "awdl0"
+                self.note = "Using the existing awdl0 interface."
+            if gen != self._gen:
+                raise self.airdrop.TransferError("cancelled")
+            self.until = time.time() + minutes * 60
+            cfg = self._session_cfg()
+            begun = time.monotonic()
+            while True:
+                if gen != self._gen:
+                    raise self.airdrop.TransferError("cancelled")
+                if await self._attach(cfg):
+                    break
+                if self._attach_error and time.monotonic() - begun > 6.0:
+                    raise self.airdrop.TransferError(self._attach_error)
+                if time.monotonic() - begun > 25.0:
+                    raise self.airdrop.TransferError(
+                        f"{self.radio_name} started, but awdl0 did not come up"
+                    )
+                await asyncio.sleep(0.3)
+            self.state = "on"
+            self.error = ""
+            if self._browse_task is None or self._browse_task.done():
+                self._browse_task = asyncio.ensure_future(self._browse_loop())
+            log(f"AirDrop on for {minutes} min ({self.radio_name}, {self.address})")
+        except BaseException as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError) or gen != self._gen
+            if isinstance(exc, getattr(self.airdrop, "TransferError", Exception)):
+                reason = str(exc)
+            else:
+                reason = f"{type(exc).__name__}: {exc}"
+            if cancelled:
+                reason = ""
+            await self._shutdown()
+            self._set_off(reason if gen == self._gen else "")
+            if reason:
+                log(f"AirDrop: {reason}")
+
+    async def _shutdown(self):
+        await self._detach()
+        browse, self._browse_task = self._browse_task, None
+        if browse is not None and browse is not asyncio.current_task():
+            browse.cancel()
+            try:
+                await browse
+            except BaseException:
+                pass
+        radio_obj, self.radio = self.radio, None
+        self.until = 0.0
+        self._devices = []
+        if radio_obj is not None:
+            try:
+                await radio_obj.stop()
+            except Exception as exc:
+                log(f"AirDrop radio stop: {exc}")
+
+    async def _attach(self, cfg):
+        found = await asyncio.to_thread(self.netif.find, cfg["interface"])
+        if self.backend is not None and (found is None or found.scoped != self.address):
+            await self._detach()
+        if found is None:
+            return False
+        if self.backend is not None:
+            return True
+        try:
+            backend = await self._listen(cfg, found)
+        except Exception as exc:
+            msg = str(exc) or type(exc).__name__
+            if msg != self._attach_error:
+                self._attach_error = msg
+                log(f"AirDrop on {cfg['interface']}: {msg}")
+            return False
+        self._attach_error = ""
+        self.backend = backend
+        self.address = found.scoped
+        log(f"AirDrop listening on port {backend.port} ({found.scoped})")
+        asyncio.ensure_future(self._discover_once(1.2))
+        return True
+
+    async def _listen(self, cfg, found):
+        last = None
+        for offset in range(5):
+            port = int(cfg["port"]) + offset
+            backend = None
+            try:
+                backend = self.airdrop.AirDropBackend(
+                    name=str(STATE.get("name") or "PC"), download_dir=receive_dir(),
+                    state_dir=os.path.join(CONFIG_DIR, "airdrop"),
+                    interface=cfg["interface"], port=port, bind=found.scoped,
+                    mdns=cfg["mdns"], service_id=cfg["service_id"],
+                    announce_interval=cfg["announce_interval"], announce_burst=cfg["announce_burst"],
+                    announce_gap=cfg["announce_gap"], ble=cfg["ble"],
+                    ble_linger=cfg["ble_linger"], ble_shape=cfg["ble_shape"],
+                    ble_connectable=cfg["ble_connectable"], model="PC",
+                )
+                await backend.start(self._on_offer, _airdrop_event)
+                if offset:
+                    self.note = (
+                        "Another program on this PC receives AirDrop too, so iPhones may "
+                        "list this PC twice. Turn receiving off there to see it once."
+                    )
+                return backend
+            except Exception as exc:
+                if backend is not None:
+                    try:
+                        await backend.stop()
+                    except Exception:
+                        pass
+                last = exc
+                taken = isinstance(exc, OSError) and getattr(exc, "errno", None) in (
+                    13, 48, 98, 10013, 10048,
+                )
+                if not taken or offset == 4:
+                    raise
+        raise last
+
+    async def _detach(self):
+        backend, self.backend = self.backend, None
+        self.address = ""
+        if backend is not None:
+            try:
+                await backend.stop()
+            except Exception as exc:
+                log(f"AirDrop stop: {exc}")
+
+    async def _on_offer(self, offer):
+        ids = [f.id for f in offer.files]
+        try:
+            info = await asyncio.to_thread(_airdrop_offer_begin, offer, ids)
+        except Exception as exc:
+            log(f"AirDrop offer failed: {exc}")
+            return set()
+        if not info or info.get("blocked"):
+            if info:
+                log(f"AirDrop offer from {offer.sender_name!r} is blocked")
+            return set()
+        if info.get("trusted"):
+            log(f"AirDrop offer from {offer.sender_name!r} accepted (trusted)")
+            return set(ids)
+        rid = info["rid"]
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        with LOCK:
+            _AIRDROP_ASKS[rid] = (loop, fut)
+        try:
+            accepted = await asyncio.wait_for(fut, REQUEST_TIMEOUT)
+        except (asyncio.TimeoutError, TimeoutError):
+            _airdrop_request_timeout(rid)
+            return set()
+        finally:
+            with LOCK:
+                _AIRDROP_ASKS.pop(rid, None)
+        if accepted:
+            log(f"AirDrop offer from {offer.sender_name!r} accepted")
+            return set(ids)
+        return set()
+
+    async def _browse_loop(self):
+        while self.state == "on":
+            try:
+                await self._discover_once(2.0)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log(f"AirDrop browse: {exc}")
+            await asyncio.sleep(2.0)
+
+    async def _discover_once(self, timeout):
+        backend = self.backend
+        if backend is None or self.state != "on":
+            return
+        try:
+            devices = await backend.discover(timeout)
+        except Exception:
+            devices = []
+        if self.state == "on":
+            with LOCK:
+                self._devices = list(devices)
+                self._devices_at = time.time()
+
+    async def send(self, device, paths, on_event):
+        if self.state != "on" or self.backend is None:
+            raise self.airdrop.TransferError("Turn AirDrop on first")
+        dev = self.airdrop.Device(
+            id=str(device.get("id") or "").removeprefix("airdrop:"),
+            name=str(device.get("name") or "Apple device"),
+            address=str(device.get("host") or ""),
+            port=int(device.get("port") or AIRDROP_PORT),
+            model=str(device.get("model") or "") or None, device_type="apple",
+        )
+        await self.backend.send(dev, paths, on_event=on_event)
+
+    async def _look(self):
+        if self.state != "on":
+            return
+        if time.time() >= self.until:
+            self.state = "stopping"
+            await self._shutdown()
+            self._set_off("")
+            log("AirDrop off (time is up)")
+            return
+        if self.radio is not None:
+            try:
+                alive = await self.radio.alive()
+            except Exception:
+                alive = False
+            if not alive:
+                self.state = "stopping"
+                await self._shutdown()
+                self._set_off("AirDrop ended: the Wi-Fi radio stopped")
+                log("AirDrop ended: the Wi-Fi radio stopped")
+                return
+        try:
+            await self._attach(self._session_cfg())
+        except Exception as exc:
+            log(f"AirDrop check: {exc}")
+
+    async def run(self, stop):
+        await self.refresh_setup()
+        while not stop.is_set():
+            try:
+                if self.state == "on":
+                    await self._look()
+                elif self.state == "off" and time.time() - self.setup_at > 60:
+                    await self.refresh_setup()
+            except Exception as exc:
+                log(f"AirDrop loop: {exc}")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=2.5)
+            except (asyncio.TimeoutError, TimeoutError):
+                pass
+
+    async def close(self):
+        self.state = "stopping"
+        await self._shutdown()
+        self._set_off("")
+
+
+def _airdrop_thread(service_stop):
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    svc = _AirDropService()
+    stop_async = asyncio.Event()
+
+    async def main_coro():
+        AIRDROP_MANAGER.update({"loop": loop, "svc": svc, "stop": stop_async, "error": ""})
+        try:
+            svc.airdrop, svc.radio_mod, svc.netif = _airdrop_runtime()
+            svc.candidates = svc.radio_mod.radios()
+        except Exception as exc:
+            msg = str(exc) or "AirDrop engine is not available"
+            AIRDROP_MANAGER["error"] = msg
+            with LOCK:
+                AIRDROP_STATUS["setup"] = {"installed": False, "ready": False, "say": msg}
+            log(f"AirDrop unavailable: {msg}")
+        try:
+            await svc.run(stop_async)
+        finally:
+            try:
+                await svc.close()
+            except Exception as exc:
+                log(f"AirDrop close: {exc}")
+
+    try:
+        loop.run_until_complete(main_coro())
+    except Exception as exc:
+        log(f"AirDrop thread stopped: {exc}")
+    finally:
+        try:
+            pending = [t for t in asyncio.all_tasks(loop) if not t.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+        except Exception:
+            pass
+        loop.close()
+        AIRDROP_MANAGER.update({"loop": None, "svc": None, "stop": None})
+
+
+def _airdrop_shutdown():
+    loop = AIRDROP_MANAGER.get("loop")
+    stop = AIRDROP_MANAGER.get("stop")
+    if loop is not None and stop is not None:
+        try:
+            loop.call_soon_threadsafe(stop.set)
+        except Exception:
+            pass
+    thread = AIRDROP_MANAGER.get("thread")
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=12.0)
+
+
+# --------------------------------------------------------------------------
 # Discovery (UDP)
 # --------------------------------------------------------------------------
 
@@ -3918,6 +4987,10 @@ def main():
     threading.Thread(target=pill_presence_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=update_auto_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=post_update_reload_loop, args=(stop,), daemon=True).start()
+    AIRDROP_MANAGER["thread"] = threading.Thread(
+        target=_airdrop_thread, args=(stop,), name="neardrop-airdrop", daemon=True
+    )
+    AIRDROP_MANAGER["thread"].start()
 
     def on_signal(signum, frame):
         stop.set()
@@ -3934,6 +5007,7 @@ def main():
     finally:
         stop.set()
         httpd.server_close()
+        _airdrop_shutdown()
     log("stopped")
     return 0
 

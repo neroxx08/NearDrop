@@ -1,0 +1,99 @@
+# Maintainer: NearDrop contributors <https://github.com/neroxx08/NearDrop>
+# Arch Linux source package for NearDrop (beta).
+# Build with: makepkg -si   (after updating sha256sums once the release exists)
+pkgname=neardrop
+pkgver=2.0.0beta1
+pkgrel=1
+pkgdesc="AirDrop-style file sharing between Android and your PC, with AirDrop for iPhone, iPad and Mac (beta)"
+arch=('any')
+url="https://github.com/neroxx08/NearDrop"
+license=('GPL-3.0-or-later')
+depends=('python>=3.11')
+optdepends=(
+  'owly: AirDrop radio for supported Wi-Fi cards (Linux)'
+  'openssl: generate the AirDrop TLS certificate without python-cryptography'
+  'curl: online updates'
+  'dms: DMS/Dux 2.x bar widget'
+)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/neroxx08/NearDrop/releases/download/linux-v2.0-beta1/NearDrop-linux-2.0.0-beta.1.tar.gz")
+sha256sums=('SKIP')   # fill with the sha256 of NearDrop-linux-2.0.0-beta.1.tar.gz (printed by pc/packaging/build-linux.sh)
+
+package() {
+  local src="$srcdir/NearDrop-linux-2.0.0-beta.1"
+  local lib="$pkgdir/usr/lib/neardrop"
+
+  install -d "$lib" "$pkgdir/usr/bin" "$pkgdir/usr/lib/systemd/user" \
+    "$pkgdir/usr/share/doc/neardrop"
+
+  install -m 0755 "$src/neardropd" "$src/neardropctl" "$lib/"
+  cp -a "$src/airdrop" "$src/vendor" "$src/dms-plugin" "$lib/"
+  find "$lib" -name __pycache__ -type d -prune -exec rm -rf {} +
+
+  install -m 0644 "$src/systemd/neardropd.service" \
+    "$pkgdir/usr/lib/systemd/user/neardropd.service"
+  sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/neardropd|' \
+    "$pkgdir/usr/lib/systemd/user/neardropd.service"
+
+  cat > "$pkgdir/usr/bin/neardropd" <<'PY'
+#!/usr/bin/python3
+"""NearDrop service launcher (distribution package)."""
+import runpy
+import sys
+
+sys.path[:0] = ["/usr/lib/neardrop", "/usr/lib/neardrop/vendor"]
+runpy.run_path("/usr/lib/neardrop/neardropd", run_name="__main__")
+PY
+  cat > "$pkgdir/usr/bin/neardropctl" <<'PY'
+#!/usr/bin/python3
+"""NearDrop CLI launcher (distribution package)."""
+import runpy
+import sys
+
+sys.path[:0] = ["/usr/lib/neardrop", "/usr/lib/neardrop/vendor"]
+runpy.run_path("/usr/lib/neardrop/neardropctl", run_name="__main__")
+PY
+  chmod 0755 "$pkgdir/usr/bin/neardropd" "$pkgdir/usr/bin/neardropctl"
+
+  cat > "$pkgdir/usr/bin/neardrop-widget-install" <<'SH'
+#!/bin/sh
+# NearDrop: installs the DMS / Dux 2.x widget for the current user.
+set -eu
+SRC="${NEARDROP_WIDGET_SRC:-/usr/lib/neardrop/dms-plugin/NearDrop}"
+DEST="${XDG_CONFIG_HOME:-$HOME/.config}/dms/plugins/NearDrop"
+[ -d "$SRC" ] || { echo "NearDrop widget files not found in $SRC" >&2; exit 1; }
+mkdir -p "$(dirname "$DEST")"
+rm -rf "$DEST"
+mkdir -p "$DEST"
+cp -a "$SRC/." "$DEST/"
+find "$DEST" -type f -exec chmod 0644 {} +
+echo "NearDrop widget installed in $DEST"
+if command -v dms >/dev/null 2>&1; then
+    for args in "ipc call plugins reload nearDrop" "ipc plugin-scan reload nearDrop" \
+        "ipc call plugin-scan reload nearDrop" "ipc plugin-scan rescan nearDrop"; do
+        if timeout 8 dms $args >/dev/null 2>&1; then echo "DMS plugin reloaded"; exit 0; fi
+    done
+    echo "Could not reload the DMS plugin automatically. Run: dms ipc call plugins reload nearDrop"
+fi
+echo "If the widget does not show up: DMS Settings -> Plugins -> Scan for Plugins, then enable NearDrop."
+SH
+  chmod 0755 "$pkgdir/usr/bin/neardrop-widget-install"
+
+  install -m 0644 "$src/README.md" "$pkgdir/usr/share/doc/neardrop/README.md"
+  cat > "$pkgdir/usr/share/doc/neardrop/copyright" <<'TXT'
+NearDrop is free software under the GNU General Public License version 3 or
+later (GPL-3.0-or-later). The full license text is in the NearDrop source
+repository (LICENSE file): https://github.com/neroxx08/NearDrop
+
+AirDrop support in usr/lib/neardrop/airdrop is adapted from MultiDrop
+(https://github.com/digitaldanis/multidrop, GPL-3.0-or-later), which is based
+on omdrop-plugin (MIT), omdrop and opendrop.
+
+Bundled pure-Python libraries in usr/lib/neardrop/vendor (aiohttp and helpers,
+zeroconf, ifaddr, attrs, idna, typing_extensions, dbus-next) keep their own
+licenses in usr/lib/neardrop/vendor/*.dist-info/.
+
+AirDrop on Linux uses Owly (https://github.com/t4t5/owly, MIT) as a separate
+radio service. NearDrop contains no part of NekoDrop (GPL-2.0); on Windows it
+only talks to the separately installed NekoDrop service.
+TXT
+}

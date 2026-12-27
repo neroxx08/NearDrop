@@ -1,0 +1,19 @@
+Package: neardrop
+Version: @VERSION@
+Architecture: all
+Maintainer: NearDrop contributors <https://github.com/neroxx08/NearDrop>
+Installed-Size: @SIZE@
+Section: net
+Priority: optional
+Homepage: https://github.com/neroxx08/NearDrop
+Depends: python3 (>= 3.11)
+Recommends: openssl, curl
+Suggests: owly, dms
+Description: AirDrop-style file sharing between Android and your PC
+ NearDrop lets a PC and Android phones send files, photos and folders to each
+ other over the local Wi-Fi. Version 2.0 adds Apple AirDrop (iPhone, iPad, Mac)
+ through AWDL: on Linux with Owly's radio service, on Windows with NekoDrop's.
+ .
+ This package contains the background service (neardropd), the CLI
+ (neardropctl), a systemd user unit, the DMS/Dux 2.x widget files and
+ neardrop-widget-install to add the widget for the current user.

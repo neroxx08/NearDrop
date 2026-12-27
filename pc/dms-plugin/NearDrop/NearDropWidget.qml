@@ -421,6 +421,12 @@ PluginComponent {
             return "Phone not found. Keep NearDrop open on the phone and on the same Wi-Fi.";
         case "already_sending":
             return "A send is already running.";
+        case "airdrop_off":
+            return "Turn AirDrop on first.";
+        case "airdrop_unavailable":
+            return (data && data.message) ? String(data.message) : "AirDrop is not available on this PC.";
+        case "airdrop_busy":
+            return (data && data.message) ? String(data.message) : "AirDrop is busy. Try again.";
         case "bad_files":
             return "Add at least one file or folder first.";
         case "file_not_found":
@@ -778,6 +784,18 @@ PluginComponent {
         }, 6000);
     }
 
+    function setAirDrop(on, minutes) {
+        requestJson("POST", "/airdrop", { on: !!on, minutes: minutes || 15 }, function(code, data) {
+            if (code === 200 && data && data.ok) {
+                setNotice("");
+                refreshStatus();
+            } else {
+                setNotice(friendlyError(data, code));
+                refreshStatus();
+            }
+        }, 6000);
+    }
+
     function pickFiles() {
         requestJson("POST", "/pick_files", {}, function(code, data) {
             if (code === 200 && data && data.ok) {
@@ -1090,6 +1108,7 @@ PluginComponent {
     popoutContent: Component {
         NearDropPopout {
             status: root.status
+            nowSec: root.nowSec
             nearby: root.nearby
             nearbyBusy: root.nearbyBusy
             online: root.online
@@ -1109,6 +1128,7 @@ PluginComponent {
             onResolveRequest: (id, decision) => root.resolveRequest(id, decision)
             onTrustDevice: (deviceId, name, kind, decision) => root.setTrust(deviceId, name, kind, decision)
             onSendTo: deviceId => root.sendTo(deviceId)
+            onSetAirDrop: (on, minutes) => root.setAirDrop(on, minutes)
             onRefresh: {
                 root.refreshStatus();
                 root.refreshNearby();

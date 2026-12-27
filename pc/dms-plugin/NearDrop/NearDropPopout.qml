@@ -33,6 +33,9 @@ PopoutComponent {
     property string nameDraft: ""
     property bool nameDirty: false
 
+    // Clock from the host widget (for the AirDrop remaining time).
+    property real nowSec: 0
+
     // PC capability check (Settings -> This PC)
     property var capabilitiesData: ({})
     property bool capabilitiesLoading: false
@@ -42,6 +45,7 @@ PopoutComponent {
     signal resolveRequest(string id, string decision)
     signal trustDevice(string deviceId, string name, string kind, string decision)
     signal sendTo(string deviceId)
+    signal setAirDrop(bool on, int minutes)
     signal refresh()
     signal refreshNearby()
     signal pickFiles()
@@ -92,6 +96,7 @@ PopoutComponent {
     readonly property var prepareInfo: safeStatus.prepare || ({})
     readonly property var experiments: safeStatus.experiments || ({})
     readonly property var clipInfo: safeStatus.clip || ({})
+    readonly property var airdropInfo: safeStatus.airdrop || ({})
     readonly property var pluginInfo: safeStatus.plugin || ({})
     readonly property string deviceName: safeStatus.name || "NearDrop PC"
     readonly property var addresses: safeStatus.addresses || []
@@ -292,11 +297,19 @@ PopoutComponent {
     }
 
     function kindLabel(kind) {
-        return kind === "pc" ? "PC" : "Android phone";
+        if (kind === "pc")
+            return "PC";
+        if (kind === "airdrop" || kind === "apple")
+            return "Apple device";
+        return "Android phone";
     }
 
     function kindIcon(kind) {
-        return kind === "pc" ? "computer" : "phone_android";
+        if (kind === "pc")
+            return "computer";
+        if (kind === "airdrop" || kind === "apple")
+            return "phone_iphone";
+        return "phone_android";
     }
 
     function fileIcon(item) {

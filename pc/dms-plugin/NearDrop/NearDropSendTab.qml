@@ -21,6 +21,13 @@ Item {
     readonly property color accentColor: popout ? popout.accentColor : Theme.primary
     readonly property real cardRadiusL: popout ? popout.cornerRadiusL : Theme.cornerRadiusL
     readonly property real cardRadiusM: popout ? popout.cornerRadiusM : Theme.cornerRadiusM
+    readonly property var airdropInfo: popout ? (popout.airdropInfo || ({})) : ({})
+    readonly property var airdropSetup: airdropInfo.setup || ({})
+    readonly property string airdropError: String(airdropInfo.error || "")
+    readonly property int airdropMinutesLeft: {
+        var now = (popout && popout.nowSec) ? popout.nowSec : Date.now() / 1000;
+        return Math.max(0, Math.ceil((Number(airdropInfo.until || 0) - now) / 60));
+    }
     // Clearing a list needs a second tap so one stray click never drops staged files.
     property bool confirmClear: false
 
@@ -266,14 +273,108 @@ Item {
                 }
             }
 
-            // Nearby phones: the title asks to pick a device once files are staged.
+            // AirDrop (beta): Apple devices over AWDL (Owly on Linux, NekoDrop radio on Windows).
+            StyledRect {
+                visible: tab.online
+                width: parent.width
+                height: airdropCol.implicitHeight + Theme.spacingM * 2
+                radius: tab.cardRadiusL
+                color: Theme.surfaceContainerHigh
+
+                Column {
+                    id: airdropCol
+                    x: Theme.spacingM
+                    y: Theme.spacingM
+                    width: parent.width - Theme.spacingM * 2
+                    spacing: Theme.spacingS
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        DIcon {
+                            name: "phone_iphone"
+                            size: 18
+                            color: Theme.primary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: {
+                                var state = String(tab.airdropInfo.state || "off");
+                                if (state === "on")
+                                    return "AirDrop on · " + tab.airdropMinutesLeft + " min left";
+                                if (state === "starting")
+                                    return "AirDrop starting…";
+                                if (state === "stopping")
+                                    return "AirDrop stopping…";
+                                return "AirDrop (beta)";
+                            }
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.weight: Font.DemiBold
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                        }
+                        DLoadingIndicator {
+                            visible: tab.airdropInfo.state === "starting" || tab.airdropInfo.state === "stopping"
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                            size: 16
+                            running: visible
+                            color: Theme.primary
+                        }
+                        DButton {
+                            visible: String(tab.airdropInfo.state || "off") === "off"
+                            text: "Turn on"
+                            variant: "tonal"
+                            buttonHeight: 32
+                            enabled: tab.online
+                            onClicked: tab.popout.setAirDrop(true, 15)
+                        }
+                        DButton {
+                            visible: String(tab.airdropInfo.state || "off") === "on" || tab.airdropInfo.state === "starting"
+                            text: "Turn off"
+                            variant: "text"
+                            buttonHeight: 32
+                            enabled: tab.online
+                            onClicked: tab.popout.setAirDrop(false, 0)
+                        }
+                    }
+
+                    StyledText {
+                        visible: String(tab.airdropInfo.state || "off") === "on" || tab.airdropInfo.state === "starting"
+                        width: parent.width
+                        text: tab.airdropInfo.note || "On the iPhone or Mac, choose AirDrop → Everyone for 10 Minutes, then pick this PC. Apple devices appear in the list below."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledText {
+                        visible: String(tab.airdropInfo.state || "off") === "off"
+                        width: parent.width
+                        text: {
+                            if (tab.airdropError.length > 0)
+                                return tab.airdropError;
+                            if (tab.airdropSetup && tab.airdropSetup.say)
+                                return String(tab.airdropSetup.say);
+                            return "Send and receive with iPhone, iPad and Mac. Needs Owly on Linux, or NekoDrop's radio on Windows.";
+                        }
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: tab.airdropError.length > 0 ? Theme.error : Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // Nearby devices: the title asks to pick a device once files are staged.
             RowLayout {
                 width: parent.width
                 spacing: Theme.spacingS
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: tab.staged.length > 0 ? "Choose device" : "Nearby phones"
+                    text: tab.staged.length > 0 ? "Choose device" : "Nearby devices"
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Font.DemiBold
                     color: Theme.surfaceText
@@ -303,7 +404,7 @@ Item {
             StyledText {
                 visible: tab.online && !tab.nearbyBusy && tab.nearby.length === 0
                 width: parent.width
-                text: "No phone found. Open NearDrop on Android, use the same Wi-Fi, then tap the refresh icon."
+                text: "No device found. Open NearDrop on Android, or turn AirDrop on for an iPhone, use the same Wi-Fi, then tap the refresh icon."
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.surfaceVariantText
                 wrapMode: Text.WordWrap

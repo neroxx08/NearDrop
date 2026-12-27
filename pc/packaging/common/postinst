@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    cat <<'MSG'
+
+NearDrop is installed. Finish the setup as your normal user:
+  Start the service : systemctl --user daemon-reload && systemctl --user enable --now neardropd
+  Add the DMS widget: neardrop-widget-install
+  CLI               : neardropctl status
+  AirDrop (iPhone, iPad, Mac): install Owly once (https://github.com/t4t5/owly),
+  then turn AirDrop on in the NearDrop widget or with: neardropctl airdrop on
+MSG
+fi
+exit 0

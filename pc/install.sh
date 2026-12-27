@@ -6,15 +6,15 @@
 #   ./install.sh install         install or update everything
 #   ./install.sh update          update files, plugin and restart the service
 #   ./install.sh status          versions of the source, installed files and service
-#   ./install.sh doctor          full check (versions, service, plugin, firewall...)
+#   ./install.sh doctor          full check (versions, service, plugin, AirDrop, firewall...)
 #   ./install.sh restart         restart neardropd
 #   ./install.sh logs            show the last service logs
 #   ./install.sh plugin          reinstall the DMS plugin only
-#   ./install.sh firewall        open ports 8787/tcp and 8787/udp (firewalld or ufw)
+#   ./install.sh firewall        open ports 8787/tcp, 8787/udp and AirDrop 8771/tcp (firewalld or ufw)
 #   ./install.sh uninstall       remove NearDrop (keeps config and received files)
 #
 # Environment overrides (for tests): NEARDROP_BIN_DIR, NEARDROP_PLUGIN_DIR,
-# NEARDROP_PORT, XDG_DATA_HOME, XDG_CONFIG_HOME.
+# NEARDROP_LIB_DIR, NEARDROP_PORT, XDG_DATA_HOME, XDG_CONFIG_HOME.
 
 set -u
 
@@ -22,6 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_NAME="neardropd"
 PORT_TCP=8787
 PORT_UDP=8787
+PORT_AIRDROP=8771
 PLUGIN_FILES="plugin.json NearDropIcon.png NearDropSparkles.qml NearDropPill.qml NearDropWidget.qml NearDropPopout.qml NearDropSendTab.qml NearDropReceiveTab.qml NearDropDeviceTab.qml NearDropSettingsTab.qml NearDropSettings.qml assets/NearDropLogo.png assets/NearDropLogoDark.png"
 
 BIN_DIR="${NEARDROP_BIN_DIR:-$HOME/.local/bin}"
@@ -31,6 +32,7 @@ DMS2_PLUGIN_DIR="$CONFIG_HOME/dms/plugins/NearDrop"
 DMS1_PLUGIN_DIR="$CONFIG_HOME/DankMaterialShell/plugins/NearDrop"
 NEARDROP_CONFIG_DIR="${NEARDROP_CONFIG_DIR:-$CONFIG_HOME/neardrop}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+LIB_DIR="${NEARDROP_LIB_DIR:-$DATA_HOME/neardrop}"
 LEGACY_UI_DIR="$DATA_HOME/neardrop/ui"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 APPS_DIR="$DATA_HOME/applications"
@@ -118,6 +120,12 @@ service_json() {
     curl -s --max-time 1 "http://127.0.0.1:$(config_port)/v1/admin/status" 2>/dev/null
 }
 
+# AirDrop radio probe (fresh check, can take a few seconds with slow radios).
+airdrop_setup_json() {
+    command -v curl >/dev/null 2>&1 || return 0
+    curl -s --max-time 20 "http://127.0.0.1:$(config_port)/v1/admin/airdrop?check=1" 2>/dev/null
+}
+
 service_active() {
     command -v systemctl >/dev/null 2>&1 || return 1
     systemctl --user is-active --quiet "$SERVICE_NAME.service" 2>/dev/null
@@ -148,6 +156,10 @@ require_sources() {
             missing=1
         fi
     done
+    if [ ! -f "$SCRIPT_DIR/airdrop/__init__.py" ]; then
+        fail "Missing file: $SCRIPT_DIR/airdrop/__init__.py"
+        missing=1
+    fi
     for name in $PLUGIN_FILES; do
         if [ ! -f "$SCRIPT_DIR/dms-plugin/NearDrop/$name" ]; then
             fail "Missing file: $SCRIPT_DIR/dms-plugin/NearDrop/$name"
@@ -204,6 +216,43 @@ install_binaries() {
     rm -f "$unit_tmp"
     ok "Programs installed in $BIN_DIR (neardropd, neardropctl)"
     ok "Systemd unit installed in $UNIT_DIR/$SERVICE_NAME.service"
+    install_airdrop || return 1
+}
+
+# AirDrop engine (pc/airdrop) and its pure-Python packages (vendor/: aiohttp,
+# zeroconf, dbus-next, ...). The daemon adds $LIB_DIR and $LIB_DIR/vendor to
+# sys.path. Without vendor/ (git checkout), tools/vendor-deps.sh builds it once.
+install_airdrop() {
+    if [ ! -f "$SCRIPT_DIR/airdrop/__init__.py" ]; then
+        warn "AirDrop engine missing from this folder (airdrop/): AirDrop stays off."
+        return 0
+    fi
+    install -d -m 0755 "$LIB_DIR"
+    rm -rf "$LIB_DIR/airdrop.new"
+    install -d -m 0755 "$LIB_DIR/airdrop.new"
+    find "$SCRIPT_DIR/airdrop" -maxdepth 1 -type f -name '*.py' \
+        -exec install -m 0644 {} "$LIB_DIR/airdrop.new/" \;
+    rm -rf "$LIB_DIR/airdrop"
+    mv "$LIB_DIR/airdrop.new" "$LIB_DIR/airdrop"
+    ok "AirDrop engine installed in $LIB_DIR/airdrop"
+    if [ -d "$SCRIPT_DIR/vendor/aiohttp" ]; then
+        rm -rf "$LIB_DIR/vendor.new"
+        cp -R "$SCRIPT_DIR/vendor" "$LIB_DIR/vendor.new"
+        rm -rf "$LIB_DIR/vendor"
+        mv "$LIB_DIR/vendor.new" "$LIB_DIR/vendor"
+        ok "AirDrop Python packages installed in $LIB_DIR/vendor"
+    elif [ -d "$LIB_DIR/vendor/aiohttp" ]; then
+        ok "AirDrop Python packages already in $LIB_DIR/vendor"
+    elif [ -x "$SCRIPT_DIR/tools/vendor-deps.sh" ] && command -v python3 >/dev/null 2>&1; then
+        step "Downloading AirDrop Python packages (aiohttp, zeroconf, dbus-next) into $LIB_DIR/vendor"
+        if "$SCRIPT_DIR/tools/vendor-deps.sh" "$LIB_DIR/vendor"; then
+            ok "AirDrop Python packages installed in $LIB_DIR/vendor"
+        else
+            warn "Could not build $LIB_DIR/vendor. AirDrop stays off; Android transfers still work."
+        fi
+    else
+        warn "AirDrop Python packages missing (aiohttp, zeroconf). Install python3-aiohttp python3-zeroconf or use the release tarball."
+    fi
 }
 
 install_ui() {
@@ -381,16 +430,17 @@ setup_firewall() {
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         handled=1
         if firewall-cmd --query-port="$PORT_TCP/tcp" >/dev/null 2>&1 \
-            && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1; then
-            ok "firewalld: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
+            && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1 \
+            && firewall-cmd --query-port="$PORT_AIRDROP/tcp" >/dev/null 2>&1; then
+            ok "firewalld: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp (AirDrop) are already open"
         else
-            step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in firewalld (sudo may ask your password)"
-            if $sudo_cmd firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" >/dev/null 2>&1; then
+            step "Opening ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp in firewalld (sudo may ask your password)"
+            if $sudo_cmd firewall-cmd --permanent --add-port="$PORT_TCP/tcp" --add-port="$PORT_UDP/udp" --add-port="$PORT_AIRDROP/tcp" >/dev/null 2>&1; then
                 $sudo_cmd firewall-cmd --reload >/dev/null 2>&1 || true
                 ok "firewalld: ports opened"
             else
                 warn "Could not open the firewalld ports. Run:"
-                warn "  sudo firewall-cmd --permanent --add-port=$PORT_TCP/tcp --add-port=$PORT_UDP/udp && sudo firewall-cmd --reload"
+                warn "  sudo firewall-cmd --permanent --add-port=$PORT_TCP/tcp --add-port=$PORT_UDP/udp --add-port=$PORT_AIRDROP/tcp && sudo firewall-cmd --reload"
             fi
         fi
     fi
@@ -400,18 +450,19 @@ setup_firewall() {
         if [ -n "$ufw_status" ]; then
             echo "$ufw_status" | grep -qE "^$PORT_TCP/tcp[[:space:]]+ALLOW" || need=1
             echo "$ufw_status" | grep -qE "^$PORT_UDP/udp[[:space:]]+ALLOW" || need=1
+            echo "$ufw_status" | grep -qE "^$PORT_AIRDROP/tcp[[:space:]]+ALLOW" || need=1
         else
             need=1
         fi
         if [ "$need" -eq 0 ]; then
-            ok "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp are already open"
+            ok "ufw: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp (AirDrop) are already open"
         else
-            step "Opening ports $PORT_TCP/tcp and $PORT_UDP/udp in ufw (sudo may ask your password)"
-            if $sudo_cmd ufw allow "$PORT_TCP/tcp" >/dev/null 2>&1 && $sudo_cmd ufw allow "$PORT_UDP/udp" >/dev/null 2>&1; then
+            step "Opening ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp in ufw (sudo may ask your password)"
+            if $sudo_cmd ufw allow "$PORT_TCP/tcp" >/dev/null 2>&1 && $sudo_cmd ufw allow "$PORT_UDP/udp" >/dev/null 2>&1 && $sudo_cmd ufw allow "$PORT_AIRDROP/tcp" >/dev/null 2>&1; then
                 ok "ufw: ports opened"
             else
                 warn "Could not open the ufw ports. Run:"
-                warn "  sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp"
+                warn "  sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp && sudo ufw allow $PORT_AIRDROP/tcp"
             fi
         fi
     fi
@@ -466,9 +517,11 @@ print_after_install() {
     echo "  Service logs   : journalctl --user -u $SERVICE_NAME -f"
     echo "  Open NearDrop  : DMS bar widget (click the NearDrop pill)"
     echo "  DMS plugin     : DMS Settings -> Plugins -> Scan for Plugins, enable NearDrop"
+    echo "  AirDrop (beta) : neardropctl airdrop status   (needs Owly radio: https://github.com/t4t5/owly#install)"
+    echo "  Send to iPhone : neardropctl airdrop on 15   then   neardropctl nearby"
     echo
     echo "NearDrop 1.2 uses trusted devices (Allow once / Always trust / Block); old paired devices were reset."
-    echo "NearDrop $(source_version) ships separate Android (android-v) and Linux (linux-v) releases (protocol compatible)."
+    echo "NearDrop $(source_version) ships Android (android-v), Linux (linux-v) and Windows (windows-v) beta releases (protocol compatible)."
 }
 
 action_install() {
@@ -552,6 +605,11 @@ action_status() {
         echo "  DMS plugin       : $(plugin_version "$dir" || echo missing)  ($dir)"
     done < <(plugin_targets)
     [ "$plugin_ok" -eq 1 ] || echo "  DMS plugin       : not found"
+    if [ -f "$LIB_DIR/airdrop/__init__.py" ]; then
+        echo "  AirDrop engine   : installed  ($LIB_DIR/airdrop)"
+    else
+        echo "  AirDrop engine   : not found"
+    fi
     echo
     if [ -n "$svc" ] && [ -n "$src" ] && [ "$svc" != "$src" ]; then
         warn "The running service ($svc) is not the version in this folder ($src)."
@@ -652,12 +710,57 @@ action_doctor() {
         fi
     done < <(plugin_targets)
 
+    if [ -f "$LIB_DIR/airdrop/__init__.py" ]; then
+        ok "AirDrop engine found in $LIB_DIR/airdrop"
+        if [ -d "$LIB_DIR/vendor/aiohttp" ] || python3 -c 'import aiohttp' >/dev/null 2>&1; then
+            ok "AirDrop Python packages found"
+        else
+            warn "AirDrop Python packages missing (aiohttp) -> ./install.sh update"
+            problems=$((problems + 1))
+        fi
+    else
+        warn "AirDrop engine missing in $LIB_DIR/airdrop -> ./install.sh update"
+        problems=$((problems + 1))
+    fi
+    if [ -n "$svc" ]; then
+        local air_json air_line air_ready air_state air_card air_say air_url
+        air_json="$(airdrop_setup_json)"
+        if [ -n "$air_json" ]; then
+            air_line="$(printf '%s' "$air_json" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin).get("airdrop") or {}
+    s = d.get("setup") or {}
+    print("\x1f".join([("1" if s.get("ready") else "0"), str(d.get("state") or "off"), str(s.get("card") or ""), str(s.get("say") or ""), str(s.get("url") or "")]))
+except Exception:
+    pass' 2>/dev/null)"
+            if [ -n "$air_line" ]; then
+                IFS=$'\x1f' read -r air_ready air_state air_card air_say air_url <<< "$air_line"
+                if [ "$air_ready" = "1" ]; then
+                    ok "AirDrop radio ready${air_card:+ ($air_card)}; AirDrop is $air_state"
+                else
+                    info "AirDrop radio not ready: ${air_say:-unknown reason}"
+                    if [ -n "$air_url" ]; then
+                        info "  AirDrop setup: $air_url"
+                    else
+                        info "  AirDrop on Linux needs Owly (owlyd): https://github.com/t4t5/owly#install"
+                    fi
+                fi
+            else
+                info "AirDrop radio status not readable"
+            fi
+        else
+            warn "AirDrop status not available from the service"
+        fi
+    fi
+
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         if firewall-cmd --query-port="$PORT_TCP/tcp" >/dev/null 2>&1 \
-            && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1; then
-            ok "firewalld: ports $PORT_TCP/tcp and $PORT_UDP/udp open"
+            && firewall-cmd --query-port="$PORT_UDP/udp" >/dev/null 2>&1 \
+            && firewall-cmd --query-port="$PORT_AIRDROP/tcp" >/dev/null 2>&1; then
+            ok "firewalld: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp open"
         else
-            warn "firewalld: ports $PORT_TCP/tcp and $PORT_UDP/udp are closed -> ./install.sh firewall"
+            warn "firewalld: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp are not all open -> ./install.sh firewall"
             problems=$((problems + 1))
         fi
     else
@@ -668,14 +771,15 @@ action_doctor() {
         ufw_status="$(ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null || true)"
         if [ -n "$ufw_status" ]; then
             if echo "$ufw_status" | grep -qE "^$PORT_TCP/tcp[[:space:]]+ALLOW" \
-                && echo "$ufw_status" | grep -qE "^$PORT_UDP/udp[[:space:]]+ALLOW"; then
-                ok "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp open"
+                && echo "$ufw_status" | grep -qE "^$PORT_UDP/udp[[:space:]]+ALLOW" \
+                && echo "$ufw_status" | grep -qE "^$PORT_AIRDROP/tcp[[:space:]]+ALLOW"; then
+                ok "ufw: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp open"
             else
-                warn "ufw: ports $PORT_TCP/tcp and $PORT_UDP/udp may be closed -> ./install.sh firewall"
+                warn "ufw: ports $PORT_TCP/tcp, $PORT_UDP/udp and $PORT_AIRDROP/tcp may be closed -> ./install.sh firewall"
                 problems=$((problems + 1))
             fi
         else
-            info "ufw is active: rules need root -> ./install.sh firewall or: sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp"
+            info "ufw is active: rules need root -> ./install.sh firewall or: sudo ufw allow $PORT_TCP/tcp && sudo ufw allow $PORT_UDP/udp && sudo ufw allow $PORT_AIRDROP/tcp"
         fi
     else
         info "ufw not active: no ufw rule needed"
@@ -697,6 +801,8 @@ action_uninstall() {
     fi
     rm -f "$UNIT_DIR/$SERVICE_NAME.service" "$BIN_DIR/neardropd" "$BIN_DIR/neardropctl" "$BIN_DIR/neardrop-ui" "$BIN_DIR/neardrop-app" "$BIN_DIR/neardrop-overlay"
     rm -rf "$LEGACY_UI_DIR"
+    rm -rf "$LIB_DIR/airdrop" "$LIB_DIR/vendor" "$LIB_DIR/airdrop.new" "$LIB_DIR/vendor.new"
+    rmdir "$LIB_DIR" 2>/dev/null || true
     rm -f "$ICON_DIR/neardrop.svg" "$APPS_DIR/neardrop.desktop"
     remove_file_manager_menus
     if command -v systemctl >/dev/null 2>&1; then
@@ -707,10 +813,11 @@ action_uninstall() {
         rm -rf "$dir"
     done < <(plugin_targets)
     rm -rf "$DMS1_PLUGIN_DIR"
-    ok "Programs, service, DMS plugin and file manager menus removed."
+    ok "Programs, AirDrop engine, service, DMS plugin and file manager menus removed."
     info "Config kept: $NEARDROP_CONFIG_DIR"
     info "Received files kept: ~/Pictures/NearDrop"
-    info "Firewall rule kept: remove it with: sudo firewall-cmd --permanent --remove-port=$PORT_TCP/tcp --remove-port=$PORT_UDP/udp && sudo firewall-cmd --reload (or: sudo ufw delete allow $PORT_TCP/tcp && sudo ufw delete allow $PORT_UDP/udp)"
+    info "AirDrop radio (Owly / owlyd) kept: remove it yourself if you no longer need it (https://github.com/t4t5/owly)."
+    info "Firewall rule kept: remove it with: sudo firewall-cmd --permanent --remove-port=$PORT_TCP/tcp --remove-port=$PORT_UDP/udp --remove-port=$PORT_AIRDROP/tcp && sudo firewall-cmd --reload (or: sudo ufw delete allow $PORT_TCP/tcp && sudo ufw delete allow $PORT_UDP/udp && sudo ufw delete allow $PORT_AIRDROP/tcp)"
 }
 
 # ---------------------------------------------------------------------------
@@ -726,11 +833,11 @@ Usage: ./install.sh [action]
   install     install or update everything (programs, service, DMS plugin)
   update      update to the version in this folder and restart the service
   status      show the version of this folder, the installed files and the running service
-  doctor      full check: versions, service, plugin, firewall (firewalld or ufw)
+  doctor      full check: versions, service, plugin, AirDrop radio, firewall (firewalld or ufw)
   restart     restart the neardropd service
   logs        show the last 60 lines of service logs
   plugin      reinstall the DMS plugin only
-  firewall    open ports $PORT_TCP/tcp and $PORT_UDP/udp (firewalld or ufw)
+  firewall    open ports $PORT_TCP/tcp, $PORT_UDP/udp and AirDrop $PORT_AIRDROP/tcp (firewalld or ufw)
   uninstall   remove NearDrop (keeps config and received files)
   version     print the version of this folder
   help        show this help
@@ -750,7 +857,7 @@ show_menu() {
     echo "  4) Restart the service"
     echo "  5) Show service logs"
     echo "  6) Reinstall the DMS plugin"
-    echo "  7) Open the firewall (8787 tcp/udp)"
+    echo "  7) Open the firewall (8787 tcp/udp, 8771 tcp AirDrop)"
     echo "  8) Uninstall (keeps settings and files)"
     echo "  9) Quit"
 }

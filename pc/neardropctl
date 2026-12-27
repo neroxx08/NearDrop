@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Command line helper for the NearDrop Linux service (DMS / Dux 2.x)."""
+"""Command line helper for the NearDrop PC service (Linux and Windows)."""
 
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.5.1-beta.9"
+VERSION = "2.0.0-beta.1"
 
 
 def config_port():
@@ -135,6 +136,15 @@ def main():
         addresses = ", ".join(status.get("addresses") or []) or "no network"
         print(f"  address   : {addresses} (port {status.get('port')})")
         print(f"  folder    : {status.get('receive_dir')}")
+        air = status.get("airdrop") or {}
+        air_state = air.get("state") or "off"
+        air_detail = ""
+        if air_state == "on":
+            left = max(0, int(round((float(air.get("until") or 0) - time.time()) / 60)))
+            air_detail = f" ({air.get('radio') or 'awdl0'}, {left} min left)"
+        elif air.get("error"):
+            air_detail = f" ({air.get('error')})"
+        print(f"  airdrop   : {air_state}{air_detail}")
         print_trusted(status)
         print_blocked(status)
         staged = status.get("staged") or []
@@ -249,6 +259,7 @@ def main():
         if not devices:
             print("No nearby device found.")
             print("Open NearDrop on your phone and use the same Wi-Fi; check ports 8787/tcp and 8787/udp with ./install.sh doctor.")
+            print("For an iPhone or Mac: turn AirDrop on first (neardropctl airdrop on), then refresh.")
             return
         print(f"Nearby devices ({len(devices)}):")
         for device in devices:
@@ -261,6 +272,78 @@ def main():
             state = f" [{', '.join(flags)}]" if flags else ""
             address = f"{device.get('host')}:{device.get('port')}"
             print(f"  - {device.get('name')} ({kind}, {address}, id: {device.get('id')}){state}")
+    elif cmd == "airdrop":
+        usage = "usage: neardropctl airdrop [status|check|on [minutes]|off]"
+        sub = (args[1] if len(args) > 1 else "status").strip().lower()
+        if sub in ("status", "check"):
+            payload = request("/airdrop?check=1", None)
+            air = payload.get("airdrop") or {}
+            state = air.get("state") or "off"
+            setup = air.get("setup") or {}
+            print(f"AirDrop: {state}")
+            if state == "on":
+                left = max(0, int(round((float(air.get("until") or 0) - time.time()) / 60)))
+                print(f"  radio     : {air.get('radio') or 'awdl0'}")
+                print(f"  remaining : {left} min")
+            if air.get("note"):
+                print(f"  note      : {air.get('note')}")
+            if air.get("error"):
+                print(f"  error     : {air.get('error')}")
+            if setup:
+                card = f" ({setup.get('card')})" if setup.get("card") else ""
+                print(f"  radio check: {'ready' if setup.get('ready') else 'not ready'}{card}")
+                if setup.get("say"):
+                    print(f"  {setup.get('say')}")
+                if setup.get("url") and not setup.get("ready"):
+                    print(f"  install   : {setup.get('url')}")
+            if sub == "check" and not setup.get("ready"):
+                sys.exit(1)
+        elif sub == "on":
+            minutes = 15
+            if len(args) > 2:
+                try:
+                    minutes = int(args[2])
+                except ValueError:
+                    print("usage: neardropctl airdrop on [minutes]", file=sys.stderr)
+                    sys.exit(2)
+            result = request("/airdrop", {"on": True, "minutes": minutes})
+            air = result.get("airdrop") or {}
+            print(f"Turning AirDrop on for {minutes} min (Wi-Fi may disconnect briefly)…")
+            deadline = time.time() + 90
+            last_state = air.get("state") or "starting"
+            while time.time() < deadline:
+                time.sleep(0.7)
+                air = request("/status").get("airdrop") or {}
+                state = air.get("state") or "off"
+                if state != last_state:
+                    last_state = state
+                    print(f"AirDrop: {state}")
+                if state == "on":
+                    print(f"AirDrop is on with {air.get('radio') or 'awdl0'}")
+                    if air.get("note"):
+                        print(f"  {air.get('note')}")
+                    print("On the iPhone: Share → AirDrop, set AirDrop to Everyone for 10 Minutes, or pick this PC in the list.")
+                    print("Then: neardropctl nearby  /  neardropctl send --to <device> <files>")
+                    return
+                if state == "off":
+                    print(f"AirDrop failed: {air.get('error') or 'could not start'}", file=sys.stderr)
+                    sys.exit(1)
+            print("AirDrop is still starting… check: neardropctl airdrop status", file=sys.stderr)
+            sys.exit(1)
+        elif sub == "off":
+            request("/airdrop", {"on": False})
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                air = request("/status").get("airdrop") or {}
+                if (air.get("state") or "off") == "off":
+                    print("AirDrop: off")
+                    return
+                time.sleep(0.7)
+            print("AirDrop is still stopping…", file=sys.stderr)
+            sys.exit(1)
+        else:
+            print(usage, file=sys.stderr)
+            sys.exit(2)
     elif cmd in ("clip", "clipboard"):
         info = request("/status").get("clip") or {}
         text = info.get("text") or ""
@@ -469,6 +552,7 @@ def main():
             "usage: neardropctl [status|version|nearby|send [--to <device>] <paths>...|"
             "clear|requests|allow <req>|deny <req>|always <req>|trust <device>|"
             "untrust <device>|block <device>|unblock <device>|trusted|blocked|"
+            "airdrop [status|check|on [minutes]|off]|"
             "folder [path]|name <new name>|clip|check-update|beta [on|off]|"
             "experimental [on|off]|experiment <id> [on|off]|update|reload-plugin]"
         )

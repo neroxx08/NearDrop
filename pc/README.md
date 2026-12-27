@@ -1,16 +1,28 @@
-# NearDrop for Linux (PC) — 1.5.1-beta.9
+# NearDrop for PC (Linux) — 2.0.0-beta.1
 
-NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay.
+NearDrop lets a PC and Android phones send files, photos and folders to each other over the local Wi-Fi, like AirDrop but open to any device with NearDrop. Since 2.0 (beta) it also speaks **Apple AirDrop** with iPhone, iPad and Mac. The PC side is a background service (`neardropd`), a command line fallback (`neardropctl`) and, on Linux, a **DMS / Dux 2.x bar widget** (Material 3 Expressive) that is the whole interface: no separate app, no web UI, no overlay. On Windows the same service runs behind a tray app (see `../windows/README.md`).
 
 ## Files
 
 - `neardropd` — Python 3 background service: UDP discovery, trusted/blocked devices, requests, HTTP receive/send, folder zipping/extraction, updates, DMS IPC and a loopback admin API.
-- `neardropctl` — CLI fallback (`status`, `nearby`, `send [--to <name|id>] <files>...`, `clip`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `beta`, `experimental`, `experiment`, `update`, `reload-plugin`).
+- `neardropctl` — CLI fallback (`status`, `nearby`, `send [--to <name|id>] <files>...`, `airdrop [status|check|on [minutes]|off]`, `clip`, `trusted`, `blocked`, `trust`, `untrust`, `block`, `unblock`, `requests`, `allow`, `deny`, `always`, `name`, `folder`, `clear`, `check-update`, `beta`, `experimental`, `experiment`, `update`, `reload-plugin`).
+- `airdrop/` — AirDrop engine (adapted from MultiDrop, GPL-3.0): Bonjour/AirDrop discovery, TLS identity, HTTP receive/send server, Owly (D-Bus) and NekoDrop (pipe) radio clients. `vendor/` holds the pure-Python libraries it needs (aiohttp, zeroconf, dbus-next, ...), built by `tools/vendor-deps.sh`.
 - `dms-plugin/NearDrop/` — QML plugin for DMS / Dux 2.x: `NearDropWidget.qml` (host), `NearDropPill.qml`, `NearDropIcon.png` (app icon, same art as the Android launcher icon), `assets/NearDropLogo.png` and `assets/NearDropLogoDark.png` (NearDrop logo mark without background, white and dark), `NearDropPopout.qml` (Android-like shell with a bottom navigation bar) with `NearDropSendTab.qml`, `NearDropReceiveTab.qml`, `NearDropDeviceTab.qml` (experimental), `NearDropSettingsTab.qml`, `NearDropSparkles.qml` (star animations), `NearDropSettings.qml`, `plugin.json`. New files in a release go under `assets/`: DMS hot reload cannot pick up new files added to a directory the shell already loaded until `dms restart`, while a new subdirectory loads fine.
 - `install.sh` / `uninstall.sh` — installer/manager and uninstaller. `install.sh` also adds **Send with NearDrop** to Dolphin, Nautilus (Scripts menu) and Nemo.
 - `systemd/neardropd.service` — user service unit.
 
-Only the Python 3 standard library is used. DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+The NearDrop protocol uses only the Python 3 standard library; AirDrop additionally uses the libraries bundled in `vendor/` (or `python3-aiohttp`, `python3-zeroconf`). DMS / Dux 2.x, Theme roles and the Material 3 Expressive QML components (`DCard`, `DButton`, `DTextField`, `DBadge`, `DLinearProgress`, `DLoadingIndicator`, `DFlickable`, `PopoutComponent`) are used by the widget. The plugin targets DMS `>=1.7.0` and Dux 2.x; it replaces the old 1.x plugin in `~/.config/DankMaterialShell/plugins/NearDrop`.
+
+## What is new in 2.0.0-beta.1 (beta)
+
+- **Apple AirDrop (beta).** Receive and send files with iPhone, iPad and Mac. On the iPhone, choose *Share → AirDrop* and set AirDrop to **Everyone for 10 Minutes**; this beta only accepts Everyone (Contacts Only / Apple ID comes later). Incoming AirDrop requests appear in the widget (and the Windows tray) with **Allow once / Always trust / Deny**; accepted files land in the receive folder like Android transfers.
+- **AirDrop toggle in the Send tab.** The new AirDrop card shows the radio state, the remaining time and what is missing when the radio is not ready. *Turn on* starts AirDrop for 15 minutes (max 2 hours; Wi-Fi may disconnect briefly while the AWDL link is up); Apple devices then appear in the nearby list as "Apple device" and can receive staged files. From the CLI: `neardropctl airdrop status|check|on [minutes]|off`.
+- **Radio.** Linux uses **Owly** (`owlyd`, separate MIT program, system D-Bus) and opens TCP 8771 in firewalld/ufw. Windows uses **NekoDrop**'s local service. NearDrop probes the radio and explains how to install or fix it; Android transfers work even without a radio.
+- **Windows support.** Same `neardropd` and AirDrop engine, with a tray app, notifications and an NSIS `Setup.exe` (see `../windows/README.md`).
+- **Linux packages for every distribution.** Release assets: universal tarball (`./install.sh`), `.deb`, `.rpm`, Arch `.pkg.tar.zst` (+ `PKGBUILD`). The tarball installer copies the AirDrop engine and its Python libraries into `~/.local/share/neardrop/{airdrop,vendor}`; the distribution packages install them in `/usr/lib/neardrop/`.
+- **GPL-3.0.** NearDrop is now under the GNU GPL v3.0 (`../LICENSE`, `../THIRD_PARTY_NOTICES.md`).
+- **Android app unchanged** in this release (stays at 1.5.1 beta; protocol compatible).
+- **Version 2.0.0-beta.1** for the service, CLI and widget.
 
 ## What is new in 1.5.1-beta.9 (beta)
 

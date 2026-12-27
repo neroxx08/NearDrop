@@ -1,0 +1,39 @@
+#!/bin/sh
+# NearDrop: installs the DMS / Dux 2.x widget for the current user.
+# Used by distribution packages (the tarball's install.sh does this itself).
+set -eu
+
+SRC="${NEARDROP_WIDGET_SRC:-/usr/lib/neardrop/dms-plugin/NearDrop}"
+DEST="${XDG_CONFIG_HOME:-$HOME/.config}/dms/plugins/NearDrop"
+
+if [ ! -d "$SRC" ]; then
+    echo "NearDrop widget files not found in $SRC" >&2
+    exit 1
+fi
+mkdir -p "$(dirname "$DEST")"
+rm -rf "$DEST"
+mkdir -p "$DEST"
+cp -a "$SRC/." "$DEST/"
+chmod 0644 "$DEST"/plugin.json "$DEST"/*.qml "$DEST"/NearDropIcon.png 2>/dev/null || true
+find "$DEST/assets" -type f -exec chmod 0644 {} + 2>/dev/null || true
+echo "NearDrop widget installed in $DEST"
+
+if command -v dms >/dev/null 2>&1; then
+    reloaded=0
+    for args in \
+        "ipc call plugins reload nearDrop" \
+        "ipc plugin-scan reload nearDrop" \
+        "ipc call plugin-scan reload nearDrop" \
+        "ipc plugin-scan rescan nearDrop"; do
+        if timeout 8 dms $args >/dev/null 2>&1; then
+            reloaded=1
+            break
+        fi
+    done
+    if [ "$reloaded" -eq 1 ]; then
+        echo "DMS plugin reloaded"
+    else
+        echo "Could not reload the DMS plugin automatically. Run: dms ipc call plugins reload nearDrop"
+    fi
+fi
+echo "If the widget does not show up: DMS Settings -> Plugins -> Scan for Plugins, then enable NearDrop."

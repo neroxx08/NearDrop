@@ -1,0 +1,41 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: NearDrop
+Source: https://github.com/neroxx08/NearDrop
+
+Files: *
+Copyright: NearDrop contributors
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation, either version 3 of the License, or (at your option) any later
+ version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ .
+ On Debian systems the complete text of the GNU General Public License version
+ 3 is in /usr/share/common-licenses/GPL-3.0. The full license text is also in
+ the NearDrop source repository (LICENSE file).
+
+Files: usr/lib/neardrop/airdrop/*
+Copyright: MultiDrop contributors (https://github.com/digitaldanis/multidrop),
+ NearDrop contributors
+License: GPL-3.0-or-later
+ AirDrop protocol and AWDL radio control code adapted from MultiDrop
+ (GPL-3.0-or-later), which is based on omdrop-plugin (MIT), omdrop and
+ opendrop. The original copyright notices are kept in the source files.
+
+Files: usr/lib/neardrop/vendor/*
+Copyright: the respective Python package authors
+License: mixed
+ Bundled pure-Python third-party libraries: aiohttp and its helpers
+ (Apache-2.0 and others), zeroconf, ifaddr, attrs, idna, typing_extensions and
+ dbus-next (MIT). Their license files are kept in
+ usr/lib/neardrop/vendor/*.dist-info/.
+
+Comment:
+ AirDrop on Linux uses Owly (https://github.com/t4t5/owly, MIT) as a separate
+ system radio service; it is not bundled in this package. NearDrop contains no
+ part of NekoDrop: on Windows it only talks to the separately installed
+ NekoDrop service (GPL-2.0).

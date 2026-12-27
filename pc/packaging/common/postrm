@@ -1,0 +1,4 @@
+#!/bin/sh
+# Best effort: stops the per-user service if this runs inside the user's session.
+systemctl --user disable --now neardropd.service >/dev/null 2>&1 || true
+exit 0
